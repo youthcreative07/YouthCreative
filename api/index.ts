@@ -231,6 +231,23 @@ export function createApiApp(): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Restore original /api/... path when rewritten by Vercel to /api/index?__vercel_path=...
+  app.use((req, _res, next) => {
+    const rawPath = req.query?.__vercel_path;
+    if (typeof rawPath === 'string' && rawPath.length > 0) {
+      const cleanSubpath = rawPath.replace(/^\/+/, '');
+      if (/^[a-zA-Z0-9/_-]+$/.test(cleanSubpath) && !cleanSubpath.includes('..')) {
+        const qIndex = req.url.indexOf('?');
+        const params = new URLSearchParams(qIndex >= 0 ? req.url.slice(qIndex + 1) : '');
+        params.delete('__vercel_path');
+        const qs = params.toString();
+        req.url = `/api/${cleanSubpath}${qs ? `?${qs}` : ''}`;
+      }
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '16kb' }));
 
   // Security headers suitable for standalone & embedded iframe usage
@@ -493,3 +510,7 @@ export function createApiApp(): Express {
 
   return app;
 }
+
+const app = createApiApp();
+
+export default app;
