@@ -1,0 +1,644 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #FAF9F6;
+    color: #181715;
+  }
+
+  h1, h2, .font-editorial {
+    text-wrap: balance;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-sans-ui {
+  font-family: var(--font-sans);
+}
+
+.font-mono-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes yc-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes yc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes yc-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes yc-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes yc-float-gentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(0, 7px, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes yc-ken-burns {
+  0% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-0.6%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes yc-foil-sheen {
+  0% {
+    transform: translate3d(-130%, 0, 0) skewX(-22deg);
+  }
+  55%, 100% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+  }
+}
+
+@keyframes yc-ripple-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+@keyframes yc-diamond-pulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: rotate(45deg) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: rotate(45deg) scale(1.18);
+  }
+}
+
+.animate-fade-up {
+  animation: yc-fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-fade-in {
+  animation: yc-fade-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-scale-in {
+  animation: yc-scale-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-spin-slow {
+  animation: yc-spin-slow 12s linear infinite;
+}
+
+.animate-float-gentle {
+  animation: yc-float-gentle 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-ken-burns {
+  animation: yc-ken-burns 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-diamond-pulse {
+  animation: yc-diamond-pulse 3.2s ease-in-out infinite;
+}
+
+/* Luxury metallic light sheen overlay on accent buttons */
+.btn-luxury-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-luxury-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translate3d(-130%, 0, 0) skewX(-22deg);
+  pointer-events: none;
+  animation: yc-foil-sheen 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.btn-luxury-sheen:hover::after {
+  animation-duration: 2.2s;
+}
+
+/* Subtle acoustic ripple ring for active music button */
+.music-ripple-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1px solid currentColor;
+  pointer-events: none;
+  animation: yc-ripple-ring 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.music-ripple-ring-delayed {
+  animation-delay: 1.2s;
+}
+
+/* Tactile luxury card hover lift */
+.luxury-card {
+  transition:
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.4s ease;
+}
+
+.luxury-card:hover {
+  transform: translate3d(0, -4px, 0);
+}
+
+/* Custom subtle scrollbar for mobile preview frame */
+.preview-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.preview-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.preview-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 102, 0.35);
+  border-radius: 999px;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   CANVA PRO MOTION & ANIMATION SUITE
+   Center-anchored keyframes for absolute percentage canvas elements
+   ───────────────────────────────────────────────────────────── */
+@keyframes canva-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes canva-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, calc(-50% + 30px), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0);
+  }
+}
+
+@keyframes canva-slide-down {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, calc(-50% - 30px), 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0);
+  }
+}
+
+@keyframes canva-zoom-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+}
+
+@keyframes canva-bounce-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.3);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(-50%, -50%, 0) scale(1.12);
+  }
+  70% {
+    transform: translate3d(-50%, -50%, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+}
+
+@keyframes canva-float {
+  0%, 100% {
+    transform: translate3d(-50%, -50%, 0);
+  }
+  50% {
+    transform: translate3d(-50%, calc(-50% - 9px), 0);
+  }
+}
+
+@keyframes canva-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 2px rgba(212, 175, 55, 0.4));
+  }
+  50% {
+    filter: drop-shadow(0 0 16px rgba(212, 175, 55, 1)) drop-shadow(0 0 26px rgba(255, 230, 150, 0.8));
+  }
+}
+
+@keyframes canva-rotate-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) rotate(-16deg) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes canva-blur-reveal {
+  from {
+    opacity: 0;
+    filter: blur(14px);
+    transform: translate3d(-50%, -50%, 0) scale(1.06);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+}
+
+.canva-anim-fade-in {
+  animation: canva-fade-in 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.canva-anim-slide-up {
+  animation: canva-slide-up 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.canva-anim-slide-down {
+  animation: canva-slide-down 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.canva-anim-zoom-in {
+  animation: canva-zoom-in 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.canva-anim-bounce-in {
+  animation: canva-bounce-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.canva-anim-float {
+  animation: canva-float 3s ease-in-out infinite;
+}
+
+.canva-anim-glow-pulse {
+  animation: canva-glow-pulse 2.4s ease-in-out infinite;
+}
+
+.canva-anim-rotate-in {
+  animation: canva-rotate-in 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.canva-anim-blur-reveal {
+  animation: canva-blur-reveal 0.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes yc-card-shimmer {
+  0% {
+    transform: translate3d(-120%, -15%, 0) rotate(18deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.45;
+  }
+  65%, 100% {
+    transform: translate3d(220%, 15%, 0) rotate(18deg);
+    opacity: 0;
+  }
+}
+
+.theme-card-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 240, 200, 0.32) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+  animation: yc-card-shimmer 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes adat-sway {
+  0%, 100% {
+    transform: rotate(-4deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(4deg) translate3d(0, 3px, 0);
+  }
+}
+
+@keyframes adat-float-crown {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: drop-shadow(0 0 2px rgba(212, 175, 55, 0.25));
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.04);
+    filter: drop-shadow(0 0 10px rgba(212, 175, 55, 0.55));
+  }
+}
+
+@keyframes adat-corner-pulse {
+  0%, 100% {
+    opacity: 0.62;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes adat-border-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes adat-spin-mandala {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.adat-anim-sway {
+  animation: adat-sway 4.4s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+.adat-anim-sway-delayed {
+  animation: adat-sway 4.9s ease-in-out 1.4s infinite;
+  transform-origin: top center;
+}
+
+.adat-anim-crown {
+  animation: adat-float-crown 3.8s ease-in-out infinite;
+}
+
+.adat-anim-corner {
+  animation: adat-corner-pulse 3.4s ease-in-out infinite;
+}
+
+.adat-anim-corner-alt {
+  animation: adat-corner-pulse 3.4s ease-in-out 1.7s infinite;
+}
+
+.adat-anim-mandala {
+  animation: adat-spin-mandala 40s linear infinite;
+}
+
+.adat-ribbon-shimmer {
+  background-size: 200% 100%;
+  animation: adat-border-shimmer 5.2s linear infinite;
+}
+
+@keyframes adat-gate-breathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.025);
+    opacity: 1;
+  }
+}
+
+@keyframes adat-tumpal-sheen {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 88px 0;
+  }
+}
+
+.adat-anim-gate {
+  animation: adat-gate-breathe 5.5s ease-in-out infinite;
+}
+
+.adat-anim-gate-delayed {
+  animation: adat-gate-breathe 5.5s ease-in-out 2.2s infinite;
+}
+
+.adat-tumpal-band {
+  animation: adat-tumpal-sheen 9s linear infinite;
+}
+
+/* ── 7 DISTINCT ADAT FAMILY ANIMATIONS ── */
+@keyframes adat-keraton-glow {
+  0%, 100% { filter: drop-shadow(0 0 3px rgba(212, 168, 83, 0.25)); transform: scale(1); }
+  50% { filter: drop-shadow(0 0 14px rgba(212, 168, 83, 0.85)); transform: scale(1.045); }
+}
+@keyframes adat-melati-drop {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-3deg); }
+  35% { transform: translate3d(0, 5px, 0) rotate(2.5deg); }
+  70% { transform: translate3d(0, -2px, 0) rotate(-1.5deg); }
+}
+@keyframes adat-roof-rise {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -6px, 0); }
+}
+@keyframes adat-beam-slide {
+  0% { background-position: -160px 0; }
+  100% { background-position: 160px 0; }
+}
+@keyframes adat-lotus-bloom {
+  0%, 100% { transform: scale(0.94) rotate(0deg); opacity: 0.82; }
+  50% { transform: scale(1.08) rotate(6deg); opacity: 1; }
+}
+@keyframes adat-halo-counter {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+@keyframes adat-weave-shift {
+  0%, 100% { transform: translate3d(-4px, 0, 0); }
+  50% { transform: translate3d(4px, 0, 0); }
+}
+@keyframes adat-pulse-sharp {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.07); }
+}
+@keyframes adat-wave-drift {
+  0%, 100% { transform: translate3d(-8px, 0, 0); }
+  50% { transform: translate3d(8px, -2px, 0); }
+}
+@keyframes adat-sail-rock {
+  0%, 100% { transform: rotate(-5deg) translate3d(0, 0, 0); }
+  50% { transform: rotate(5deg) translate3d(0, -4px, 0); }
+}
+@keyframes adat-wing-flap {
+  0%, 100% { transform: scaleX(1) translate3d(0, 0, 0); }
+  50% { transform: scaleX(1.08) translate3d(0, -5px, 0); }
+}
+@keyframes adat-feather-float {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-4deg); }
+  50% { transform: translate3d(5px, -6px, 0) rotate(4deg); }
+}
+
+.adat-fam-keraton-glow { animation: adat-keraton-glow 3.8s ease-in-out infinite; }
+.adat-fam-melati-drop { animation: adat-melati-drop 4.2s ease-in-out infinite; transform-origin: top center; }
+.adat-fam-melati-drop-alt { animation: adat-melati-drop 4.8s ease-in-out 1.2s infinite; transform-origin: top center; }
+.adat-fam-roof-rise { animation: adat-roof-rise 4.6s ease-in-out infinite; }
+.adat-fam-beam-slide { animation: adat-beam-slide 7s linear infinite; }
+.adat-fam-lotus-bloom { animation: adat-lotus-bloom 4.4s ease-in-out infinite; }
+.adat-fam-halo-counter { animation: adat-halo-counter 34s linear infinite; }
+.adat-fam-weave-shift { animation: adat-weave-shift 5.2s ease-in-out infinite; }
+.adat-fam-pulse-sharp { animation: adat-pulse-sharp 3s steps(2, end) infinite; }
+.adat-fam-wave-drift { animation: adat-wave-drift 6s ease-in-out infinite; }
+.adat-fam-sail-rock { animation: adat-sail-rock 5s ease-in-out infinite; transform-origin: bottom center; }
+.adat-fam-wing-flap { animation: adat-wing-flap 3.6s ease-in-out infinite; }
+.adat-fam-feather-float { animation: adat-feather-float 4.8s ease-in-out infinite; }
+
+/* ── REFINED 3D INTERACTION SYSTEM FOR ADAT THEMES ── */
+@keyframes adat-3d-flip-digit {
+  0% {
+    opacity: 0.35;
+    transform: rotateX(-75deg);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0deg);
+  }
+}
+
+.adat-3d-flip-digit {
+  animation: adat-3d-flip-digit 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center center;
+}
+
+.adat-card-3d-wrap {
+  perspective: 1200px;
+}
+.adat-card-3d-inner {
+  transform: translateZ(0);
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.adat-card-3d-wrap:hover .adat-card-3d-inner {
+  transform: translateY(-3px) scale(1.015);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-fade-in,
+  .animate-scale-in,
+  .animate-spin-slow,
+  .animate-float-gentle,
+  .animate-ken-burns,
+  .animate-diamond-pulse,
+  .btn-luxury-sheen::after,
+  .music-ripple-ring,
+  .theme-card-shimmer::after,
+  .adat-anim-sway,
+  .adat-anim-sway-delayed,
+  .adat-anim-crown,
+  .adat-anim-corner,
+  .adat-anim-corner-alt,
+  .adat-anim-mandala,
+  .adat-ribbon-shimmer,
+  .adat-anim-gate,
+  .adat-anim-gate-delayed,
+  .adat-tumpal-band,
+  .adat-fam-keraton-glow,
+  .adat-fam-melati-drop,
+  .adat-fam-melati-drop-alt,
+  .adat-fam-roof-rise,
+  .adat-fam-beam-slide,
+  .adat-fam-lotus-bloom,
+  .adat-fam-halo-counter,
+  .adat-fam-weave-shift,
+  .adat-fam-pulse-sharp,
+  .adat-fam-wave-drift,
+  .adat-fam-sail-rock,
+  .adat-fam-wing-flap,
+  .adat-fam-feather-float,
+  .adat-3d-flip-digit {
+    animation: none !important;
+  }
+  .adat-card-3d-wrap:hover .adat-card-3d-inner,
+  .luxury-card:hover {
+    transform: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

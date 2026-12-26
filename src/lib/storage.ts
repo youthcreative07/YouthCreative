@@ -1,0 +1,536 @@
+import { BUSINESS_WHATSAPP, DEFAULT_SITE_CONTENT, SEED_DATABASE } from '../data/seed';
+import type { AppDatabase, Invitation, RsvpEntry, SiteContent } from '../types';
+
+const STORAGE_KEY = 'youthcreative_db_v1';
+
+/**
+ * Centralized client repository.
+ * Designed around plain typed entities so it can later be swapped directly
+ * for Supabase queries against tables: `themes`, `invitations`, `rsvps`.
+ */
+export function generateClientAccessKey(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function normalizePhoneForWhatsApp(rawPhone?: string): string {
+  if (!rawPhone) return '';
+  let digits = rawPhone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) {
+    digits = `62${digits.slice(1)}`;
+  }
+  if (digits.length < 9 || digits.length > 16) return '';
+  return digits;
+}
+
+export function escapeCsvCell(value: string | number): string {
+  const raw = String(value ?? '');
+  // Neutralize spreadsheet formula injection (=, +, -, @, tab, CR)
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
+  const base = structuredClone(DEFAULT_SITE_CONTENT);
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    studioName: raw.studioName?.trim() || base.studioName,
+    whatsappNumber: raw.whatsappNumber?.trim() || base.whatsappNumber,
+    nav: {
+      catalogLabel: raw.nav?.catalogLabel ?? base.nav.catalogLabel,
+      pricingLabel: raw.nav?.pricingLabel ?? base.nav.pricingLabel,
+      demoLabel: raw.nav?.demoLabel ?? base.nav.demoLabel,
+      adminLabel: raw.nav?.adminLabel ?? base.nav.adminLabel,
+      ctaLabel: raw.nav?.ctaLabel ?? base.nav.ctaLabel,
+    },
+    hero: {
+      eyebrow: raw.hero?.eyebrow ?? base.hero.eyebrow,
+      headline: raw.hero?.headline ?? base.hero.headline,
+      subheadline: raw.hero?.subheadline ?? base.hero.subheadline,
+      primaryCtaLabel: raw.hero?.primaryCtaLabel ?? base.hero.primaryCtaLabel,
+      secondaryCtaLabel: raw.hero?.secondaryCtaLabel ?? base.hero.secondaryCtaLabel,
+      imageUrl: raw.hero?.imageUrl?.trim() || base.hero.imageUrl,
+      imageAlt: raw.hero?.imageAlt ?? base.hero.imageAlt,
+      visualMode:
+        raw.hero?.visualMode === 'latest-mockup' ? 'latest-mockup' : 'image',
+      mockupThemeId: raw.hero?.mockupThemeId?.trim() || 'latest',
+      stats: Array.isArray(raw.hero?.stats) && raw.hero.stats.length > 0 ? raw.hero.stats : base.hero.stats,
+    },
+    catalog: {
+      heading: raw.catalog?.heading ?? base.catalog.heading,
+      description: raw.catalog?.description ?? base.catalog.description,
+    },
+    pricing: {
+      heading: raw.pricing?.heading ?? base.pricing.heading,
+      description: raw.pricing?.description ?? base.pricing.description,
+      basic: {
+        ...base.pricing.basic,
+        ...(raw.pricing?.basic ?? {}),
+        features: Array.isArray(raw.pricing?.basic?.features)
+          ? raw.pricing.basic.features
+          : base.pricing.basic.features,
+      },
+      exclusive: {
+        ...base.pricing.exclusive,
+        ...(raw.pricing?.exclusive ?? {}),
+        features: Array.isArray(raw.pricing?.exclusive?.features)
+          ? raw.pricing.exclusive.features
+          : base.pricing.exclusive.features,
+      },
+      comparisonHeadingBasic: raw.pricing?.comparisonHeadingBasic ?? base.pricing.comparisonHeadingBasic,
+      comparisonHeadingExclusive:
+        raw.pricing?.comparisonHeadingExclusive ?? base.pricing.comparisonHeadingExclusive,
+      comparisonRows: Array.isArray(raw.pricing?.comparisonRows)
+        ? raw.pricing.comparisonRows
+        : base.pricing.comparisonRows,
+    },
+    footer: {
+      description: raw.footer?.description ?? base.footer.description,
+      copyrightText: raw.footer?.copyrightText ?? base.footer.copyrightText,
+    },
+    floatingWaLabel: raw.floatingWaLabel ?? base.floatingWaLabel,
+  };
+}
+
+function hydrateSeedDatabase(): AppDatabase {
+  const fresh = structuredClone(SEED_DATABASE);
+  fresh.siteContent = mergeSiteContent(fresh.siteContent);
+  fresh.invitations = fresh.invitations.map((inv) => ({
+    ...inv,
+    clientAccessKey:
+      typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
+        ? inv.clientAccessKey
+        : generateClientAccessKey(),
+    guestList: Array.isArray(inv.guestList) ? inv.guestList : [],
+  }));
+  return fresh;
+}
+
+export function loadDatabase(): AppDatabase {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return hydrateSeedDatabase();
+    }
+    const parsed = JSON.parse(raw) as Partial<AppDatabase>;
+    if (
+      !parsed ||
+      !Array.isArray(parsed.themes) ||
+      !Array.isArray(parsed.invitations) ||
+      !Array.isArray(parsed.rsvps)
+    ) {
+      return hydrateSeedDatabase();
+    }
+    let mergedThemes = parsed.themes.length > 0 ? parsed.themes : structuredClone(SEED_DATABASE.themes);
+    const savedSchemaVersion = parsed.schemaVersion ?? 1;
+    const seedById = new Map(SEED_DATABASE.themes.map((t) => [t.id, t]));
+    if (savedSchemaVersion < 8) {
+      const existingIds = new Set(mergedThemes.map((t) => t.id));
+      // Upgrade existing seed themes with matching palettes, swatches, and archetypes
+      mergedThemes = mergedThemes.map((t) => {
+        const updatedSeed = seedById.get(t.id);
+        if (!updatedSeed) return t;
+        return {
+          ...t,
+          category: updatedSeed.category,
+          description: updatedSeed.description,
+          swatches: updatedSeed.swatches,
+          palette: updatedSeed.palette,
+          animationPreset: updatedSeed.animationPreset,
+          motionLevel: updatedSeed.motionLevel,
+          animationLabel: updatedSeed.animationLabel,
+          coverVariant: t.coverVariant ?? updatedSeed.coverVariant,
+          ornamentStyle: updatedSeed.ornamentStyle,
+          patternStyle: updatedSeed.patternStyle,
+          layoutArchetype: updatedSeed.layoutArchetype,
+          adatRegion: updatedSeed.adatRegion ?? t.adatRegion,
+          regionLabel: updatedSeed.regionLabel ?? t.regionLabel,
+          thumbnail: updatedSeed.thumbnail,
+          customDesign: t.customDesign,
+        };
+      });
+      // Append any newly introduced seed themes (up to 62+)
+      for (const seedTheme of SEED_DATABASE.themes) {
+        if (!existingIds.has(seedTheme.id)) {
+          mergedThemes.push(structuredClone(seedTheme));
+        }
+      }
+    } else {
+      // Safety net: always ensure known Adat themes carry their regional key
+      mergedThemes = mergedThemes.map((t) => {
+        const updatedSeed = seedById.get(t.id);
+        if (!updatedSeed || !updatedSeed.adatRegion || t.adatRegion) return t;
+        return {
+          ...t,
+          adatRegion: updatedSeed.adatRegion,
+          regionLabel: t.regionLabel ?? updatedSeed.regionLabel,
+          motionLevel: updatedSeed.motionLevel,
+        };
+      });
+    }
+
+    // Filter out any Adat themes that are not Jawa or Betawi
+    mergedThemes = mergedThemes.filter((t) => {
+      if (t.category === 'Adat') {
+        return t.adatRegion === 'jawa' || t.adatRegion === 'betawi';
+      }
+      return true;
+    });
+
+    return {
+      schemaVersion: 7,
+      siteContent: mergeSiteContent(parsed.siteContent),
+      themes: mergedThemes,
+      invitations: parsed.invitations.map((inv) => ({
+        ...inv,
+        clientAccessKey:
+          typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
+            ? inv.clientAccessKey
+            : generateClientAccessKey(),
+        guestList: Array.isArray(inv.guestList) ? inv.guestList : [],
+      })),
+      rsvps: parsed.rsvps,
+    };
+  } catch {
+    return hydrateSeedDatabase();
+  }
+}
+
+export function saveDatabase(db: AppDatabase): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function resetDatabase(): AppDatabase {
+  const fresh = hydrateSeedDatabase();
+  saveDatabase(fresh);
+  return fresh;
+}
+
+export function validateImportedDatabase(rawText: string): {
+  data?: AppDatabase;
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawText) as Partial<AppDatabase>;
+    if (!parsed || typeof parsed !== 'object') {
+      return { error: 'Format file JSON tidak valid.' };
+    }
+    if (!Array.isArray(parsed.invitations) || !Array.isArray(parsed.rsvps)) {
+      return { error: 'Struktur JSON harus memiliki array "invitations" dan "rsvps".' };
+    }
+    let themes =
+      Array.isArray(parsed.themes) && parsed.themes.length > 0
+        ? parsed.themes
+        : structuredClone(SEED_DATABASE.themes);
+
+    themes = themes.filter((t) => {
+      if (t.category === 'Adat') {
+        return t.adatRegion === 'jawa' || t.adatRegion === 'betawi';
+      }
+      return true;
+    });
+
+    // Light integrity check on invitations
+    const validInvitations = parsed.invitations
+      .filter(
+        (item): item is Invitation =>
+          Boolean(item && typeof item.slug === 'string' && typeof item.themeId === 'string')
+      )
+      .map((inv) => ({
+        ...inv,
+        clientAccessKey:
+          typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
+            ? inv.clientAccessKey
+            : generateClientAccessKey(),
+        guestList: Array.isArray(inv.guestList) ? inv.guestList : [],
+      }));
+
+    const validRsvps = parsed.rsvps
+      .filter(
+        (item): item is RsvpEntry =>
+          Boolean(item && typeof item.invitationSlug === 'string' && typeof item.guestName === 'string')
+      )
+      .map((item) => ({
+        ...item,
+        guestCount: Math.max(0, Number(item.guestCount) || 0),
+        message: typeof item.message === 'string' ? item.message : '',
+      }));
+
+    return {
+      data: {
+        schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 7,
+        siteContent: mergeSiteContent(parsed.siteContent),
+        themes,
+        invitations: validInvitations,
+        rsvps: validRsvps,
+      },
+    };
+  } catch {
+    return { error: 'Gagal membaca JSON. Pastikan isi file tidak rusak.' };
+  }
+}
+
+export function formatRupiah(amount: number): string {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export function formatIndonesianDate(dateStr: string): string {
+  if (!dateStr) return '-';
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(parsed);
+}
+
+export function formatShortDate(dateStr: string): string {
+  if (!dateStr) return '-';
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  }).format(parsed);
+}
+
+export function buildWhatsAppOrderUrl(
+  themeName?: string,
+  packageName?: string,
+  customWhatsapp?: string,
+  customStudioName?: string
+): string {
+  const brand = customStudioName?.trim() || 'YouthCreative';
+  const waNumber = normalizePhoneForWhatsApp(customWhatsapp) || BUSINESS_WHATSAPP;
+  const parts: string[] = [`Halo ${brand}, saya tertarik memesan undangan digital`];
+  if (themeName) {
+    parts.push(`tema "${themeName}"`);
+  }
+  if (packageName) {
+    parts.push(`(${packageName})`);
+  }
+  parts.push('. Boleh minta info pemesanan dan jadwal pengerjaan?');
+  const text = parts.join(' ').replace(' .', '.');
+  return `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
+}
+
+export function buildInvitationUrl(slug: string, guestName?: string): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const path = `/${encodeURIComponent(slug)}`;
+  if (!guestName || !guestName.trim()) {
+    return `${origin}${path}`;
+  }
+  return `${origin}${path}?to=${encodeURIComponent(guestName.trim())}`;
+}
+
+export function buildClientDashboardUrl(slug: string, accessKey: string): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return `${origin}/${encodeURIComponent(slug)}/kelola?key=${encodeURIComponent(accessKey)}`;
+}
+
+export function buildGuestWhatsAppUrl(message: string, phone?: string): string {
+  const normalizedPhone = normalizePhoneForWhatsApp(phone);
+  if (normalizedPhone) {
+    return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
+  }
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export function downloadRsvpsCsv(slug: string, rsvps: RsvpEntry[]): void {
+  const headers = ['No', 'Nama Tamu', 'Status Kehadiran', 'Jumlah Tamu', 'Ucapan / Doa', 'Waktu Konfirmasi'];
+  const rows = rsvps.map((r, i) => [
+    escapeCsvCell(i + 1),
+    escapeCsvCell(r.guestName),
+    escapeCsvCell(r.status),
+    escapeCsvCell(r.guestCount),
+    escapeCsvCell(r.message),
+    escapeCsvCell(
+      Number.isNaN(new Date(r.createdAt).getTime())
+        ? r.createdAt
+        : new Date(r.createdAt).toLocaleString('id-ID')
+    ),
+  ]);
+  const csvContent = [headers.map((h) => escapeCsvCell(h)).join(','), ...rows.map((r) => r.join(','))].join('\r\n');
+  const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `daftar-hadir-${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function getSafeCalendarRange(invitation: Invitation): { startRaw: string; endRaw: string } {
+  const rawDate = /^\d{4}-\d{2}-\d{2}$/.test(invitation.akad.date)
+    ? invitation.akad.date.replace(/-/g, '')
+    : new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const startHour = /^\d{2}:\d{2}$/.test(invitation.akad.startTime)
+    ? invitation.akad.startTime.replace(':', '')
+    : '0900';
+  const endHour = /^\d{2}:\d{2}$/.test(invitation.resepsi.endTime)
+    ? invitation.resepsi.endTime.replace(':', '')
+    : '1500';
+  return {
+    startRaw: `${rawDate}T${startHour}00`,
+    endRaw: `${rawDate}T${endHour}00`,
+  };
+}
+
+export function buildGoogleCalendarUrl(invitation: Invitation): string {
+  const { startRaw, endRaw } = getSafeCalendarRange(invitation);
+  const title = `Pernikahan ${invitation.groom.nickname} & ${invitation.bride.nickname}`;
+  const details = `Undangan pernikahan ${invitation.groom.fullName} & ${invitation.bride.fullName}. Lokasi: ${invitation.akad.venue}, ${invitation.akad.address}.`;
+  const location = `${invitation.akad.venue}, ${invitation.akad.address}`;
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${startRaw}/${endRaw}`,
+    details,
+    location,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+export function downloadIcsCalendar(invitation: Invitation): void {
+  const { startRaw, endRaw } = getSafeCalendarRange(invitation);
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//YouthCreative//Wedding Invitation//ID',
+    'BEGIN:VEVENT',
+    `UID:${invitation.id}@youthcreative.id`,
+    `DTSTART:${startRaw}`,
+    `DTEND:${endRaw}`,
+    `SUMMARY:Pernikahan ${invitation.groom.nickname} & ${invitation.bride.nickname}`,
+    `DESCRIPTION:Undangan pernikahan ${invitation.groom.fullName} dan ${invitation.bride.fullName}`,
+    `LOCATION:${invitation.akad.venue}, ${invitation.akad.address}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `pernikahan-${invitation.slug}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function downloadJsonBackup(db: AppDatabase): void {
+  const payload: AppDatabase = {
+    ...db,
+    exportedAt: new Date().toISOString(),
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  link.href = url;
+  link.download = `youthcreative-backup-${dateStamp}.json`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export function copyTextToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard
+      .writeText(text)
+      .then(() => true)
+      .catch(() => fallbackCopy(text));
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
+function fallbackCopy(text: string): boolean {
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function createQrCodePattern(seedText: string): boolean[][] {
+  const size = 11;
+  const grid: boolean[][] = Array.from({ length: size }, () => Array(size).fill(false));
+
+  const drawFinder = (r0: number, c0: number) => {
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        grid[r0 + r][c0 + c] = true;
+      }
+    }
+    grid[r0 + 1][c0 + 1] = false;
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, size - 3);
+  drawFinder(size - 3, 0);
+
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const inTopLeft = r < 4 && c < 4;
+      const inTopRight = r < 4 && c >= size - 4;
+      const inBottomLeft = r >= size - 4 && c < 4;
+      if (inTopLeft || inTopRight || inBottomLeft) continue;
+      hash ^= (r * 31 + c * 17) >>> 0;
+      hash = Math.imul(hash, 16777619);
+      grid[r][c] = (hash & 1) === 1;
+    }
+  }
+
+  return grid;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "YouthCreative",
+  "description": "Studio undangan pernikahan digital modern, elegan, dan responsif dengan katalog tema interaktif, halaman undangan dinamis, serta panel admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

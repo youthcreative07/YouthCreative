@@ -1,0 +1,419 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Lock } from 'lucide-react';
+import { AdminLoginGate } from './components/AdminLoginGate';
+import type { AdminSession } from './components/AdminLoginGate';
+import { AdminPanel } from './components/AdminPanel';
+import { ClientDashboard } from './components/ClientDashboard';
+import { InvitationView } from './components/InvitationView';
+import { LandingPage } from './components/LandingPage';
+import { LivePreviewModal } from './components/LivePreviewModal';
+import { audioEngine } from './lib/audio';
+import { loadDatabase, mergeSiteContent, resetDatabase, saveDatabase } from './lib/storage';
+import type { AppDatabase, Invitation, RsvpEntry, SiteContent, ThemeTemplate } from './types';
+
+interface RouteState {
+  pathname: string;
+  guestName: string;
+  accessKey: string;
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function readRouteFromWindow(): RouteState {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+  const rawTo = params.get('to') ?? '';
+  const rawKey = params.get('key') ?? '';
+  return {
+    pathname,
+    guestName: rawTo.trim(),
+    accessKey: rawKey.trim(),
+  };
+}
+
+export default function App() {
+  const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
+  const [route, setRoute] = useState<RouteState>(() => readRouteFromWindow());
+  const [selectedThemeName, setSelectedThemeName] = useState<string | null>(null);
+  const [previewTheme, setPreviewTheme] = useState<ThemeTemplate | null>(null);
+  // Session token is kept strictly in JS/React memory (never in localStorage/sessionStorage)
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+
+  // Sync DB to localStorage
+  useEffect(() => {
+    saveDatabase(db);
+  }, [db]);
+
+  // Listen to browser back/forward
+  useEffect(() => {
+    const onPopState = () => {
+      audioEngine.stop();
+      setRoute(readRouteFromWindow());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigate = useCallback((path: string, guestName?: string) => {
+    audioEngine.stop();
+    setPreviewTheme(null);
+    const [rawPath, rawSearch = ''] = path.split('?');
+    const normalizedPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    const params = new URLSearchParams(rawSearch);
+    if (guestName && guestName.trim()) {
+      params.set('to', guestName.trim());
+    }
+    const queryStr = params.toString();
+    const query = queryStr ? `?${queryStr}` : '';
+    const fullUrl = `${normalizedPath}${query}`;
+    if (window.location.pathname + window.location.search !== fullUrl) {
+      window.history.pushState({}, '', fullUrl);
+    }
+    setRoute({
+      pathname: normalizedPath.replace(/\/+$/, '') || '/',
+      guestName: params.get('to')?.trim() ?? '',
+      accessKey: params.get('key')?.trim() ?? '',
+    });
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const handleSubmitRsvp = useCallback((entry: Omit<RsvpEntry, 'id' | 'createdAt'>) => {
+    const created: RsvpEntry = {
+      ...entry,
+      id: `rsvp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    setDb((prev) => ({
+      ...prev,
+      rsvps: [created, ...prev.rsvps],
+    }));
+  }, []);
+
+  const handleSaveInvitation = useCallback((inv: Invitation, previousSlug?: string) => {
+    setDb((prev) => {
+      const idx = prev.invitations.findIndex((i) => i.id === inv.id);
+      const nextRsvps =
+        previousSlug && previousSlug !== inv.slug
+          ? prev.rsvps.map((r) =>
+              r.invitationSlug === previousSlug ? { ...r, invitationSlug: inv.slug } : r
+            )
+          : prev.rsvps;
+      if (idx >= 0) {
+        const next = [...prev.invitations];
+        next[idx] = inv;
+        return { ...prev, invitations: next, rsvps: nextRsvps };
+      }
+      return { ...prev, invitations: [inv, ...prev.invitations], rsvps: nextRsvps };
+    });
+  }, []);
+
+  const handleSaveTheme = useCallback((theme: ThemeTemplate) => {
+    const stamped: ThemeTemplate = {
+      ...theme,
+      updatedAt: theme.updatedAt ?? new Date().toISOString(),
+    };
+    setDb((prev) => {
+      const idx = prev.themes.findIndex((t) => t.id === stamped.id);
+      if (idx >= 0) {
+        const next = [...prev.themes];
+        next[idx] = { ...stamped, updatedAt: new Date().toISOString() };
+        return { ...prev, themes: next };
+      }
+      return { ...prev, themes: [stamped, ...prev.themes] };
+    });
+  }, []);
+
+  const handleDeleteTheme = useCallback((themeId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      themes: prev.themes.filter((t) => t.id !== themeId),
+    }));
+  }, []);
+
+  const handleSaveSiteContent = useCallback((content: SiteContent) => {
+    setDb((prev) => ({
+      ...prev,
+      siteContent: content,
+    }));
+  }, []);
+
+  const handleDeleteInvitation = useCallback((slug: string) => {
+    setDb((prev) => ({
+      ...prev,
+      invitations: prev.invitations.filter((i) => i.slug !== slug),
+      rsvps: prev.rsvps.filter((r) => r.invitationSlug !== slug),
+    }));
+  }, []);
+
+  const handleDeleteRsvp = useCallback((id: string) => {
+    setDb((prev) => ({
+      ...prev,
+      rsvps: prev.rsvps.filter((r) => r.id !== id),
+    }));
+  }, []);
+
+  const handleReplaceDatabase = useCallback((nextDb: AppDatabase) => {
+    setDb(nextDb);
+  }, []);
+
+  const handleResetDatabase = useCallback(() => {
+    setDb(resetDatabase());
+  }, []);
+
+  const handleAdminLogout = useCallback(() => {
+    const token = adminSession?.token;
+    setAdminSession(null);
+    if (token) {
+      void fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+  }, [adminSession]);
+
+  // Re-verify active in-memory session with server when entering /admin
+  useEffect(() => {
+    if (route.pathname !== '/admin' || !adminSession) return;
+    if (adminSession.expiresAt <= Date.now()) {
+      setAdminSession(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/admin/session', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${adminSession.token}` },
+    })
+      .then((res) => {
+        if (!cancelled && !res.ok) setAdminSession(null);
+      })
+      .catch(() => {
+        // Keep current state on transient network hiccup
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [route.pathname, adminSession]);
+
+  // Resolve sample invitation for live preview modal
+  const previewInvitation = useMemo(() => {
+    if (!previewTheme) return null;
+    const bySample = db.invitations.find((inv) => inv.slug === previewTheme.sampleSlug);
+    if (bySample) return bySample;
+    const byTheme = db.invitations.find((inv) => inv.themeId === previewTheme.id);
+    if (byTheme) return byTheme;
+    return db.invitations[0] ?? null;
+  }, [previewTheme, db.invitations]);
+
+  const siteContent = useMemo(() => mergeSiteContent(db.siteContent), [db.siteContent]);
+
+  // Route 1: Landing & Theme Catalog (`/`)
+  if (route.pathname === '/') {
+    return (
+      <>
+        <LandingPage
+          siteContent={siteContent}
+          themes={db.themes}
+          invitations={db.invitations}
+          selectedThemeName={selectedThemeName}
+          onSelectThemeName={setSelectedThemeName}
+          onOpenPreview={(theme) => setPreviewTheme(theme)}
+          onNavigateInvitation={(slug) => navigate(`/${slug}`)}
+          onNavigateAdmin={() => navigate('/admin')}
+        />
+        <LivePreviewModal
+          theme={previewTheme}
+          invitation={previewInvitation}
+          rsvps={db.rsvps}
+          whatsappNumber={siteContent.whatsappNumber}
+          studioName={siteContent.studioName}
+          onSubmitRsvp={handleSubmitRsvp}
+          onClose={() => setPreviewTheme(null)}
+          onOpenFullPage={(slug, guestName) => navigate(`/${slug}`, guestName)}
+          onSelectThemeForOrder={(name) => setSelectedThemeName(name)}
+        />
+      </>
+    );
+  }
+
+  // Route 2: Admin Panel (`/admin`) — Protected by server-verified login gate
+  if (route.pathname === '/admin') {
+    if (!adminSession) {
+      return (
+        <AdminLoginGate
+          studioName={siteContent.studioName}
+          onAuthenticated={(session) => setAdminSession(session)}
+          onNavigateHome={() => navigate('/')}
+        />
+      );
+    }
+    return (
+      <AdminPanel
+        db={db}
+        onSaveSiteContent={handleSaveSiteContent}
+        onSaveInvitation={handleSaveInvitation}
+        onSaveTheme={handleSaveTheme}
+        onDeleteTheme={handleDeleteTheme}
+        onDeleteInvitation={handleDeleteInvitation}
+        onDeleteRsvp={handleDeleteRsvp}
+        onReplaceDatabase={handleReplaceDatabase}
+        onResetDatabase={handleResetDatabase}
+        onNavigateHome={() => navigate('/')}
+        onNavigateInvitation={(slug) => navigate(`/${slug}`)}
+        onNavigateClientDashboard={(slug, accessKey) =>
+          navigate(`/${encodeURIComponent(slug)}/kelola?key=${encodeURIComponent(accessKey)}`)
+        }
+        adminSession={adminSession}
+        onUpdateSession={setAdminSession}
+        onLogout={handleAdminLogout}
+      />
+    );
+  }
+
+  // Route 2.5: Private Client Dashboard (`/:slug/kelola?key=...`)
+  const clientDashMatch = route.pathname.match(/^\/([^/]+)\/kelola$/);
+  if (clientDashMatch) {
+    const dashSlug = safeDecodeURIComponent(clientDashMatch[1]);
+    const targetInvitation = db.invitations.find((inv) => inv.slug === dashSlug);
+
+    if (!targetInvitation) {
+      return (
+        <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
+          <p className="text-xs text-[#7D6540] font-mono-data">/{dashSlug}/kelola</p>
+          <h1 className="font-display text-4xl font-medium">Undangan Tidak Ditemukan</h1>
+          <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
+            Dashboard klien yang Anda buka belum tersedia atau tautan undangan telah berubah.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Kembali ke YouthCreative
+          </button>
+        </div>
+      );
+    }
+
+    const expectedKey = targetInvitation.clientAccessKey ?? '';
+    const hasValidKey =
+      expectedKey.length >= 8 &&
+      route.accessKey.length === expectedKey.length &&
+      route.accessKey === expectedKey;
+
+    if (!hasValidKey) {
+      return (
+        <div className="min-h-screen bg-[#F5F3EE] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
+          <div className="w-12 h-12 rounded-full bg-[#181715]/5 border border-[#E5DFD5] flex items-center justify-center">
+            <Lock className="w-5 h-5 text-[#7D6540]" />
+          </div>
+          <div className="space-y-2 max-w-md">
+            <p className="text-[11px] uppercase tracking-[0.2em] text-[#7D6540] font-medium">
+              Akses Dashboard Terbatas
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-medium">
+              Kode Akses Diperlukan
+            </h1>
+            <p className="text-sm text-[#57524A] leading-relaxed">
+              Halaman pengelolaan daftar hadir dan tamu bersifat privat untuk mempelai. Silakan
+              buka menggunakan link lengkap dari admin YouthCreative.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(`/${dashSlug}`)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+            >
+              Lihat Undangan Publik
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[#D8D1C6] bg-white text-sm font-medium hover:bg-[#EFECE5] cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Beranda
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <ClientDashboard
+        studioName={siteContent.studioName}
+        invitation={targetInvitation}
+        rsvps={db.rsvps}
+        onUpdateInvitation={handleSaveInvitation}
+        onNavigateInvitation={(slug, guestName) => navigate(`/${slug}`, guestName)}
+        onNavigateHome={() => navigate('/')}
+      />
+    );
+  }
+
+  // Route 3: Dynamic Client Invitation (`/:slug`)
+  const activeSlug = safeDecodeURIComponent(route.pathname.slice(1));
+  const invitation = db.invitations.find((inv) => inv.slug === activeSlug);
+
+  if (!invitation) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <p className="text-xs text-[#7D6540] font-mono-data">/{activeSlug}</p>
+        <h1 className="font-display text-4xl font-medium">Undangan Tidak Ditemukan</h1>
+        <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
+          Tautan undangan yang Anda buka belum tersedia atau telah diubah oleh pemilik acara.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Kembali ke Katalog YouthCreative
+        </button>
+      </div>
+    );
+  }
+
+  const theme =
+    db.themes.find((t) => t.id === invitation.themeId) ?? db.themes[0] ?? null;
+
+  if (!theme) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <p className="text-xs text-[#7D6540] font-mono-data">/{activeSlug}</p>
+        <h1 className="font-display text-4xl font-medium">Tema Belum Tersedia</h1>
+        <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
+          Tema untuk undangan ini sedang tidak tersedia. Silakan kembali ke beranda atau pilih tema
+          di panel admin.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Kembali ke Beranda
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <InvitationView
+      invitation={invitation}
+      theme={theme}
+      guestName={route.guestName || 'Tamu Undangan'}
+      rsvps={db.rsvps}
+      onSubmitRsvp={handleSubmitRsvp}
+      onNavigateHome={() => navigate('/')}
+    />
+  );
+}
