@@ -23,6 +23,7 @@ interface AdminStatusResponse {
   requiresEmail: boolean;
   authenticated: boolean;
   email: string;
+  onVercel?: boolean;
 }
 
 interface AdminLoginGateProps {
@@ -40,6 +41,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   const [statusError, setStatusError] = useState('');
   const [needsSetup, setNeedsSetup] = useState(false);
   const [requiresEmail, setRequiresEmail] = useState(true);
+  const [onVercel, setOnVercel] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,6 +64,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
       const data = (await res.json()) as AdminStatusResponse;
       setNeedsSetup(Boolean(data.needsSetup));
       setRequiresEmail(data.needsSetup ? true : Boolean(data.requiresEmail));
+      setOnVercel(Boolean(data.onVercel));
     } catch {
       setStatusError('Tidak dapat terhubung ke server keamanan. Pastikan server aktif lalu coba lagi.');
     } finally {
@@ -291,7 +294,9 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 
               {needsSetup && (
                 <p className="text-[11px] text-[#8C8375] text-center leading-relaxed pt-1">
-                  Password akan di-hash di server dan formulir setup ini otomatis terkunci setelah Anda mendaftarkannya.
+                  {onVercel
+                    ? 'Agar akun admin permanen di Vercel, tambahkan ADMIN_PASSWORD (dan opsional ADMIN_EMAIL) di Vercel → Project Settings → Environment Variables.'
+                    : 'Password akan di-hash di server dan formulir setup ini otomatis terkunci setelah Anda mendaftarkannya.'}
                 </p>
               )}
             </form>
