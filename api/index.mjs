@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
-import type { Express, Request, Response } from 'express';
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
 
@@ -27,29 +26,10 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const RATE_LIMIT_MAX_ATTEMPTS = 10;
 
-interface StoredAdminCredential {
-  email: string;
-  salt: string;
-  hash: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface SessionRecord {
-  jti: string;
-  email: string;
-  exp: number;
-}
-
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
-
 // Active server-side session & revocation registries
-const activeSessions = new Map<string, SessionRecord>();
-const revokedSessions = new Set<string>();
-const rateLimitMap = new Map<string, RateLimitEntry>();
+const activeSessions = new Map();
+const revokedSessions = new Set();
+const rateLimitMap = new Map();
 
 if (!IS_VERCEL) {
   const cleanupTimer = setInterval(() => {
@@ -64,19 +44,19 @@ if (!IS_VERCEL) {
   cleanupTimer.unref();
 }
 
-function getEnvAdminPassword(): string {
+function getEnvAdminPassword() {
   return (process.env.ADMIN_PASSWORD ?? '').trim();
 }
 
-function getEnvAdminEmail(): string {
+function getEnvAdminEmail() {
   return (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase();
 }
 
-function readStoredCredential(): StoredAdminCredential | null {
+function readStoredCredential() {
   try {
     if (!fs.existsSync(AUTH_FILE)) return null;
     const raw = fs.readFileSync(AUTH_FILE, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<StoredAdminCredential>;
+    const parsed = JSON.parse(raw);
     if (
       parsed &&
       typeof parsed.salt === 'string' &&
@@ -97,13 +77,13 @@ function readStoredCredential(): StoredAdminCredential | null {
   }
 }
 
-function hashPassword(password: string, existingSalt?: string): { salt: string; hash: string } {
+function hashPassword(password, existingSalt) {
   const salt = existingSalt ?? crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return { salt, hash: derived };
 }
 
-function verifyPasswordAgainstHash(password: string, salt: string, expectedHashHex: string): boolean {
+function verifyPasswordAgainstHash(password, salt, expectedHashHex) {
   try {
     const derived = crypto.scryptSync(password, salt, 64);
     const expected = Buffer.from(expectedHashHex, 'hex');
@@ -114,19 +94,19 @@ function verifyPasswordAgainstHash(password: string, salt: string, expectedHashH
   }
 }
 
-function verifyStringsTimingSafe(a: string, b: string): boolean {
+function verifyStringsTimingSafe(a, b) {
   const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
   const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
-function isValidEmail(email: string): boolean {
+function isValidEmail(email) {
   if (!email) return true;
   if (email.length > 160) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-function createSignedToken(email: string): { token: string; exp: number } {
+function createSignedToken(email) {
   const jti = crypto.randomBytes(24).toString('hex');
   const exp = Date.now() + SESSION_TTL_MS;
   const payloadB64 = Buffer.from(JSON.stringify({ jti, email, exp }), 'utf8').toString('base64url');
@@ -138,7 +118,7 @@ function createSignedToken(email: string): { token: string; exp: number } {
   return { token: `${payloadB64}.${sigB64}`, exp };
 }
 
-function verifyBearerToken(authHeader: string | undefined): SessionRecord | null {
+function verifyBearerToken(authHeader) {
   if (!authHeader || typeof authHeader !== 'string') return null;
   if (!authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
@@ -156,7 +136,7 @@ function verifyBearerToken(authHeader: string | undefined): SessionRecord | null
   if (!verifyStringsTimingSafe(sigB64, expectedSigB64)) return null;
 
   try {
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Partial<SessionRecord>;
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
     if (
       typeof payload.jti !== 'string' ||
       typeof payload.email !== 'string' ||
@@ -182,7 +162,7 @@ function verifyBearerToken(authHeader: string | undefined): SessionRecord | null
   }
 }
 
-function checkRateLimit(req: Request): { allowed: boolean; retryAfterSec: number } {
+function checkRateLimit(req) {
   const key = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
   const entry = rateLimitMap.get(key);
@@ -195,7 +175,7 @@ function checkRateLimit(req: Request): { allowed: boolean; retryAfterSec: number
   return { allowed: true, retryAfterSec: 0 };
 }
 
-function recordFailedAttempt(req: Request): void {
+function recordFailedAttempt(req) {
   const key = req.ip || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
   const entry = rateLimitMap.get(key);
@@ -206,12 +186,12 @@ function recordFailedAttempt(req: Request): void {
   }
 }
 
-function clearRateLimit(req: Request): void {
+function clearRateLimit(req) {
   const key = req.ip || req.socket?.remoteAddress || 'unknown';
   rateLimitMap.delete(key);
 }
 
-function writeCredentialAtomic(cred: StoredAdminCredential, allowOverwrite: boolean): void {
+function writeCredentialAtomic(cred, allowOverwrite) {
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const serialized = JSON.stringify(cred, null, 2);
   if (!allowOverwrite) {
@@ -227,28 +207,40 @@ function writeCredentialAtomic(cred: StoredAdminCredential, allowOverwrite: bool
   fs.renameSync(tmpFile, AUTH_FILE);
 }
 
-export function createApiApp(): Express {
+export function createApiApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Restore original /api/... path when rewritten by Vercel to /api/index?__vercel_path=...
+  // Restore original /api/... path when rewritten by Vercel to /api?__vercel_path=...
   app.use((req, _res, next) => {
-    const rawPath = req.query?.__vercel_path;
-    if (typeof rawPath === 'string' && rawPath.length > 0) {
-      const cleanSubpath = rawPath.replace(/^\/+/, '');
-      if (/^[a-zA-Z0-9/_-]+$/.test(cleanSubpath) && !cleanSubpath.includes('..')) {
-        const qIndex = req.url.indexOf('?');
-        const params = new URLSearchParams(qIndex >= 0 ? req.url.slice(qIndex + 1) : '');
-        params.delete('__vercel_path');
-        const qs = params.toString();
-        req.url = `/api/${cleanSubpath}${qs ? `?${qs}` : ''}`;
+    if (req.url) {
+      try {
+        const parsedUrl = new URL(req.url, 'http://localhost');
+        const rawPath = parsedUrl.searchParams.get('__vercel_path');
+        if (rawPath) {
+          const cleanSubpath = rawPath.replace(/^\/+/, '');
+          if (/^[a-zA-Z0-9/_-]+$/.test(cleanSubpath) && !cleanSubpath.includes('..')) {
+            parsedUrl.searchParams.delete('__vercel_path');
+            const qs = parsedUrl.searchParams.toString();
+            req.url = `/api/${cleanSubpath}${qs ? `?${qs}` : ''}`;
+          }
+        }
+      } catch {
+        // Ignore malformed URL
       }
     }
     next();
   });
 
-  app.use(express.json({ limit: '16kb' }));
+  const jsonParser = express.json({ limit: '16kb' });
+  app.use((req, res, next) => {
+    if (req.body !== undefined && req.readableEnded) {
+      next();
+      return;
+    }
+    jsonParser(req, res, next);
+  });
 
   // Security headers suitable for standalone & embedded iframe usage
   app.use((_req, res, next) => {
@@ -257,15 +249,15 @@ export function createApiApp(): Express {
     next();
   });
 
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       runtime: IS_VERCEL ? 'vercel' : 'node',
     });
   });
 
-  // Check admin auth setup state (never exposes credentials or emails unnecessarily)
-  app.get('/api/admin/status', (req: Request, res: Response) => {
+  // Check admin auth setup state
+  app.get('/api/admin/status', (req, res) => {
     const envPass = getEnvAdminPassword();
     const envEmail = getEnvAdminEmail();
     const stored = readStoredCredential();
@@ -285,7 +277,7 @@ export function createApiApp(): Express {
   });
 
   // Verify active session bearer token
-  app.get('/api/admin/session', (req: Request, res: Response) => {
+  app.get('/api/admin/session', (req, res) => {
     const session = verifyBearerToken(req.headers.authorization);
     if (!session) {
       res.status(401).json({ error: 'Sesi tidak valid atau telah berakhir.' });
@@ -298,8 +290,8 @@ export function createApiApp(): Express {
     });
   });
 
-  // One-time first-run admin setup/claim route (locks permanently once claimed or env var is set)
-  app.post('/api/admin/setup', (req: Request, res: Response) => {
+  // One-time first-run admin setup/claim route
+  app.post('/api/admin/setup', (req, res) => {
     const rl = checkRateLimit(req);
     if (!rl.allowed) {
       res.status(429).json({
@@ -327,7 +319,7 @@ export function createApiApp(): Express {
 
     const { salt, hash } = hashPassword(rawPassword);
     const nowIso = new Date().toISOString();
-    const credential: StoredAdminCredential = {
+    const credential = {
       email: rawEmail,
       salt,
       hash,
@@ -337,8 +329,8 @@ export function createApiApp(): Express {
 
     try {
       writeCredentialAtomic(credential, false);
-    } catch (err: unknown) {
-      const code = err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    } catch (err) {
+      const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
       if (code === 'EEXIST') {
         res.status(409).json({ error: 'Akun admin sudah diklaim oleh pemilik.' });
         return;
@@ -358,7 +350,7 @@ export function createApiApp(): Express {
   });
 
   // Admin login endpoint
-  app.post('/api/admin/login', (req: Request, res: Response) => {
+  app.post('/api/admin/login', (req, res) => {
     const rl = checkRateLimit(req);
     if (!rl.allowed) {
       res.status(429).json({
@@ -393,7 +385,6 @@ export function createApiApp(): Express {
     let resolvedEmail = 'admin';
 
     if (envPass.length > 0) {
-      // Configured process.env password ALWAYS overrides any claimed fallback hash
       if (envEmail.length > 0) {
         emailMatches = rawEmail.length > 0 && verifyStringsTimingSafe(rawEmail, envEmail);
         resolvedEmail = envEmail;
@@ -428,7 +419,7 @@ export function createApiApp(): Express {
   });
 
   // Logout invalidates the active server session immediately
-  app.post('/api/admin/logout', (req: Request, res: Response) => {
+  app.post('/api/admin/logout', (req, res) => {
     const session = verifyBearerToken(req.headers.authorization);
     if (session) {
       activeSessions.delete(session.jti);
@@ -437,8 +428,8 @@ export function createApiApp(): Express {
     res.json({ ok: true });
   });
 
-  // Authenticated route to rotate claimed password (disabled if overridden by process.env.ADMIN_PASSWORD)
-  app.post('/api/admin/change-password', (req: Request, res: Response) => {
+  // Authenticated route to rotate claimed password
+  app.post('/api/admin/change-password', (req, res) => {
     const session = verifyBearerToken(req.headers.authorization);
     if (!session) {
       res.status(401).json({ code: 'SESSION_EXPIRED', error: 'Sesi admin tidak valid. Silakan login kembali.' });
@@ -476,7 +467,7 @@ export function createApiApp(): Express {
     }
 
     const { salt, hash } = hashPassword(newPassword);
-    const updated: StoredAdminCredential = {
+    const updated = {
       email: nextEmail,
       salt,
       hash,
@@ -491,7 +482,6 @@ export function createApiApp(): Express {
       return;
     }
 
-    // Revoke active sessions, issue fresh token for current owner
     revokedSessions.add(session.jti);
     activeSessions.clear();
     const { token, exp } = createSignedToken(updated.email || 'admin');
@@ -504,7 +494,7 @@ export function createApiApp(): Express {
   });
 
   // Unknown API routes return clean JSON 404
-  app.use('/api', (_req: Request, res: Response) => {
+  app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Endpoint tidak ditemukan.' });
   });
 
