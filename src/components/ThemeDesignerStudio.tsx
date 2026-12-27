@@ -195,16 +195,53 @@ function readImageFile(file: File, onLoad: (dataUrl: string) => void, onError: (
     onError('Pilih file gambar (JPG, PNG, atau WebP).');
     return;
   }
-  if (file.size > 4 * 1024 * 1024) {
-    onError('Ukuran gambar maksimal 4 MB.');
+  if (file.type === 'image/svg+xml' || file.size <= 500 * 1024) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') onLoad(reader.result);
+    };
+    reader.onerror = () => onError('Gagal membaca file gambar.');
+    reader.readAsDataURL(file);
     return;
   }
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (typeof reader.result === 'string') onLoad(reader.result);
+
+  const objectUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const maxDim = 2048;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const targetW = Math.max(1, Math.round(img.width * scale));
+      const targetH = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        URL.revokeObjectURL(objectUrl);
+        const reader = new FileReader();
+        reader.onload = () => { if (typeof reader.result === 'string') onLoad(reader.result); };
+        reader.readAsDataURL(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      URL.revokeObjectURL(objectUrl);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      onLoad(dataUrl);
+    } catch {
+      URL.revokeObjectURL(objectUrl);
+      const reader = new FileReader();
+      reader.onload = () => { if (typeof reader.result === 'string') onLoad(reader.result); };
+      reader.readAsDataURL(file);
+    }
   };
-  reader.onerror = () => onError('Gagal membaca file gambar.');
-  reader.readAsDataURL(file);
+  img.onerror = () => {
+    URL.revokeObjectURL(objectUrl);
+    const reader = new FileReader();
+    reader.onload = () => { if (typeof reader.result === 'string') onLoad(reader.result); };
+    reader.readAsDataURL(file);
+  };
+  img.src = objectUrl;
 }
 
 interface ImageFieldControlProps {

@@ -8,6 +8,7 @@ import { InvitationView } from './components/InvitationView';
 import { LandingPage } from './components/LandingPage';
 import { LivePreviewModal } from './components/LivePreviewModal';
 import { audioEngine } from './lib/audio';
+import { supabase } from './lib/supabase';
 import { loadDatabase, mergeSiteContent, resetDatabase, saveDatabase } from './lib/storage';
 import type { AppDatabase, Invitation, RsvpEntry, SiteContent, ThemeTemplate } from './types';
 
@@ -166,38 +167,53 @@ export default function App() {
     setDb(resetDatabase());
   }, []);
 
-  const handleAdminLogout = useCallback(() => {
-    const token = adminSession?.token;
-    setAdminSession(null);
-    if (token) {
-      void fetch('/api/admin/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {});
-    }
-  }, [adminSession]);
+  // Listen to Supabase Auth state changes
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) {
+        setAdminSession({
+          token: data.session.access_token,
+          email: data.session.user?.email || 'admin',
+          expiresAt: data.session.expires_at ? data.session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
+          configuredViaEnv: true,
+        });
+      }
+    });
 
-  // Re-verify active in-memory session with server when entering /admin
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) {
+        setAdminSession({
+          token: session.access_token,
+          email: session.user?.email || 'admin',
+          expiresAt: session.expires_at ? session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
+          configuredViaEnv: true,
+        });
+      } else {
+        setAdminSession(null);
+      }
+    });
+
+    return () => {
+      authListener?.subscription.unsubscribe();
+    };
+  }, []);
+
+  const handleAdminLogout = useCallback(async () => {
+    setAdminSession(null);
+    if (supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {}
+    }
+  }, []);
+
+  // Re-verify session expiry when entering /admin
   useEffect(() => {
     if (route.pathname !== '/admin' || !adminSession) return;
     if (adminSession.expiresAt <= Date.now()) {
       setAdminSession(null);
-      return;
     }
-    let cancelled = false;
-    fetch('/api/admin/session', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${adminSession.token}` },
-    })
-      .then((res) => {
-        if (!cancelled && !res.ok) setAdminSession(null);
-      })
-      .catch(() => {
-        // Keep current state on transient network hiccup
-      });
-    return () => {
-      cancelled = true;
-    };
   }, [route.pathname, adminSession]);
 
   // Resolve sample invitation for live preview modal
@@ -224,7 +240,6 @@ export default function App() {
           onSelectThemeName={setSelectedThemeName}
           onOpenPreview={(theme) => setPreviewTheme(theme)}
           onNavigateInvitation={(slug) => navigate(`/${slug}`)}
-          onNavigateAdmin={() => navigate('/admin')}
         />
         <LivePreviewModal
           theme={previewTheme}

@@ -82,10 +82,6 @@ function readHeroImageFile(
     onError('Pilih file gambar (JPG, PNG, atau WebP).');
     return;
   }
-  if (file.size > 10 * 1024 * 1024) {
-    onError('Ukuran file gambar maksimal 10 MB.');
-    return;
-  }
 
   const fallbackRead = () => {
     const reader = new FileReader();
@@ -145,10 +141,6 @@ function readLogoImageFile(
 ) {
   if (!file.type.startsWith('image/')) {
     onError('Pilih file gambar logo (PNG, SVG, WebP, atau JPG).');
-    return;
-  }
-  if (file.size > 5 * 1024 * 1024) {
-    onError('Ukuran file logo maksimal 5 MB.');
     return;
   }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -10,6 +10,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Link2,
+  Loader2,
   LogOut,
   MessageCircle,
   MessageSquare,
@@ -17,7 +18,9 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Trash2,
   Upload,
@@ -25,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, STUDIO_NAME } from '../data/seed';
 import { MUSIC_PRESETS } from '../lib/audio';
+import { supabase, type OrderItem } from '../lib/supabase';
 import {
   buildClientDashboardUrl,
   buildGuestWhatsAppUrl,
@@ -70,7 +74,7 @@ interface AdminPanelProps {
   onLogout: () => void;
 }
 
-type AdminTab = 'invitations' | 'website' | 'designer' | 'generator' | 'rsvps' | 'backup';
+type AdminTab = 'orders' | 'invitations' | 'website' | 'designer' | 'generator' | 'rsvps' | 'backup';
 
 const DEFAULT_WA_TEMPLATE = `Kepada Yth.
 Bapak/Ibu/Saudara/i {nama_tamu}
@@ -179,12 +183,131 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onLogout,
 }) => {
   const siteContent = useMemo(() => mergeSiteContent(db.siteContent), [db.siteContent]);
-  const [activeTab, setActiveTab] = useState<AdminTab>('website');
+  const [activeTab, setActiveTab] = useState<AdminTab>('orders');
   const [editing, setEditing] = useState<Invitation | null>(null);
   const [originalSlug, setOriginalSlug] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  // SEO Noindex / Nofollow for Admin
+  useEffect(() => {
+    let meta = document.querySelector('meta[name="robots"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'robots');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', 'noindex, nofollow');
+    return () => {
+      meta?.setAttribute('content', 'index, follow');
+    };
+  }, []);
+
+  // Orders state (Pure Supabase)
+  const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string>('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+
+  const fetchOrders = async () => {
+    setOrdersLoading(true);
+    setOrdersError('');
+    try {
+      if (!supabase) {
+        setOrders([]);
+        setOrdersError(
+          'Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY telah diatur.'
+        );
+        return;
+      }
+      const { data, error } = await supabase
+        .from('orders')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        setOrdersError(error.message || 'Gagal memuat daftar pesanan dari tabel Supabase.');
+        setOrders([]);
+      } else if (data) {
+        setOrders(data as OrderItem[]);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Terjadi gangguan saat mengambil data pesanan.';
+      setOrdersError(msg);
+      setOrders([]);
+    } finally {
+      setOrdersLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchOrders();
+  }, []);
+
+  const handleUpdateOrderStatus = async (id: string, newStatus: OrderItem['status']) => {
+    if (!supabase) {
+      showToast('Koneksi Supabase belum terkonfigurasi.');
+      return;
+    }
+    const previousStatus = orders.find((o) => o.id === id)?.status;
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o)));
+
+    const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', id);
+    if (error) {
+      if (previousStatus) {
+        setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: previousStatus } : o)));
+      }
+      showToast(`Gagal update status: ${error.message}`);
+    } else {
+      showToast(`Status pesanan berhasil diubah ke "${newStatus}".`);
+    }
+  };
+
+  const handleDeleteOrder = async (id: string) => {
+    if (!window.confirm('Yakin ingin menghapus pesanan ini secara permanen dari database Supabase?')) return;
+    if (!supabase) {
+      showToast('Koneksi Supabase belum terkonfigurasi.');
+      return;
+    }
+    const previousOrders = [...orders];
+    setOrders((prev) => prev.filter((o) => o.id !== id));
+
+    const { error } = await supabase.from('orders').delete().eq('id', id);
+    if (error) {
+      setOrders(previousOrders);
+      showToast(`Gagal menghapus pesanan: ${error.message}`);
+    } else {
+      showToast('Pesanan berhasil dihapus dari Supabase.');
+    }
+  };
+
+  const filteredOrders = useMemo(() => {
+    return orders
+      .filter((o) => {
+        if (orderStatusFilter === 'all') return true;
+        return o.status === orderStatusFilter;
+      })
+      .filter((o) => {
+        if (!orderSearch.trim()) return true;
+        const q = orderSearch.toLowerCase();
+        return (
+          o.nama_klien.toLowerCase().includes(q) ||
+          o.tema_pilihan.toLowerCase().includes(q) ||
+          o.no_wa.toLowerCase().includes(q)
+        );
+      });
+  }, [orders, orderStatusFilter, orderSearch]);
+
+  const orderStats = useMemo(() => {
+    return {
+      total: orders.length,
+      baru: orders.filter((o) => o.status === 'Pesanan Baru').length,
+      diproses: orders.filter((o) => o.status === 'Menunggu DP' || o.status === 'Diproses').length,
+      selesai: orders.filter((o) => o.status === 'Selesai').length,
+    };
+  }, [orders]);
 
   // Guest link generator state
   const [genSlug, setGenSlug] = useState<string>(db.invitations[0]?.slug ?? '');
@@ -551,6 +674,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         >
           {(
             [
+              { id: 'orders', label: `Pesanan (${orderStats.total})`, icon: ShoppingBag },
               { id: 'website', label: 'Edit Website', icon: Globe },
               { id: 'invitations', label: `Undangan (${db.invitations.length})`, icon: Link2 },
               { id: 'designer', label: 'Studio Desain (Canva)', icon: Sparkles },
@@ -590,6 +714,186 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <Check className="w-4 h-4 text-[#C5A880] shrink-0" />
             <span>{toast}</span>
           </div>
+        )}
+
+        {/* TAB 0: ORDERS WORKSPACE */}
+        {activeTab === 'orders' && (
+          <section className="bg-white rounded-xl border border-[#E5DFD5] overflow-hidden space-y-6">
+            <div className="p-5 sm:p-6 border-b border-[#E5DFD5] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl font-medium">Daftar Pesanan Masuk (Supabase)</h2>
+                <p className="text-xs text-[#665F55]">
+                  Kelola pesanan dari calon klien, perbarui status, dan hubungi via WhatsApp.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#8C8375] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={orderSearch}
+                    onChange={(e) => setOrderSearch(e.target.value)}
+                    placeholder="Cari nama, tema, No. WA..."
+                    className="w-full sm:w-56 pl-9 pr-3 py-2 rounded-lg border border-[#D8D1C6] text-xs focus:outline-none focus:border-[#7D6540]"
+                  />
+                </div>
+
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs bg-white text-[#181715]"
+                >
+                  <option value="all">Semua Status</option>
+                  <option value="Pesanan Baru">Pesanan Baru</option>
+                  <option value="Menunggu DP">Menunggu DP</option>
+                  <option value="Diproses">Diproses</option>
+                  <option value="Selesai">Selesai</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => void fetchOrders()}
+                  className="p-2 rounded-lg border border-[#D8D1C6] bg-white hover:bg-[#FAF9F6] text-[#57524A] cursor-pointer"
+                  title="Muat Ulang Pesanan"
+                >
+                  <RefreshCw className={`w-4 h-4 ${ordersLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {/* Summary Stat Cards */}
+            <div className="px-5 sm:px-6 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-[#FAF9F6] border border-[#E5DFD5] space-y-1">
+                <p className="text-xs text-[#665F55]">Total Pesanan</p>
+                <p className="font-display text-2xl font-semibold text-[#181715]">{orderStats.total}</p>
+              </div>
+              <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1">
+                <p className="text-xs text-amber-800">Pesanan Baru</p>
+                <p className="font-display text-2xl font-semibold text-amber-900">{orderStats.baru}</p>
+              </div>
+              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 space-y-1">
+                <p className="text-xs text-blue-800">Sedang Dikerjakan</p>
+                <p className="font-display text-2xl font-semibold text-blue-900">{orderStats.diproses}</p>
+              </div>
+              <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-1">
+                <p className="text-xs text-emerald-800">Selesai</p>
+                <p className="font-display text-2xl font-semibold text-emerald-900">{orderStats.selesai}</p>
+              </div>
+            </div>
+
+            {ordersError && (
+              <div className="mx-5 sm:mx-6 p-4 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-900 flex items-center justify-between gap-3">
+                <span className="leading-relaxed">{ordersError}</span>
+                <button
+                  type="button"
+                  onClick={() => void fetchOrders()}
+                  className="px-3 py-1.5 rounded-lg bg-amber-200/80 hover:bg-amber-300 text-xs font-medium cursor-pointer shrink-0"
+                >
+                  Muat Ulang
+                </button>
+              </div>
+            )}
+
+            {ordersLoading ? (
+              <div className="p-12 text-center text-xs text-[#665F55] flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Memuat data pesanan dari Supabase...
+              </div>
+            ) : filteredOrders.length === 0 ? (
+              <div className="p-12 text-center text-xs text-[#665F55]">
+                Belum ada pesanan yang ditemukan.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[760px]">
+                  <thead>
+                    <tr className="border-b border-[#E5DFD5] text-xs text-[#665F55] bg-[#FAF9F6]">
+                      <th className="py-3 px-5 font-medium">Klien &amp; WhatsApp</th>
+                      <th className="py-3 px-5 font-medium">Paket &amp; Tema</th>
+                      <th className="py-3 px-5 font-medium">Tanggal Acara</th>
+                      <th className="py-3 px-5 font-medium">Catatan</th>
+                      <th className="py-3 px-5 font-medium">Status</th>
+                      <th className="py-3 px-5 font-medium text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFECE5] text-sm">
+                    {filteredOrders.map((ord) => {
+                      const waChatUrl = `https://wa.me/${ord.no_wa.replace(/\D/g, '')}?text=${encodeURIComponent(
+                        `Halo ${ord.nama_klien}, terima kasih telah memesan undangan digital di ${siteContent.studioName || STUDIO_NAME} untuk tema ${ord.tema_pilihan}. Berikut kami informasikan detail kelanjutan proses pemesanannya.`
+                      )}`;
+                      return (
+                        <tr key={ord.id} className="hover:bg-[#FAF9F6]">
+                          <td className="py-3.5 px-5">
+                            <p className="font-medium text-[#181715]">{ord.nama_klien}</p>
+                            <p className="font-mono-data text-xs text-[#665F55]">{ord.no_wa}</p>
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-[#EAE6DC] text-[#4A463F] mb-1">
+                              {ord.paket_pilihan}
+                            </span>
+                            <p className="text-xs font-medium text-[#181715]">{ord.tema_pilihan}</p>
+                          </td>
+                          <td className="py-3.5 px-5 font-mono-data text-xs text-[#4A463F]">
+                            {ord.tanggal_acara}
+                          </td>
+                          <td className="py-3.5 px-5 text-xs text-[#57524A] max-w-xs truncate">
+                            {ord.catatan || '-'}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <select
+                              value={ord.status}
+                              onChange={(e) =>
+                                void handleUpdateOrderStatus(
+                                  ord.id,
+                                  e.target.value as OrderItem['status']
+                                )
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer ${
+                                ord.status === 'Pesanan Baru'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : ord.status === 'Menunggu DP'
+                                    ? 'bg-purple-50 text-purple-800 border-purple-300'
+                                    : ord.status === 'Diproses'
+                                      ? 'bg-blue-50 text-blue-800 border-blue-300'
+                                      : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              }`}
+                            >
+                              <option value="Pesanan Baru">Pesanan Baru</option>
+                              <option value="Menunggu DP">Menunggu DP</option>
+                              <option value="Diproses">Diproses</option>
+                              <option value="Selesai">Selesai</option>
+                            </select>
+                          </td>
+                          <td className="py-3.5 px-5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <a
+                                href={waChatUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-medium hover:bg-emerald-100"
+                                title="Chat WA ke klien"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                Chat WA
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteOrder(ord.id)}
+                                className="p-1.5 rounded-md border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                title="Hapus pesanan"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         )}
 
         {/* TAB: EDIT SELURUH WEBSITE (MANUAL) */}
