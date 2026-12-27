@@ -59,7 +59,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         return;
       }
 
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from('orders')
         .insert([
           {
@@ -71,29 +71,24 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             catatan: catatan.trim(),
             status: 'Pesanan Baru',
           },
-        ])
-        .select()
-        .single();
+        ]);
 
       if (error) {
         setErrorMsg(error.message || 'Gagal menyimpan pesanan ke tabel orders Supabase.');
-        setSubmitting(false);
         return;
       }
 
-      setSuccessOrder(
-        (data as OrderItem) || {
-          id: `ord-${Date.now()}`,
-          nama_klien: namaKlien.trim(),
-          no_wa: noWa.trim(),
-          paket_pilihan: paketPilihan,
-          tema_pilihan: temaPilihan,
-          tanggal_acara: tanggalAcara,
-          catatan: catatan.trim(),
-          status: 'Pesanan Baru',
-          created_at: new Date().toISOString(),
-        }
-      );
+      setSuccessOrder({
+        id: `ord-${Date.now()}`,
+        nama_klien: namaKlien.trim(),
+        no_wa: noWa.trim(),
+        paket_pilihan: paketPilihan,
+        tema_pilihan: temaPilihan,
+        tanggal_acara: tanggalAcara,
+        catatan: catatan.trim(),
+        status: 'Pesanan Baru',
+        created_at: new Date().toISOString(),
+      });
     } catch {
       setErrorMsg('Terjadi kesalahan saat mengirim pesanan ke Supabase. Silakan coba lagi.');
     } finally {
