@@ -30,7 +30,7 @@ import {
   formatShortDate,
 } from '../lib/storage';
 import type { AttendanceStatus, CanvasSectionId, Invitation, RsvpEntry, SectionDesignOverride, ThemeTemplate } from '../types';
-import { CanvasElementsOverlay, getBlockTransformStyle, resolveBodySectionOrder } from './CanvasElementRenderer';
+import { BlockAnimInner, CanvasElementsOverlay, getBlockTransformStyle, getBlockTypographyStyle, resolveBodySectionOrder } from './CanvasElementRenderer';
 import {
   ADAT_CULTURAL_META,
   AdatCardArchCap,
@@ -55,7 +55,7 @@ import { AdatThreeScene } from './AdatThreeScene';
 import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
 import { ResilientImage } from './ResilientImage';
 import { renderOrnamentSvg, ThemeArtwork } from './ThemeArtwork';
-import { ScrollReveal } from './ScrollReveal';
+import { ScrollReveal, ScrollTransitionProvider } from './ScrollReveal';
 
 interface InvitationViewProps {
   invitation: Invitation;
@@ -298,7 +298,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   };
   const renderSecBgImg = (id: CanvasSectionId) => {
     const s = sec(id);
-    if (!s.bgImageUrl?.trim()) return null;
+    if (s.hideBgImage || !s.bgImageUrl?.trim()) return null;
     return (
       <img
         src={s.bgImageUrl}
@@ -310,6 +310,8 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
       />
     );
   };
+  const secShowOrnaments = (s: SectionDesignOverride): boolean =>
+    !(customDesign.hideAllOrnaments || s.hideOrnaments);
   const secCover = sec('cover');
   const secHero = sec('hero');
   const secQuote = sec('quote');
@@ -320,8 +322,27 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   const secGift = sec('gift');
   const secRsvp = sec('rsvp');
   const secFooter = sec('footer');
+  const blk = (s: SectionDesignOverride, id: string) => s.blocks?.[id];
   const blkStyle = (s: SectionDesignOverride, id: string): React.CSSProperties =>
     getBlockTransformStyle(s.blocks?.[id]);
+  const blkTypo = (s: SectionDesignOverride, id: string): React.CSSProperties =>
+    getBlockTypographyStyle(s.blocks?.[id]);
+  const blkSurf = (
+    s: SectionDesignOverride,
+    id: string,
+    defaultBg?: string,
+    defaultBorder?: string
+  ): React.CSSProperties => {
+    const t = s.blocks?.[id];
+    const hasCustomSurface = Boolean(t?.bgColor || t?.borderColor || typeof t?.borderRadius === 'number');
+    return {
+      ...(t?.bgColor ? { backgroundColor: t.bgColor } : defaultBg ? { backgroundColor: defaultBg } : {}),
+      ...(t?.borderColor ? { borderColor: t.borderColor } : defaultBorder ? { borderColor: defaultBorder } : {}),
+      ...(t?.borderColor && !defaultBorder ? { borderWidth: '1px', borderStyle: 'solid' } : {}),
+      ...(typeof t?.borderRadius === 'number' ? { borderRadius: `${t.borderRadius}px` } : {}),
+      ...(hasCustomSurface && !defaultBg ? { padding: '6px 10px' } : {}),
+    };
+  };
   const blkHidden = (s: SectionDesignOverride, id: string): boolean =>
     Boolean(s.blocks?.[id]?.hidden);
   const bodyOrder = resolveBodySectionOrder(customDesign.sectionOrder);
@@ -473,12 +494,13 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   ).toUpperCase()}`;
 
   return (
+    <ScrollTransitionProvider transition={customDesign.scrollTransition}>
     <div
       className={rootHeightClass}
       style={{ backgroundColor: p.bg, color: p.text }}
     >
       {/* Subtle Ambient Theme Motion Engine */}
-      {isCoverOpen && (
+      {(isCoverOpen || customDesign.enableAmbientOnCover) && (
         <LuxuryAmbientLayer
           accentColor={p.accent}
           isDark={p.isDark}
@@ -527,20 +549,30 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         {(() => {
           const formattedDate = formatShortDate(invitation.akad.date);
 
+          const coverBtnBlock = blk(secCover, 'button');
           const openButton = (roundedClass = 'rounded-full') => (
             <button
               type="button"
               onClick={handleOpenInvitation}
               className={`btn-luxury-sheen inline-flex items-center justify-center gap-2.5 px-7 py-3 ${roundedClass} text-sm font-medium shadow-md transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] cursor-pointer whitespace-nowrap border border-white/25`}
               style={{
-                backgroundColor: secCover.accentColor ?? p.accent,
-                color: p.accentInk,
+                backgroundColor: coverBtnBlock?.bgColor ?? secCover.accentColor ?? p.accent,
+                color: coverBtnBlock?.color ?? p.accentInk,
+                ...(coverBtnBlock?.borderColor ? { borderColor: coverBtnBlock.borderColor } : {}),
+                ...(typeof coverBtnBlock?.borderRadius === 'number'
+                  ? { borderRadius: `${coverBtnBlock.borderRadius}px` }
+                  : {}),
+                ...blkTypo(secCover, 'button'),
               }}
             >
-              <MailOpen className="w-4 h-4" strokeWidth={1.75} />
-              {customDesign.coverButtonLabel?.trim() || 'Buka Undangan'}
+              <MailOpen className="w-4 h-4" strokeWidth={1.75} style={coverBtnBlock?.hideIcon ? { display: 'none' } : undefined} />
+              {coverBtnBlock?.text?.trim() || customDesign.coverButtonLabel?.trim() || 'Buka Undangan'}
             </button>
           );
+
+          const coverBgSrc = secCover.hideBgImage
+            ? ''
+            : secCover.bgImageUrl?.trim() || (customDesign.blankBackdrop ? '' : stationery.backdropImg);
 
           return (
             <div
@@ -551,27 +583,28 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               }}
             >
               {/* Full-bleed framed stationery illustration matching catalog mockup */}
-              {(secCover.bgImageUrl?.trim() || stationery.backdropImg) && (
-                <img
-                  src={secCover.bgImageUrl?.trim() || stationery.backdropImg}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center select-none"
-                  style={{ opacity: secCover.bgOpacity ?? 1 }}
-                />
+              {coverBgSrc && (
+                <>
+                  <img
+                    src={coverBgSrc}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center select-none"
+                    style={{ opacity: secCover.bgOpacity ?? 1 }}
+                  />
+                  {/* Subtle soft center wash so live names & text stay super legible */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background: p.isDark
+                        ? 'radial-gradient(ellipse at 50% 48%, rgba(15,29,51,0.42) 0%, rgba(15,29,51,0.12) 60%, transparent 100%)'
+                        : 'radial-gradient(ellipse at 50% 50%, rgba(255,253,248,0.62) 0%, rgba(255,253,248,0.16) 62%, transparent 100%)',
+                    }}
+                  />
+                </>
               )}
-
-              {/* Subtle soft center wash so live names & text stay super legible */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0"
-                style={{
-                  background: p.isDark
-                    ? 'radial-gradient(ellipse at 50% 48%, rgba(15,29,51,0.42) 0%, rgba(15,29,51,0.12) 60%, transparent 100%)'
-                    : 'radial-gradient(ellipse at 50% 50%, rgba(255,253,248,0.62) 0%, rgba(255,253,248,0.16) 62%, transparent 100%)',
-                }}
-              />
 
               <div
                 className={`relative z-10 w-full h-full max-w-md mx-auto flex flex-col items-center justify-between ${
@@ -580,30 +613,37 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               >
                 {/* Top eyebrow */}
                 {!blkHidden(secCover, 'eyebrow') && (
-                <div className="space-y-1 pt-2" style={blkStyle(secCover, 'eyebrow')}>
+                <div className="space-y-1 pt-2" style={{ ...blkStyle(secCover, 'eyebrow'), ...blkSurf(secCover, 'eyebrow') }}>
+                  <BlockAnimInner block={blk(secCover, 'eyebrow')}>
                   <p
                     className="text-[10px] font-mono-data uppercase tracking-[0.26em] font-medium"
-                    style={{ color: secCover.accentColor ?? p.accent }}
+                    style={{ color: blk(secCover, 'eyebrow')?.color ?? secCover.accentColor ?? p.accent, ...blkTypo(secCover, 'eyebrow') }}
                   >
-                    {secCover.eyebrow?.trim() || stationery.coverEyebrow}
+                    {blk(secCover, 'eyebrow')?.text?.trim() || secCover.eyebrow?.trim() || stationery.coverEyebrow}
                   </p>
-                  {stationery.variant === 'floral' && (
+                  {(stationery.variant === 'floral' || blk(secCover, 'eyebrow')?.subtext?.trim()) && (
                     <p
                       className="font-display italic text-3xl sm:text-4xl font-medium tracking-wide pt-1"
-                      style={{ color: p.text }}
+                      style={{ color: blk(secCover, 'eyebrow')?.color ?? p.text, fontFamily: blk(secCover, 'eyebrow')?.fontFamily }}
                     >
-                      {coupleInitials}
+                      {blk(secCover, 'eyebrow')?.subtext?.trim() || coupleInitials}
                     </p>
                   )}
+                  </BlockAnimInner>
                 </div>
                 )}
 
                 {/* Signature centerpiece matching catalog mockup */}
                 <div className="flex flex-col items-center justify-center my-auto space-y-4 w-full">
-                  {!blkHidden(secCover, 'portrait') && (
+                  {!blkHidden(secCover, 'portrait') && (() => {
+                    const pBlk = blk(secCover, 'portrait');
+                    const coverPortraitSrc = pBlk?.imageUrl?.trim() || invitation.heroPhoto;
+                    const coverRadius = typeof pBlk?.borderRadius === 'number' ? { borderRadius: `${pBlk.borderRadius}px` } : undefined;
+                    return (
                   <div style={blkStyle(secCover, 'portrait')}>
-                  {stationery.portraitFrameStyle === 'pavilion' && stationery.pavilionImg ? (
-                    <div className={`${embedded ? 'w-52' : 'w-64 sm:w-72'} mx-auto`}>
+                  <BlockAnimInner block={blk(secCover, 'portrait')} fallbackAnimation={customDesign.photoMotion}>
+                  {stationery.portraitFrameStyle === 'pavilion' && stationery.pavilionImg && !pBlk?.imageUrl?.trim() ? (
+                    <div className={`${embedded ? 'w-52' : 'w-64 sm:w-72'} mx-auto overflow-hidden`} style={{ ...(pBlk?.bgColor ? { backgroundColor: pBlk.bgColor } : {}), ...coverRadius }}>
                       <img
                         src={stationery.pavilionImg}
                         alt={stationery.pavilionAlt ?? 'Ilustrasi Rumah Adat'}
@@ -615,12 +655,13 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     <div
                       className={`${embedded ? 'w-36 h-44' : 'w-44 h-56 sm:w-48 sm:h-60'} rounded-full p-[3px] shadow-md`}
                       style={{
-                        background: `linear-gradient(145deg, ${p.accent} 0%, #E7D2A2 50%, ${p.accent} 100%)`,
+                        background: pBlk?.borderColor || `linear-gradient(145deg, ${p.accent} 0%, #E7D2A2 50%, ${p.accent} 100%)`,
+                        ...coverRadius,
                       }}
                     >
-                      <div className="w-full h-full rounded-full overflow-hidden border-2 border-[#FFFDF8]">
+                      <div className="w-full h-full rounded-full overflow-hidden border-2 border-[#FFFDF8]" style={{ ...(pBlk?.bgColor ? { backgroundColor: pBlk.bgColor } : {}), ...coverRadius }}>
                         <ResilientImage
-                          src={invitation.heroPhoto}
+                          src={coverPortraitSrc}
                           alt={`Potret ${invitation.groom.nickname} & ${invitation.bride.nickname}`}
                           className="w-full h-full object-cover"
                           fallbackBg={p.surfaceAlt}
@@ -632,12 +673,13 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     <div
                       className={`${embedded ? 'w-40 h-52' : 'w-48 h-60 sm:w-52 sm:h-64'} rounded-t-full p-[2px] shadow-[0_0_28px_rgba(212,175,106,0.28)]`}
                       style={{
-                        background: 'linear-gradient(180deg, #F3DFA8 0%, #C7A463 60%, #7F6331 100%)',
+                        background: pBlk?.borderColor || 'linear-gradient(180deg, #F3DFA8 0%, #C7A463 60%, #7F6331 100%)',
+                        ...coverRadius,
                       }}
                     >
-                      <div className="w-full h-full rounded-t-full overflow-hidden bg-[#0F1D33]">
+                      <div className="w-full h-full rounded-t-full overflow-hidden bg-[#0F1D33]" style={{ ...(pBlk?.bgColor ? { backgroundColor: pBlk.bgColor } : {}), ...coverRadius }}>
                         <ResilientImage
-                          src={invitation.heroPhoto}
+                          src={coverPortraitSrc}
                           alt={`Potret ${invitation.groom.nickname} & ${invitation.bride.nickname}`}
                           className="w-full h-full object-cover"
                           fallbackBg={p.surfaceAlt}
@@ -649,13 +691,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     <div
                       className={`${embedded ? 'w-36 h-44' : 'w-44 h-52 sm:w-48 sm:h-56'} rounded-t-full p-[2px] shadow-sm`}
                       style={{
-                        border: `1.5px solid ${p.border}`,
-                        backgroundColor: p.surface,
+                        border: `1.5px solid ${pBlk?.borderColor ?? p.border}`,
+                        backgroundColor: pBlk?.bgColor ?? p.surface,
+                        ...coverRadius,
                       }}
                     >
-                      <div className="w-full h-full rounded-t-full overflow-hidden">
+                      <div className="w-full h-full rounded-t-full overflow-hidden" style={coverRadius}>
                         <ResilientImage
-                          src={invitation.heroPhoto}
+                          src={coverPortraitSrc}
                           alt={`Potret ${invitation.groom.nickname} & ${invitation.bride.nickname}`}
                           className="w-full h-full object-cover"
                           fallbackBg={p.surfaceAlt}
@@ -664,30 +707,39 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       </div>
                     </div>
                   )}
-
+                  </BlockAnimInner>
                   </div>
-                  )}
+                    );
+                  })()}
 
                   {!blkHidden(secCover, 'coupleName') && (
-                  <div className="space-y-1.5" style={blkStyle(secCover, 'coupleName')}>
+                  <div className="space-y-1.5" style={{ ...blkStyle(secCover, 'coupleName'), ...blkSurf(secCover, 'coupleName') }}>
+                    <BlockAnimInner block={blk(secCover, 'coupleName')}>
                     <h1
                       className={`font-display leading-[1.08] tracking-wide font-semibold ${
                         embedded ? 'text-3xl' : 'text-4xl sm:text-5xl'
                       }`}
-                      style={{ color: p.isDark ? '#F7F2E8' : p.text }}
+                      style={{ color: blk(secCover, 'coupleName')?.color ?? (p.isDark ? '#F7F2E8' : p.text), ...blkTypo(secCover, 'coupleName') }}
                     >
-                      {invitation.groom.nickname}{' '}
-                      <span className="italic font-normal" style={{ color: p.accent }}>
-                        &amp;
-                      </span>{' '}
-                      {invitation.bride.nickname}
+                      {blk(secCover, 'coupleName')?.text?.trim() ? (
+                        blk(secCover, 'coupleName')!.text
+                      ) : (
+                        <>
+                          {invitation.groom.nickname}{' '}
+                          <span className="italic font-normal" style={{ color: blk(secCover, 'coupleName')?.color ?? p.accent }}>
+                            &amp;
+                          </span>{' '}
+                          {invitation.bride.nickname}
+                        </>
+                      )}
                     </h1>
                     <p
                       className="font-mono-data text-xs tracking-[0.2em]"
-                      style={{ color: p.isDark ? '#D4AF6A' : p.muted }}
+                      style={{ color: blk(secCover, 'coupleName')?.color ?? (p.isDark ? '#D4AF6A' : p.muted), fontFamily: blk(secCover, 'coupleName')?.fontFamily }}
                     >
-                      {formattedDate}
+                      {blk(secCover, 'coupleName')?.subtext?.trim() || formattedDate}
                     </p>
+                    </BlockAnimInner>
                   </div>
                   )}
                 </div>
@@ -697,18 +749,29 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   {!blkHidden(secCover, 'guest') && (
                   <div
                     className="w-full border-t pt-3 space-y-0.5"
-                    style={{ borderColor: `${secCover.accentColor ?? p.accent}55`, ...blkStyle(secCover, 'guest') }}
+                    style={{
+                      borderColor: blk(secCover, 'guest')?.borderColor ?? `${secCover.accentColor ?? p.accent}55`,
+                      ...(blk(secCover, 'guest')?.bgColor ? { backgroundColor: blk(secCover, 'guest')!.bgColor } : {}),
+                      ...(typeof blk(secCover, 'guest')?.borderRadius === 'number' ? { borderRadius: `${blk(secCover, 'guest')!.borderRadius}px` } : {}),
+                      ...blkStyle(secCover, 'guest'),
+                    }}
                   >
-                    <p className="text-[11px]" style={{ color: secCover.mutedColor ?? p.muted }}>
-                      {customDesign.coverGreetingLabel?.trim() || 'Kepada Yth.'}
+                    <BlockAnimInner block={blk(secCover, 'guest')}>
+                    <p className="text-[11px]" style={{ color: blk(secCover, 'guest')?.color ?? secCover.mutedColor ?? p.muted, fontFamily: blk(secCover, 'guest')?.fontFamily }}>
+                      {blk(secCover, 'guest')?.text?.trim() || customDesign.coverGreetingLabel?.trim() || 'Kepada Yth.'}
                     </p>
-                    <p className="font-display text-xl font-medium break-words">
-                      {displayGuest}
+                    <p className="font-display text-xl font-medium break-words" style={blkTypo(secCover, 'guest')}>
+                      {blk(secCover, 'guest')?.subtext?.trim() || displayGuest}
                     </p>
+                    </BlockAnimInner>
                   </div>
                   )}
                   {!blkHidden(secCover, 'button') && (
-                  <div className="pt-0.5" style={blkStyle(secCover, 'button')}>{openButton(stationery.coverButtonRounded)}</div>
+                  <div className="pt-0.5" style={blkStyle(secCover, 'button')}>
+                    <BlockAnimInner block={blk(secCover, 'button')}>
+                      {openButton(stationery.coverButtonRounded)}
+                    </BlockAnimInner>
+                  </div>
                   )}
                 </div>
               </div>
@@ -757,7 +820,11 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         )}
 
         {/* Section 1: Hero & Nama Mempelai matching catalog stationery */}
-        {!secHero.hidden && (
+        {!secHero.hidden && (() => {
+          const heroBgSrc = secHero.hideBgImage
+            ? ''
+            : secHero.bgImageUrl?.trim() || (customDesign.blankBackdrop ? '' : stationery.backdropImg);
+          return (
         <section
           id="inv-sec-hero"
           className={`relative w-full flex flex-col items-center justify-center text-center overflow-hidden ${
@@ -768,25 +835,27 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             color: secHero.textColor ?? p.text,
           }}
         >
-          {(secHero.bgImageUrl?.trim() || stationery.backdropImg) && (
-            <img
-              src={secHero.bgImageUrl?.trim() || stationery.backdropImg}
-              alt=""
-              aria-hidden="true"
-              referrerPolicy="no-referrer"
-              className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center select-none"
-              style={{ opacity: secHero.bgOpacity ?? 0.95 }}
-            />
+          {heroBgSrc && (
+            <>
+              <img
+                src={heroBgSrc}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center select-none"
+                style={{ opacity: secHero.bgOpacity ?? 0.95 }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background: p.isDark
+                    ? 'radial-gradient(ellipse at 50% 48%, rgba(15,29,51,0.45) 0%, rgba(15,29,51,0.18) 65%, rgba(15,29,51,0.65) 100%)'
+                    : 'radial-gradient(ellipse at 50% 48%, rgba(255,253,248,0.64) 0%, rgba(255,253,248,0.22) 65%, transparent 100%)',
+                }}
+              />
+            </>
           )}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{
-              background: p.isDark
-                ? 'radial-gradient(ellipse at 50% 48%, rgba(15,29,51,0.45) 0%, rgba(15,29,51,0.18) 65%, rgba(15,29,51,0.65) 100%)'
-                : 'radial-gradient(ellipse at 50% 48%, rgba(255,253,248,0.64) 0%, rgba(255,253,248,0.22) 65%, transparent 100%)',
-            }}
-          />
 
           <div
             className={`relative z-10 max-w-2xl mx-auto px-6 ${
@@ -799,10 +868,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               color: p.text,
             }}
           >
-            {!blkHidden(secHero, 'portrait') && (
+            {!blkHidden(secHero, 'portrait') && (() => {
+              const hpBlk = blk(secHero, 'portrait');
+              const heroRadius = typeof hpBlk?.borderRadius === 'number' ? { borderRadius: `${hpBlk.borderRadius}px` } : undefined;
+              return (
             <div style={blkStyle(secHero, 'portrait')}>
-            {stationery.pavilionImg ? (
-              <div className={`${embedded ? 'w-48' : 'w-64 sm:w-72'} mx-auto mb-1`}>
+            <BlockAnimInner block={blk(secHero, 'portrait')} fallbackAnimation={customDesign.photoMotion} active={isCoverOpen}>
+            {!hpBlk?.imageUrl?.trim() && stationery.pavilionImg ? (
+              <div className={`${embedded ? 'w-48' : 'w-64 sm:w-72'} mx-auto mb-1 overflow-hidden`} style={{ ...(hpBlk?.bgColor ? { backgroundColor: hpBlk.bgColor } : {}), ...heroRadius }}>
                 <img
                   src={stationery.pavilionImg}
                   alt={stationery.pavilionAlt ?? 'Ilustrasi Adat'}
@@ -814,13 +887,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               <div
                 className={`${embedded ? 'w-28 h-36' : 'w-36 h-44 sm:w-40 sm:h-48'} rounded-t-full p-[2px] shadow-md mb-1`}
                 style={{
-                  border: `1.5px solid ${p.accent}`,
-                  backgroundColor: p.isDark ? '#0F1D33' : p.surface,
+                  border: `1.5px solid ${hpBlk?.borderColor ?? p.accent}`,
+                  backgroundColor: hpBlk?.bgColor ?? (p.isDark ? '#0F1D33' : p.surface),
+                  ...heroRadius,
                 }}
               >
-                <div className="w-full h-full rounded-t-full overflow-hidden">
+                <div className="w-full h-full rounded-t-full overflow-hidden" style={heroRadius}>
                   <ResilientImage
-                    src={invitation.heroPhoto}
+                    src={hpBlk?.imageUrl?.trim() || invitation.heroPhoto}
                     alt={`Foto ${invitation.groom.nickname} dan ${invitation.bride.nickname}`}
                     className="w-full h-full object-cover"
                     fallbackBg={p.surfaceAlt}
@@ -829,11 +903,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 </div>
               </div>
             )}
+            </BlockAnimInner>
             </div>
-            )}
+              );
+            })()}
 
             {!blkHidden(secHero, 'eyebrow') && (
             <div style={blkStyle(secHero, 'eyebrow')}>
+            <BlockAnimInner block={blk(secHero, 'eyebrow')} active={isCoverOpen}>
             <ScrollReveal
               variant="blur-focus"
               delay={120}
@@ -843,16 +920,18 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             >
               <p
                 className="text-xs tracking-[0.24em] uppercase font-medium"
-                style={{ color: secHero.accentColor ?? p.accent }}
+                style={{ color: blk(secHero, 'eyebrow')?.color ?? secHero.accentColor ?? p.accent, ...blkSurf(secHero, 'eyebrow'), ...blkTypo(secHero, 'eyebrow') }}
               >
-                {secHero.eyebrow?.trim() || stationery.coverEyebrow}
+                {blk(secHero, 'eyebrow')?.text?.trim() || secHero.eyebrow?.trim() || stationery.coverEyebrow}
               </p>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
             {!blkHidden(secHero, 'coupleName') && (
-            <div style={blkStyle(secHero, 'coupleName')} className="space-y-3">
+            <div style={{ ...blkStyle(secHero, 'coupleName'), ...blkSurf(secHero, 'coupleName') }} className="space-y-3">
+            <BlockAnimInner block={blk(secHero, 'coupleName')} active={isCoverOpen}>
             <ScrollReveal
               variant="blur-focus"
               delay={240}
@@ -864,23 +943,34 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 className={`font-display leading-[1.06] font-semibold ${
                   embedded ? 'text-4xl' : 'text-5xl sm:text-7xl'
                 }`}
+                style={{ color: blk(secHero, 'coupleName')?.color ?? secHero.textColor ?? p.text, ...blkTypo(secHero, 'coupleName') }}
               >
-                {invitation.groom.nickname} <span className="italic font-normal">&amp;</span>{' '}
-                {invitation.bride.nickname}
+                {blk(secHero, 'coupleName')?.text?.trim() ? (
+                  blk(secHero, 'coupleName')!.text
+                ) : (
+                  <>
+                    {invitation.groom.nickname} <span className="italic font-normal">&amp;</span>{' '}
+                    {invitation.bride.nickname}
+                  </>
+                )}
               </h2>
             </ScrollReveal>
 
-            <OrnamentalDivider
-              accentColor={p.accent}
-              rootRef={observerRootRef}
-              active={isCoverOpen}
-              className="py-1"
-            />
+            {secShowOrnaments(secHero) && !blk(secHero, 'coupleName')?.hideIcon && (
+              <OrnamentalDivider
+                accentColor={blk(secHero, 'coupleName')?.color ?? secHero.accentColor ?? p.accent}
+                rootRef={observerRootRef}
+                active={isCoverOpen}
+                className="py-1"
+              />
+            )}
+            </BlockAnimInner>
             </div>
             )}
 
             {!blkHidden(secHero, 'date') && (
-            <div style={blkStyle(secHero, 'date')}>
+            <div style={{ ...blkStyle(secHero, 'date'), ...blkSurf(secHero, 'date') }}>
+            <BlockAnimInner block={blk(secHero, 'date')} active={isCoverOpen}>
             <ScrollReveal
               variant="fade-up"
               delay={360}
@@ -893,23 +983,25 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               <div className="space-y-1">
                 <p
                   className="text-sm"
-                  style={{ color: adatRegion ? p.text : 'rgba(250,249,246,0.9)' }}
+                  style={{ color: blk(secHero, 'date')?.color ?? secHero.textColor ?? p.text, ...blkTypo(secHero, 'date') }}
                 >
-                  {formatIndonesianDate(invitation.akad.date)}
+                  {blk(secHero, 'date')?.text?.trim() || formatIndonesianDate(invitation.akad.date)}
                 </p>
                 <p
                   className="text-xs"
-                  style={{ color: adatRegion ? p.muted : 'rgba(250,249,246,0.75)' }}
+                  style={{ color: blk(secHero, 'date')?.color ?? secHero.mutedColor ?? p.muted, fontFamily: blk(secHero, 'date')?.fontFamily }}
                 >
-                  {invitation.akad.venue}
+                  {blk(secHero, 'date')?.subtext?.trim() || invitation.akad.venue}
                 </p>
               </div>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
             {!blkHidden(secHero, 'scrollHint') && (
             <div style={blkStyle(secHero, 'scrollHint')}>
+            <BlockAnimInner block={blk(secHero, 'scrollHint')} active={isCoverOpen}>
             <ScrollReveal
               variant="fade"
               delay={540}
@@ -921,13 +1013,18 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 type="button"
                 onClick={handleScrollDownFromHero}
                 className="mt-5 inline-flex flex-col items-center gap-1 opacity-80 hover:opacity-100 transition-opacity cursor-pointer"
-                style={{ color: p.text }}
+                style={{ color: blk(secHero, 'scrollHint')?.color ?? secHero.textColor ?? p.text, ...blkSurf(secHero, 'scrollHint'), ...blkTypo(secHero, 'scrollHint') }}
                 aria-label="Gulir ke bawah"
               >
-                <span className="text-[11px] tracking-[0.2em] uppercase">Gulir</span>
-                <ChevronDown className="w-4 h-4 animate-float-gentle" />
+                <span className="text-[11px] tracking-[0.2em] uppercase">
+                  {blk(secHero, 'scrollHint')?.text?.trim() || 'Gulir'}
+                </span>
+                {!blk(secHero, 'scrollHint')?.hideIcon && (
+                  <ChevronDown className="w-4 h-4 animate-float-gentle" />
+                )}
               </button>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
           </div>
@@ -938,7 +1035,8 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             accentColor={secHero.accentColor ?? p.accent}
           />
         </section>
-        )}
+          );
+        })()}
 
         {/* Inner Container for Sections 2 - 8 */}
         <div className="relative overflow-hidden" style={{ backgroundColor: p.bg }}>
@@ -967,22 +1065,23 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('quote')}
             <div className="relative z-10">
             {(() => {
+              const showQuoteOrn = secShowOrnaments(secQuote);
               const quoteCard = (
                 <div
                   className={`max-w-xl mx-auto space-y-6 relative overflow-hidden ${
-                    adatStage ? `${adatStage.cardRadiusClass} ${adatStage.cardBorderClass} p-7 pt-10 sm:p-11 sm:pt-12 shadow-lg` : ''
+                    adatStage ? `${adatStage.cardRadiusClass} ${adatStage.cardBorderClass} p-7 pt-10 sm:p-11 sm:pt-12 shadow-lg` : (secQuote.cardBg || secQuote.cardBorderColor ? 'rounded-2xl border p-7 sm:p-10 shadow-md' : '')
                   }`}
                   style={
-                    adatRegion
+                    adatRegion || secQuote.cardBg || secQuote.cardBorderColor
                       ? {
-                          backgroundColor: p.surface,
-                          borderColor: `${p.accent}99`,
-                          ...(adatCardPattern ?? {}),
+                          backgroundColor: secQuote.cardBg ?? p.surface,
+                          borderColor: secQuote.cardBorderColor ?? `${p.accent}99`,
+                          ...(adatRegion && showQuoteOrn ? (adatCardPattern ?? {}) : {}),
                         }
                       : undefined
                   }
                 >
-                  {adatRegion && (
+                  {adatRegion && showQuoteOrn && (
                     <AdatCornerFrame
                       region={adatRegion}
                       accentColor={p.accent}
@@ -992,28 +1091,43 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   )}
                   <div className="relative z-10 space-y-5">
                   {!blkHidden(secQuote, 'eyebrow') && (
-                  <div style={blkStyle(secQuote, 'eyebrow')}>
-                  {adatRegion ? (
+                  <div style={{ ...blkStyle(secQuote, 'eyebrow'), ...blkSurf(secQuote, 'eyebrow') }}>
+                  <BlockAnimInner block={blk(secQuote, 'eyebrow')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
+                  {adatRegion && showQuoteOrn && !blk(secQuote, 'eyebrow')?.hideIcon ? (
                     <div className="flex items-center justify-center">
                       <AdatSectionHeaderBadge
                         region={adatRegion}
-                        label={secQuote.eyebrow?.trim() || adatMeta?.motifName}
-                        accentColor={secQuote.accentColor ?? p.accent}
+                        label={blk(secQuote, 'eyebrow')?.text?.trim() || secQuote.eyebrow?.trim() || adatMeta?.motifName}
+                        accentColor={blk(secQuote, 'eyebrow')?.color ?? secQuote.accentColor ?? p.accent}
                         showMandala
                       />
                     </div>
                   ) : (
-                    <OrnamentalDivider
-                      accentColor={secQuote.accentColor ?? p.accent}
-                      rootRef={observerRootRef}
-                      active={isCoverOpen}
-                    />
+                    <div className="space-y-2">
+                      {showQuoteOrn && !blk(secQuote, 'eyebrow')?.hideIcon && (
+                        <OrnamentalDivider
+                          accentColor={blk(secQuote, 'eyebrow')?.color ?? secQuote.accentColor ?? p.accent}
+                          rootRef={observerRootRef}
+                          active={isCoverOpen}
+                        />
+                      )}
+                      {(blk(secQuote, 'eyebrow')?.text?.trim() || secQuote.eyebrow?.trim()) && (
+                        <p
+                          className="text-xs font-mono-data uppercase tracking-[0.22em]"
+                          style={{ color: blk(secQuote, 'eyebrow')?.color ?? secQuote.accentColor ?? p.accent, ...blkTypo(secQuote, 'eyebrow') }}
+                        >
+                          {blk(secQuote, 'eyebrow')?.text?.trim() || secQuote.eyebrow}
+                        </p>
+                      )}
+                    </div>
                   )}
+                  </BlockAnimInner>
                   </div>
                   )}
 
                   {!blkHidden(secQuote, 'text') && (
-                  <div style={blkStyle(secQuote, 'text')}>
+                  <div style={{ ...blkStyle(secQuote, 'text'), ...blkSurf(secQuote, 'text') }}>
+                  <BlockAnimInner block={blk(secQuote, 'text')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <ScrollReveal
                     variant="blur-focus"
                     delay={120}
@@ -1025,15 +1139,18 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       className={`font-display italic leading-relaxed ${
                         embedded ? 'text-xl' : 'text-2xl sm:text-[1.85rem]'
                       }`}
+                      style={blkTypo(secQuote, 'text')}
                     >
-                      &ldquo;{secQuote.description?.trim() || invitation.quote.text}&rdquo;
+                      &ldquo;{blk(secQuote, 'text')?.text?.trim() || secQuote.description?.trim() || invitation.quote.text}&rdquo;
                     </blockquote>
                   </ScrollReveal>
+                  </BlockAnimInner>
                   </div>
                   )}
 
                   {!blkHidden(secQuote, 'source') && (
-                  <div style={blkStyle(secQuote, 'source')}>
+                  <div style={{ ...blkStyle(secQuote, 'source'), ...blkSurf(secQuote, 'source') }}>
+                  <BlockAnimInner block={blk(secQuote, 'source')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <ScrollReveal
                     variant="fade-up"
                     delay={240}
@@ -1043,10 +1160,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     active={isCoverOpen}
                     withBlur
                   >
-                    <p className="text-xs tracking-[0.2em] uppercase" style={{ color: secQuote.mutedColor ?? p.muted }}>
-                      {secQuote.heading?.trim() || invitation.quote.source}
+                    <p
+                      className="text-xs tracking-[0.2em] uppercase"
+                      style={{ color: blk(secQuote, 'source')?.color ?? secQuote.mutedColor ?? p.muted, ...blkTypo(secQuote, 'source') }}
+                    >
+                      {blk(secQuote, 'source')?.text?.trim() || secQuote.heading?.trim() || invitation.quote.source}
                     </p>
                   </ScrollReveal>
+                  </BlockAnimInner>
                   </div>
                   )}
                   </div>
@@ -1080,7 +1201,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           </section>
           )}
 
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secQuote) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -1103,7 +1224,8 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('couple')}
             <div className="relative z-10">
             {!blkHidden(secCouple, 'header') && (
-            <div style={blkStyle(secCouple, 'header')}>
+            <div style={{ ...blkStyle(secCouple, 'header'), ...blkSurf(secCouple, 'header') }}>
+            <BlockAnimInner block={blk(secCouple, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
               duration={880}
@@ -1111,13 +1233,19 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               active={isCoverOpen}
               className="text-center max-w-lg mx-auto space-y-2.5 mb-12"
             >
-              <p className="text-xs tracking-[0.22em] uppercase" style={{ color: secCouple.accentColor ?? p.accent }}>
-                {secCouple.eyebrow?.trim() || (adatMeta ? adatMeta.coupleHeading : 'Mempelai')}
+              <p
+                className="text-xs tracking-[0.22em] uppercase"
+                style={{ color: blk(secCouple, 'header')?.color ?? secCouple.accentColor ?? p.accent, fontFamily: blk(secCouple, 'header')?.fontFamily }}
+              >
+                {blk(secCouple, 'header')?.subtext?.trim() || secCouple.eyebrow?.trim() || (adatMeta ? adatMeta.coupleHeading : 'Mempelai')}
               </p>
-              <h3 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}>
-                {secCouple.heading?.trim() || (adatMeta ? adatMeta.greeting : "Assalamu’alaikum & Salam Sejahtera")}
+              <h3
+                className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
+                style={blkTypo(secCouple, 'header')}
+              >
+                {blk(secCouple, 'header')?.text?.trim() || secCouple.heading?.trim() || (adatMeta ? adatMeta.greeting : "Assalamu’alaikum & Salam Sejahtera")}
               </h3>
-              {adatRegion && (
+              {adatRegion && secShowOrnaments(secCouple) && (
                 <AdatSectionDivider
                   region={adatRegion}
                   accentColor={secCouple.accentColor ?? p.accent}
@@ -1125,18 +1253,27 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   className="py-1"
                 />
               )}
-              <p className="text-sm leading-relaxed" style={{ color: secCouple.mutedColor ?? p.muted }}>
-                {secCouple.description?.trim() || 'Dengan memohon rahmat dan ridho Tuhan Yang Maha Esa, kami bermaksud mengundang Bapak/Ibu/Saudara/i untuk menghadiri hari bahagia kami.'}
+              <p className="text-sm leading-relaxed" style={{ color: blk(secCouple, 'header')?.color ?? secCouple.mutedColor ?? p.muted, fontFamily: blk(secCouple, 'header')?.fontFamily }}>
+                {blk(secCouple, 'header')?.extraText?.trim() || secCouple.description?.trim() || 'Dengan memohon rahmat dan ridho Tuhan Yang Maha Esa, kami bermaksud mengundang Bapak/Ibu/Saudara/i untuk menghadiri hari bahagia kami.'}
               </p>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
             <div className={`grid gap-12 items-center ${embedded ? 'grid-cols-1' : 'sm:grid-cols-2'}`}>
               {/* Groom */}
-              <div className="text-center space-y-4" style={{ ...blkStyle(secCouple, 'groom'), ...(blkHidden(secCouple, 'groom') ? { display: 'none' } : {}) }}>
-                {adatRegion && (
-                  <AdatCardArchCap region={adatRegion} accentColor={p.accent} size="sm" className="-mb-2" />
+              <div
+                className="text-center space-y-4"
+                style={{
+                  ...blkStyle(secCouple, 'groom'),
+                  ...blkSurf(secCouple, 'groom'),
+                  ...(blkHidden(secCouple, 'groom') ? { display: 'none' } : {}),
+                }}
+              >
+              <BlockAnimInner block={blk(secCouple, 'groom')} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-4">
+                {adatRegion && secShowOrnaments(secCouple) && !blk(secCouple, 'groom')?.hideIcon && (
+                  <AdatCardArchCap region={adatRegion} accentColor={blk(secCouple, 'groom')?.borderColor ?? p.accent} size="sm" className="-mb-2" />
                 )}
                 {adatRegion ? (
                   <Adat3DScrollStage
@@ -1159,7 +1296,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                             : adatStage?.portraitOuterClass ?? 'rounded-t-full border p-2'
                         }`}
                         style={{
-                          borderColor: p.accent,
+                          borderColor: blk(secCouple, 'groom')?.borderColor ?? p.accent,
                           backgroundColor: adatStage?.portraitOuterStyle ? p.accent : p.surface,
                           ...(adatStage?.portraitOuterStyle ?? {}),
                         }}
@@ -1169,8 +1306,8 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                           style={adatStage?.portraitInnerStyle}
                         >
                           <ResilientImage
-                            src={invitation.groom.photoUrl}
-                            alt={invitation.groom.fullName}
+                            src={blk(secCouple, 'groom')?.imageUrl?.trim() || invitation.groom.photoUrl}
+                            alt={blk(secCouple, 'groom')?.text?.trim() || invitation.groom.fullName}
                             className="w-full h-full object-cover transition-transform duration-700 hover:scale-108"
                             objectPosition={invitation.groom.photoPosition ?? '69% 18%'}
                             fallbackBg={p.surfaceAlt}
@@ -1192,12 +1329,12 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   >
                     <div
                       className="w-full h-full overflow-hidden relative rounded-t-full border p-2"
-                      style={{ borderColor: p.border }}
+                      style={{ borderColor: blk(secCouple, 'groom')?.borderColor ?? p.border }}
                     >
                       <div className="w-full h-full overflow-hidden rounded-t-full">
                         <ResilientImage
-                          src={invitation.groom.photoUrl}
-                          alt={invitation.groom.fullName}
+                          src={blk(secCouple, 'groom')?.imageUrl?.trim() || invitation.groom.photoUrl}
+                          alt={blk(secCouple, 'groom')?.text?.trim() || invitation.groom.fullName}
                           className="w-full h-full object-cover transition-transform duration-700 hover:scale-108"
                           objectPosition={invitation.groom.photoPosition ?? '69% 18%'}
                           fallbackBg={p.surfaceAlt}
@@ -1218,34 +1355,46 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   active={isCoverOpen}
                   className="space-y-1.5"
                 >
-                  <p className="text-xs tracking-wider uppercase" style={{ color: p.accent }}>
-                    Mempelai Pria
+                  <p className="text-xs tracking-wider uppercase" style={{ color: blk(secCouple, 'groom')?.color ?? p.accent }}>
+                    {blk(secCouple, 'groom')?.extraText?.trim() || 'Mempelai Pria'}
                   </p>
-                  <h4 className="font-display text-2xl sm:text-3xl font-medium">
-                    {invitation.groom.fullName}
+                  <h4 className="font-display text-2xl sm:text-3xl font-medium" style={blkTypo(secCouple, 'groom')}>
+                    {blk(secCouple, 'groom')?.text?.trim() || invitation.groom.fullName}
                   </h4>
-                  <p className="text-xs leading-relaxed max-w-xs mx-auto" style={mutedStyle}>
-                    {invitation.groom.parentsLabel}
+                  <p className="text-xs leading-relaxed max-w-xs mx-auto" style={{ ...mutedStyle, ...(blk(secCouple, 'groom')?.color ? { color: blk(secCouple, 'groom')!.color } : {}), fontFamily: blk(secCouple, 'groom')?.fontFamily }}>
+                    {blk(secCouple, 'groom')?.subtext?.trim() || invitation.groom.parentsLabel}
                   </p>
-                  {invitation.groom.instagram && (
+                  {!blk(secCouple, 'groom')?.hideIcon && (blk(secCouple, 'groom')?.extraText2?.trim() || invitation.groom.instagram) && (() => {
+                    const groomIg = blk(secCouple, 'groom')?.extraText2?.trim() || invitation.groom.instagram;
+                    return (
                     <a
-                      href={`https://instagram.com/${invitation.groom.instagram.replace('@', '')}`}
+                      href={`https://instagram.com/${groomIg.replace('@', '')}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs pt-1 hover:opacity-75 transition-opacity"
-                      style={{ color: accentTextColor }}
+                      style={{ color: blk(secCouple, 'groom')?.color ?? accentTextColor }}
                     >
                       <Instagram className="w-3.5 h-3.5" />
-                      {invitation.groom.instagram}
+                      {groomIg}
                     </a>
-                  )}
+                    );
+                  })()}
                 </ScrollReveal>
+              </BlockAnimInner>
               </div>
 
               {/* Bride */}
-              <div className="text-center space-y-4" style={{ ...blkStyle(secCouple, 'bride'), ...(blkHidden(secCouple, 'bride') ? { display: 'none' } : {}) }}>
-                {adatRegion && (
-                  <AdatCardArchCap region={adatRegion} accentColor={p.accent} size="sm" className="-mb-2" />
+              <div
+                className="text-center space-y-4"
+                style={{
+                  ...blkStyle(secCouple, 'bride'),
+                  ...blkSurf(secCouple, 'bride'),
+                  ...(blkHidden(secCouple, 'bride') ? { display: 'none' } : {}),
+                }}
+              >
+              <BlockAnimInner block={blk(secCouple, 'bride')} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-4">
+                {adatRegion && secShowOrnaments(secCouple) && !blk(secCouple, 'bride')?.hideIcon && (
+                  <AdatCardArchCap region={adatRegion} accentColor={blk(secCouple, 'bride')?.borderColor ?? p.accent} size="sm" className="-mb-2" />
                 )}
                 {adatRegion ? (
                   <Adat3DScrollStage
@@ -1269,7 +1418,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                             : adatStage?.portraitOuterClass ?? 'rounded-t-full border p-2'
                         }`}
                         style={{
-                          borderColor: p.accent,
+                          borderColor: blk(secCouple, 'bride')?.borderColor ?? p.accent,
                           backgroundColor: adatStage?.portraitOuterStyle ? p.accent : p.surface,
                           ...(adatStage?.portraitOuterStyle ?? {}),
                         }}
@@ -1279,8 +1428,8 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                           style={adatStage?.portraitInnerStyle}
                         >
                           <ResilientImage
-                            src={invitation.bride.photoUrl}
-                            alt={invitation.bride.fullName}
+                            src={blk(secCouple, 'bride')?.imageUrl?.trim() || invitation.bride.photoUrl}
+                            alt={blk(secCouple, 'bride')?.text?.trim() || invitation.bride.fullName}
                             className="w-full h-full object-cover transition-transform duration-700 hover:scale-108"
                             objectPosition={invitation.bride.photoPosition ?? '36% 18%'}
                             fallbackBg={p.surfaceAlt}
@@ -1302,12 +1451,12 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   >
                     <div
                       className="w-full h-full overflow-hidden relative rounded-t-full border p-2"
-                      style={{ borderColor: p.border }}
+                      style={{ borderColor: blk(secCouple, 'bride')?.borderColor ?? p.border }}
                     >
                       <div className="w-full h-full overflow-hidden rounded-t-full">
                         <ResilientImage
-                          src={invitation.bride.photoUrl}
-                          alt={invitation.bride.fullName}
+                          src={blk(secCouple, 'bride')?.imageUrl?.trim() || invitation.bride.photoUrl}
+                          alt={blk(secCouple, 'bride')?.text?.trim() || invitation.bride.fullName}
                           className="w-full h-full object-cover transition-transform duration-700 hover:scale-108"
                           objectPosition={invitation.bride.photoPosition ?? '36% 18%'}
                           fallbackBg={p.surfaceAlt}
@@ -1328,28 +1477,32 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   active={isCoverOpen}
                   className="space-y-1.5"
                 >
-                  <p className="text-xs tracking-wider uppercase" style={{ color: p.accent }}>
-                    Mempelai Wanita
+                  <p className="text-xs tracking-wider uppercase" style={{ color: blk(secCouple, 'bride')?.color ?? p.accent }}>
+                    {blk(secCouple, 'bride')?.extraText?.trim() || 'Mempelai Wanita'}
                   </p>
-                  <h4 className="font-display text-2xl sm:text-3xl font-medium">
-                    {invitation.bride.fullName}
+                  <h4 className="font-display text-2xl sm:text-3xl font-medium" style={blkTypo(secCouple, 'bride')}>
+                    {blk(secCouple, 'bride')?.text?.trim() || invitation.bride.fullName}
                   </h4>
-                  <p className="text-xs leading-relaxed max-w-xs mx-auto" style={mutedStyle}>
-                    {invitation.bride.parentsLabel}
+                  <p className="text-xs leading-relaxed max-w-xs mx-auto" style={{ ...mutedStyle, ...(blk(secCouple, 'bride')?.color ? { color: blk(secCouple, 'bride')!.color } : {}), fontFamily: blk(secCouple, 'bride')?.fontFamily }}>
+                    {blk(secCouple, 'bride')?.subtext?.trim() || invitation.bride.parentsLabel}
                   </p>
-                  {invitation.bride.instagram && (
+                  {!blk(secCouple, 'bride')?.hideIcon && (blk(secCouple, 'bride')?.extraText2?.trim() || invitation.bride.instagram) && (() => {
+                    const brideIg = blk(secCouple, 'bride')?.extraText2?.trim() || invitation.bride.instagram;
+                    return (
                     <a
-                      href={`https://instagram.com/${invitation.bride.instagram.replace('@', '')}`}
+                      href={`https://instagram.com/${brideIg.replace('@', '')}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs pt-1 hover:opacity-75 transition-opacity"
-                      style={{ color: accentTextColor }}
+                      style={{ color: blk(secCouple, 'bride')?.color ?? accentTextColor }}
                     >
                       <Instagram className="w-3.5 h-3.5" />
-                      {invitation.bride.instagram}
+                      {brideIg}
                     </a>
-                  )}
+                    );
+                  })()}
                 </ScrollReveal>
+              </BlockAnimInner>
               </div>
             </div>
             </div>
@@ -1362,7 +1515,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           </section>
           )}
 
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secCouple) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -1386,56 +1539,78 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('countdown')}
             <div className="relative z-10">
             {!blkHidden(secCountdown, 'header') && (
-            <div style={blkStyle(secCountdown, 'header')}>
+            <div style={{ ...blkStyle(secCountdown, 'header'), ...blkSurf(secCountdown, 'header') }}>
+            <BlockAnimInner block={blk(secCountdown, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
               rootRef={observerRootRef}
               active={isCoverOpen}
               className="space-y-2 mb-9"
             >
-              {adatRegion && (
+              {adatRegion && secShowOrnaments(secCountdown) && (
                 <AdatSectionHeaderBadge
                   region={adatRegion}
                   label={adatMeta?.ornamentAccentLabel}
                   accentColor={secCountdown.accentColor ?? p.accent}
                 />
               )}
-              <p className="text-xs tracking-[0.22em] uppercase" style={{ color: secCountdown.accentColor ?? p.accent }}>
-                {secCountdown.eyebrow?.trim() || 'Menghitung Hari'}
+              <p
+                className="text-xs tracking-[0.22em] uppercase"
+                style={{ color: blk(secCountdown, 'header')?.color ?? secCountdown.accentColor ?? p.accent, fontFamily: blk(secCountdown, 'header')?.fontFamily }}
+              >
+                {blk(secCountdown, 'header')?.subtext?.trim() || secCountdown.eyebrow?.trim() || 'Menghitung Hari'}
               </p>
-              <h3 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}>
-                {secCountdown.heading?.trim() || 'Menuju Hari Bahagia'}
+              <h3
+                className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
+                style={blkTypo(secCountdown, 'header')}
+              >
+                {blk(secCountdown, 'header')?.text?.trim() || secCountdown.heading?.trim() || 'Menuju Hari Bahagia'}
               </h3>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
-            {stationery.pavilionImg && !blkHidden(secCountdown, 'pavilion') && (
-              <div className={`${embedded ? 'w-44' : 'w-56'} mx-auto mb-7`} style={blkStyle(secCountdown, 'pavilion')}>
+            {(blk(secCountdown, 'pavilion')?.imageUrl?.trim() || stationery.pavilionImg) && !blkHidden(secCountdown, 'pavilion') && (
+              <div className={`${embedded ? 'w-44' : 'w-56'} mx-auto mb-7`} style={{ ...blkStyle(secCountdown, 'pavilion'), ...blkSurf(secCountdown, 'pavilion') }}>
+                <BlockAnimInner block={blk(secCountdown, 'pavilion')} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <img
-                  src={stationery.pavilionImg}
+                  src={blk(secCountdown, 'pavilion')?.imageUrl?.trim() || stationery.pavilionImg}
                   alt={stationery.pavilionAlt ?? 'Ilustrasi Adat'}
                   referrerPolicy="no-referrer"
                   className="w-full h-auto object-contain mix-blend-multiply select-none"
                 />
+                </BlockAnimInner>
               </div>
             )}
 
-            {!blkHidden(secCountdown, 'timer') && (
+            {!blkHidden(secCountdown, 'timer') && (() => {
+              const customLabels = (blk(secCountdown, 'timer')?.text ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              const unitLabels = [
+                customLabels[0] || 'Hari',
+                customLabels[1] || 'Jam',
+                customLabels[2] || 'Menit',
+                customLabels[3] || 'Detik',
+              ];
+              return (
             <div style={blkStyle(secCountdown, 'timer')}>
+            <BlockAnimInner block={blk(secCountdown, 'timer')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             {countdown.isPast ? (
               <ScrollReveal variant="blur-focus" rootRef={observerRootRef} active={isCoverOpen}>
-                <p className="text-sm mb-8" style={mutedStyle}>
-                  Acara pernikahan telah berlangsung. Terima kasih atas doa dan kehadirannya.
+                <p className="text-sm mb-8" style={blk(secCountdown, 'timer')?.color ? { color: blk(secCountdown, 'timer')!.color } : mutedStyle}>
+                  {blk(secCountdown, 'timer')?.subtext?.trim() || 'Acara pernikahan telah berlangsung. Terima kasih atas doa dan kehadirannya.'}
                 </p>
               </ScrollReveal>
             ) : (
               <div className="grid grid-cols-4 gap-3 max-w-md mx-auto mb-9">
                 {[
-                  { label: 'Hari', val: countdown.days },
-                  { label: 'Jam', val: countdown.hours },
-                  { label: 'Menit', val: countdown.minutes },
-                  { label: 'Detik', val: countdown.seconds },
+                  { label: unitLabels[0], val: countdown.days },
+                  { label: unitLabels[1], val: countdown.hours },
+                  { label: unitLabels[2], val: countdown.minutes },
+                  { label: unitLabels[3], val: countdown.seconds },
                 ].map((unit, idx) => {
                   const formatted = String(unit.val).padStart(2, '0');
                   const box = (
@@ -1443,12 +1618,9 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       className={`luxury-card py-4 pt-5 px-2 relative overflow-hidden shadow-md ${
                         adatStage ? adatStage.countdownRadiusClass : 'border-2 rounded-xl'
                       }`}
-                      style={{
-                        backgroundColor: p.surface,
-                        borderColor: adatRegion ? `${p.accent}99` : p.border,
-                      }}
+                      style={blkSurf(secCountdown, 'timer', p.surface, adatRegion ? `${p.accent}99` : p.border)}
                     >
-                      {adatRegion && (
+                      {adatRegion && secShowOrnaments(secCountdown) && (
                         <AdatTumpalBand
                           region={adatRegion}
                           accentColor={p.accent}
@@ -1457,10 +1629,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                           className="absolute top-0 inset-x-0"
                         />
                       )}
-                      <p className="font-mono-data text-2xl sm:text-3xl font-medium">
+                      <p className="font-mono-data text-2xl sm:text-3xl font-medium" style={blkTypo(secCountdown, 'timer')}>
                         {adatRegion ? <Adat3DFlipDigit value={formatted} /> : formatted}
                       </p>
-                      <p className="text-xs mt-1" style={mutedStyle}>
+                      <p className="text-xs mt-1" style={{ ...mutedStyle, ...(blk(secCountdown, 'timer')?.color ? { color: blk(secCountdown, 'timer')!.color } : {}), fontFamily: blk(secCountdown, 'timer')?.fontFamily }}>
                         {unit.label}
                       </p>
                     </div>
@@ -1469,7 +1641,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   if (adatRegion) {
                     return (
                       <Adat3DScrollStage
-                        key={unit.label}
+                        key={`${unit.label}-${idx}`}
                         mode={idx % 2 === 0 ? 'flip-up' : 'flip-down'}
                         delay={idx * 90}
                         rootRef={observerRootRef}
@@ -1489,7 +1661,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
                   return (
                     <ScrollReveal
-                      key={unit.label}
+                      key={`${unit.label}-${idx}`}
                       variant="zoom-soft"
                       delay={idx * 90}
                       duration={780}
@@ -1503,11 +1675,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 })}
               </div>
             )}
+            </BlockAnimInner>
             </div>
-            )}
+              );
+            })()}
 
             {!blkHidden(secCountdown, 'actions') && (
             <div style={blkStyle(secCountdown, 'actions')}>
+            <BlockAnimInner block={blk(secCountdown, 'actions')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="fade-up"
               delay={220}
@@ -1520,22 +1695,36 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 href={googleCalendarUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn-luxury-sheen inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-medium transition-transform duration-300 hover:scale-[1.03] whitespace-nowrap"
-                style={{ backgroundColor: p.accent, color: p.accentInk }}
+                className={`btn-luxury-sheen inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-medium transition-transform duration-300 hover:scale-[1.03] whitespace-nowrap ${
+                  blk(secCountdown, 'actions')?.borderColor ? 'border' : ''
+                }`}
+                style={{
+                  backgroundColor: blk(secCountdown, 'actions')?.bgColor ?? p.accent,
+                  color: blk(secCountdown, 'actions')?.color ?? p.accentInk,
+                  ...(blk(secCountdown, 'actions')?.borderColor ? { borderColor: blk(secCountdown, 'actions')!.borderColor } : {}),
+                  ...(typeof blk(secCountdown, 'actions')?.borderRadius === 'number' ? { borderRadius: `${blk(secCountdown, 'actions')!.borderRadius}px` } : {}),
+                  ...blkTypo(secCountdown, 'actions'),
+                }}
               >
-                <CalendarPlus className="w-4 h-4" />
-                Simpan ke Google Calendar
+                {!blk(secCountdown, 'actions')?.hideIcon && <CalendarPlus className="w-4 h-4" />}
+                {blk(secCountdown, 'actions')?.text?.trim() || 'Simpan ke Google Calendar'}
               </a>
               <button
                 type="button"
                 onClick={() => downloadIcsCalendar(invitation)}
                 className="luxury-card inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-medium border cursor-pointer whitespace-nowrap"
-                style={{ borderColor: p.border, color: p.text, backgroundColor: p.surface }}
+                style={{
+                  borderColor: blk(secCountdown, 'actions')?.borderColor ?? p.border,
+                  color: p.text,
+                  backgroundColor: p.surface,
+                  ...(typeof blk(secCountdown, 'actions')?.borderRadius === 'number' ? { borderRadius: `${blk(secCountdown, 'actions')!.borderRadius}px` } : {}),
+                }}
               >
-                <Download className="w-4 h-4" />
-                Unduh File .ics
+                {!blk(secCountdown, 'actions')?.hideIcon && <Download className="w-4 h-4" />}
+                {blk(secCountdown, 'actions')?.subtext?.trim() || 'Unduh File .ics'}
               </button>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
             </div>
@@ -1548,7 +1737,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           </section>
           )}
 
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secCountdown) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -1571,25 +1760,32 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('events')}
             <div className="relative z-10">
             {!blkHidden(secEvents, 'header') && (
-            <div style={blkStyle(secEvents, 'header')}>
+            <div style={{ ...blkStyle(secEvents, 'header'), ...blkSurf(secEvents, 'header') }}>
+            <BlockAnimInner block={blk(secEvents, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
               rootRef={observerRootRef}
               active={isCoverOpen}
               className="text-center space-y-2 mb-10"
             >
-              <p className="text-xs tracking-[0.22em] uppercase" style={{ color: secEvents.accentColor ?? p.accent }}>
-                {secEvents.eyebrow?.trim() || (adatMeta ? adatMeta.ceremonyTitle : 'Rangkaian Acara')}
+              <p
+                className="text-xs tracking-[0.22em] uppercase"
+                style={{ color: blk(secEvents, 'header')?.color ?? secEvents.accentColor ?? p.accent, fontFamily: blk(secEvents, 'header')?.fontFamily }}
+              >
+                {blk(secEvents, 'header')?.subtext?.trim() || secEvents.eyebrow?.trim() || (adatMeta ? adatMeta.ceremonyTitle : 'Rangkaian Acara')}
               </p>
-              <h3 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}>
-                {secEvents.heading?.trim() || 'Waktu & Lokasi'}
+              <h3
+                className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
+                style={blkTypo(secEvents, 'header')}
+              >
+                {blk(secEvents, 'header')?.text?.trim() || secEvents.heading?.trim() || 'Waktu & Lokasi'}
               </h3>
-              {secEvents.description?.trim() && (
+              {(blk(secEvents, 'header')?.extraText?.trim() || secEvents.description?.trim()) && (
                 <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: secEvents.mutedColor ?? p.muted }}>
-                  {secEvents.description}
+                  {blk(secEvents, 'header')?.extraText?.trim() || secEvents.description}
                 </p>
               )}
-              {adatRegion && (
+              {adatRegion && secShowOrnaments(secEvents) && (
                 <AdatSectionDivider
                   region={adatRegion}
                   accentColor={secEvents.accentColor ?? p.accent}
@@ -1598,6 +1794,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 />
               )}
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
@@ -1605,22 +1802,28 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               {[invitation.akad, invitation.resepsi].map((eventItem, idx) => {
                 const evKey = idx === 0 ? 'akad' : 'resepsi';
                 if (blkHidden(secEvents, evKey)) return null;
+                const evBlk = blk(secEvents, evKey);
+                const showEvOrnaments = secShowOrnaments(secEvents) && !evBlk?.hideIcon;
                 const cardInner = (
                   <div
                     style={blkStyle(secEvents, evKey)}
                     className="h-full"
                   >
+                  <BlockAnimInner block={evBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="h-full">
                   <div
                     className={`luxury-card h-full p-6 pt-9 sm:p-8 sm:pt-10 text-center flex flex-col justify-between space-y-5 relative overflow-hidden shadow-lg ${
                       adatStage ? `${adatStage.cardRadiusClass} ${adatStage.cardBorderClass}` : 'rounded-2xl border-2'
                     }`}
                     style={{
-                      backgroundColor: p.surface,
-                      borderColor: adatRegion ? p.accent : p.border,
-                      ...(adatCardPattern ?? {}),
+                      backgroundColor: evBlk?.bgColor ?? secEvents.cardBg ?? p.surface,
+                      borderColor: evBlk?.borderColor ?? secEvents.cardBorderColor ?? (adatRegion ? p.accent : p.border),
+                      ...(typeof evBlk?.borderRadius === 'number' ? { borderRadius: `${evBlk.borderRadius}px` } : {}),
+                      ...(evBlk?.color ? { color: evBlk.color } : {}),
+                      ...blkTypo(secEvents, evKey),
+                      ...(adatRegion && showEvOrnaments ? (adatCardPattern ?? {}) : {}),
                     }}
                   >
-                    {adatRegion && (
+                    {adatRegion && showEvOrnaments && (
                       <AdatCornerFrame
                         region={adatRegion}
                         accentColor={p.accent}
@@ -1629,7 +1832,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       />
                     )}
                     <div className="relative z-10 space-y-3">
-                      {adatRegion && (
+                      {adatRegion && showEvOrnaments && (
                         <AdatCardArchCap
                           region={adatRegion}
                           accentColor={p.accent}
@@ -1637,30 +1840,32 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                           className="mb-1"
                         />
                       )}
-                      <h4 className="font-display text-2xl sm:text-3xl font-medium">
-                        {eventItem.label}
+                      <h4 className="font-display text-2xl sm:text-3xl font-medium" style={blkTypo(secEvents, evKey)}>
+                        {evBlk?.text?.trim() || eventItem.label}
                       </h4>
-                      {adatRegion ? (
-                        <AdatSectionDivider
-                          region={adatRegion}
-                          accentColor={p.accent}
-                          compact
-                        />
-                      ) : (
-                        <OrnamentalDivider
-                          accentColor={p.accent}
-                          rootRef={observerRootRef}
-                          active={isCoverOpen}
-                        />
+                      {showEvOrnaments && (
+                        adatRegion ? (
+                          <AdatSectionDivider
+                            region={adatRegion}
+                            accentColor={p.accent}
+                            compact
+                          />
+                        ) : (
+                          <OrnamentalDivider
+                            accentColor={p.accent}
+                            rootRef={observerRootRef}
+                            active={isCoverOpen}
+                          />
+                        )
                       )}
                       <p className="text-sm font-medium">{formatIndonesianDate(eventItem.date)}</p>
-                      <p className="text-xs font-mono-data" style={mutedStyle}>
-                        Pukul {eventItem.startTime} – {eventItem.endTime} WIB
+                      <p className="text-xs font-mono-data" style={evBlk?.color ? { color: evBlk.color } : mutedStyle}>
+                        {evBlk?.extraText?.trim() || `Pukul ${eventItem.startTime} – ${eventItem.endTime} WIB`}
                       </p>
                       <div className="pt-2 space-y-1">
-                        <p className="text-sm font-medium">{eventItem.venue}</p>
-                        <p className="text-xs leading-relaxed" style={mutedStyle}>
-                          {eventItem.address}
+                        <p className="text-sm font-medium">{evBlk?.subtext?.trim() || eventItem.venue}</p>
+                        <p className="text-xs leading-relaxed" style={evBlk?.color ? { color: evBlk.color } : mutedStyle}>
+                          {evBlk?.extraText2?.trim() || eventItem.address}
                         </p>
                       </div>
                     </div>
@@ -1670,13 +1875,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs font-medium border w-full transition-colors duration-300 hover:opacity-80 whitespace-nowrap"
-                        style={{ borderColor: p.border, color: p.text }}
+                        style={{ borderColor: evBlk?.borderColor ?? p.border, color: evBlk?.color ?? p.text }}
                       >
                         <MapPin className="w-3.5 h-3.5" />
-                        Buka Google Maps
+                        {evBlk?.buttonText?.trim() || 'Buka Google Maps'}
                       </a>
                     </div>
                   </div>
+                  </BlockAnimInner>
                   </div>
                 );
 
@@ -1722,8 +1928,11 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
             {/* Live Stream & QR Check-in for Exclusive */}
             {!blkHidden(secEvents, 'qr') && (invitation.liveStreamUrl || invitation.packageTier === 'Eksklusif') && (() => {
+              const qrBlk = blk(secEvents, 'qr');
+              const showQrOrnaments = secShowOrnaments(secEvents) && !qrBlk?.hideIcon;
               const qrCard = (
                 <div style={blkStyle(secEvents, 'qr')}>
+                <BlockAnimInner block={qrBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <div
                   className={`mt-6 p-6 pt-8 sm:p-7 sm:pt-9 flex flex-col gap-6 items-center justify-between relative overflow-hidden shadow-md ${
                     adatStage ? `${adatStage.cardRadiusClass} ${adatStage.cardBorderClass}` : 'rounded-2xl border-2'
@@ -1731,12 +1940,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     embedded ? 'text-center' : 'sm:flex-row sm:text-left'
                   }`}
                   style={{
-                    backgroundColor: p.surfaceAlt,
-                    borderColor: adatRegion ? `${p.accent}99` : p.border,
-                    ...(adatCardPattern ?? {}),
+                    backgroundColor: qrBlk?.bgColor ?? secEvents.cardBg ?? p.surfaceAlt,
+                    borderColor: qrBlk?.borderColor ?? secEvents.cardBorderColor ?? (adatRegion ? `${p.accent}99` : p.border),
+                    ...(typeof qrBlk?.borderRadius === 'number' ? { borderRadius: `${qrBlk.borderRadius}px` } : {}),
+                    ...blkTypo(secEvents, 'qr'),
+                    ...(adatRegion && showQrOrnaments ? (adatCardPattern ?? {}) : {}),
                   }}
                 >
-                  {adatRegion && (
+                  {adatRegion && showQrOrnaments && (
                     <AdatCornerFrame
                       region={adatRegion}
                       accentColor={p.accent}
@@ -1747,14 +1958,13 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   <div className="relative z-10 space-y-2 max-w-sm">
                     <div
                       className="inline-flex items-center gap-2 text-xs font-medium"
-                      style={{ color: accentTextColor }}
+                      style={{ color: qrBlk?.color ?? accentTextColor }}
                     >
                       <QrCode className="w-4 h-4" />
-                      Kartu Akses Tamu — {displayGuest}
+                      {qrBlk?.text?.trim() || `Kartu Akses Tamu — ${displayGuest}`}
                     </div>
-                    <p className="text-xs leading-relaxed" style={mutedStyle}>
-                      Tunjukkan kode QR ini di meja registrasi untuk proses check-in yang cepat dan
-                      nyaman.
+                    <p className="text-xs leading-relaxed" style={qrBlk?.color ? { color: qrBlk.color } : mutedStyle}>
+                      {qrBlk?.subtext?.trim() || 'Tunjukkan kode QR ini di meja registrasi untuk proses check-in yang cepat dan nyaman.'}
                     </p>
                     {invitation.liveStreamUrl && (
                       <div className="pt-1">
@@ -1766,7 +1976,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                           style={{ color: accentTextColor }}
                         >
                           <Video className="w-3.5 h-3.5" />
-                          Tautan Live Streaming Acara
+                          {qrBlk?.buttonText?.trim() || 'Tautan Live Streaming Acara'}
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       </div>
@@ -1805,6 +2015,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     </svg>
                   </div>
                 </div>
+                </BlockAnimInner>
                 </div>
               );
 
@@ -1849,7 +2060,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           </section>
           )}
 
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secEvents) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -1873,50 +2084,70 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('gallery')}
             <div className="relative z-10">
             {!blkHidden(secGallery, 'header') && (
-            <div style={blkStyle(secGallery, 'header')}>
+            <div style={{ ...blkStyle(secGallery, 'header'), ...blkSurf(secGallery, 'header') }}>
+            <BlockAnimInner block={blk(secGallery, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
               rootRef={observerRootRef}
               active={isCoverOpen}
               className="text-center space-y-2 mb-10"
             >
-              {adatRegion && (
+              {adatRegion && secShowOrnaments(secGallery) && (
                 <AdatSectionHeaderBadge
                   region={adatRegion}
                   label={theme.regionLabel ? `Kisah Adat ${theme.regionLabel}` : undefined}
                   accentColor={secGallery.accentColor ?? p.accent}
                 />
               )}
-              <p className="text-xs tracking-[0.22em] uppercase" style={{ color: secGallery.accentColor ?? p.accent }}>
-                {secGallery.eyebrow?.trim() || 'Kisah & Momen'}
+              <p
+                className="text-xs tracking-[0.22em] uppercase"
+                style={{ color: blk(secGallery, 'header')?.color ?? secGallery.accentColor ?? p.accent, fontFamily: blk(secGallery, 'header')?.fontFamily }}
+              >
+                {blk(secGallery, 'header')?.subtext?.trim() || secGallery.eyebrow?.trim() || 'Kisah & Momen'}
               </p>
-              <h3 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}>
-                {secGallery.heading?.trim() || 'Love Story & Galeri'}
+              <h3
+                className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
+                style={blkTypo(secGallery, 'header')}
+              >
+                {blk(secGallery, 'header')?.text?.trim() || secGallery.heading?.trim() || 'Love Story & Galeri'}
               </h3>
-              {secGallery.description?.trim() && (
+              {(blk(secGallery, 'header')?.extraText?.trim() || secGallery.description?.trim()) && (
                 <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: secGallery.mutedColor ?? p.muted }}>
-                  {secGallery.description}
+                  {blk(secGallery, 'header')?.extraText?.trim() || secGallery.description}
                 </p>
               )}
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
-            {!blkHidden(secGallery, 'story') && invitation.loveStory.length > 0 && (
-              <div className="max-w-lg mx-auto mb-12 space-y-8 relative" style={blkStyle(secGallery, 'story')}>
+            {!blkHidden(secGallery, 'story') && invitation.loveStory.length > 0 && (() => {
+              const storyBlk = blk(secGallery, 'story');
+              return (
+              <div
+                className="max-w-lg mx-auto mb-12 space-y-8 relative"
+                style={{
+                  ...blkStyle(secGallery, 'story'),
+                  ...blkSurf(secGallery, 'story'),
+                  ...(storyBlk?.bgColor ? { padding: '16px' } : {}),
+                }}
+              >
+              <BlockAnimInner block={storyBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-8">
                 {invitation.loveStory.map((story, idx) => {
                   const row = (
                     <div className="grid grid-cols-[64px_1fr] gap-4 items-start">
                       <p
                         className="font-mono-data text-sm font-medium pt-0.5"
-                        style={{ color: p.accent }}
+                        style={{ color: storyBlk?.color ?? p.accent }}
                       >
-                        {story.year}
+                        {idx === 0 && storyBlk?.extraText?.trim() ? storyBlk.extraText : story.year}
                       </p>
-                      <div className="pb-6 border-b space-y-1.5" style={borderStyle}>
-                        <h4 className="font-display text-xl font-medium">{story.title}</h4>
-                        <p className="text-xs sm:text-sm leading-relaxed" style={mutedStyle}>
-                          {story.story}
+                      <div className="pb-6 border-b space-y-1.5" style={{ borderColor: storyBlk?.borderColor ?? p.border }}>
+                        <h4 className="font-display text-xl font-medium" style={blkTypo(secGallery, 'story')}>
+                          {idx === 0 && storyBlk?.text?.trim() ? storyBlk.text : story.title}
+                        </h4>
+                        <p className="text-xs sm:text-sm leading-relaxed" style={{ ...(storyBlk?.color ? { color: storyBlk.color } : mutedStyle), fontFamily: storyBlk?.fontFamily }}>
+                          {idx === 0 && storyBlk?.subtext?.trim() ? storyBlk.subtext : story.story}
                         </p>
                       </div>
                     </div>
@@ -1948,12 +2179,20 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     </ScrollReveal>
                   );
                 })}
+              </BlockAnimInner>
               </div>
-            )}
+              );
+            })()}
 
-            {!blkHidden(secGallery, 'grid') && invitation.galleryPhotos.length > 0 && (
-              <div className={`grid gap-3.5 ${embedded ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`} style={blkStyle(secGallery, 'grid')}>
-                {invitation.galleryPhotos.map((photo, index) => {
+            {!blkHidden(secGallery, 'grid') && (() => {
+              const gridBlk = blk(secGallery, 'grid');
+              const photos = gridBlk?.images !== undefined ? gridBlk.images : invitation.galleryPhotos;
+              if (photos.length === 0) return null;
+              return (
+              <div style={blkStyle(secGallery, 'grid')}>
+              <BlockAnimInner block={gridBlk} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
+              <div className={`grid gap-3.5 ${embedded ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                {photos.map((photo, index) => {
                   const tile = (
                     <button
                       type="button"
@@ -1962,8 +2201,9 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                         adatStage ? adatStage.galleryFrameClass : 'rounded-xl border'
                       }`}
                       style={{
-                        borderColor: adatRegion ? `${p.accent}80` : p.border,
-                        backgroundColor: adatRegion ? p.surface : undefined,
+                        borderColor: gridBlk?.borderColor ?? (adatRegion ? `${p.accent}80` : p.border),
+                        backgroundColor: gridBlk?.bgColor ?? (adatRegion ? p.surface : undefined),
+                        ...(typeof gridBlk?.borderRadius === 'number' ? { borderRadius: `${gridBlk.borderRadius}px` } : {}),
                       }}
                       aria-label={`Lihat foto galeri ${index + 1}`}
                     >
@@ -2012,7 +2252,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   );
                 })}
               </div>
-            )}
+              </BlockAnimInner>
+              </div>
+              );
+            })()}
             </div>
             <CanvasElementsOverlay
               elements={customElements}
@@ -2023,7 +2266,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           </section>
           )}
 
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secGallery) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -2046,20 +2289,27 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('gift')}
             <div className="relative z-10">
             {!blkHidden(secGift, 'header') && (
-            <div style={blkStyle(secGift, 'header')}>
+            <div style={{ ...blkStyle(secGift, 'header'), ...blkSurf(secGift, 'header') }}>
+            <BlockAnimInner block={blk(secGift, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
               rootRef={observerRootRef}
               active={isCoverOpen}
               className="text-center max-w-md mx-auto space-y-2 mb-10"
             >
-              <p className="text-xs tracking-[0.22em] uppercase" style={{ color: secGift.accentColor ?? p.accent }}>
-                {secGift.eyebrow?.trim() || (adatMeta ? adatMeta.giftLabel : 'Tanda Kasih')}
+              <p
+                className="text-xs tracking-[0.22em] uppercase"
+                style={{ color: blk(secGift, 'header')?.color ?? secGift.accentColor ?? p.accent, fontFamily: blk(secGift, 'header')?.fontFamily }}
+              >
+                {blk(secGift, 'header')?.extraText?.trim() || secGift.eyebrow?.trim() || (adatMeta ? adatMeta.giftLabel : 'Tanda Kasih')}
               </p>
-              <h3 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}>
-                {secGift.heading?.trim() || 'Amplop Digital & Kado'}
+              <h3
+                className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
+                style={blkTypo(secGift, 'header')}
+              >
+                {blk(secGift, 'header')?.text?.trim() || secGift.heading?.trim() || 'Amplop Digital & Kado'}
               </h3>
-              {adatRegion && (
+              {adatRegion && secShowOrnaments(secGift) && (
                 <AdatSectionDivider
                   region={adatRegion}
                   accentColor={secGift.accentColor ?? p.accent}
@@ -2067,30 +2317,39 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   className="py-1"
                 />
               )}
-              <p className="text-xs sm:text-sm leading-relaxed" style={{ color: secGift.mutedColor ?? p.muted }}>
-                {secGift.description?.trim() || 'Doa restu Anda adalah karunia terbesar bagi kami. Apabila berkenan memberikan tanda kasih, dapat melalui tautan di bawah ini.'}
+              <p className="text-xs sm:text-sm leading-relaxed" style={{ color: blk(secGift, 'header')?.color ?? secGift.mutedColor ?? p.muted, fontFamily: blk(secGift, 'header')?.fontFamily }}>
+                {blk(secGift, 'header')?.subtext?.trim() || secGift.description?.trim() || 'Doa restu Anda adalah karunia terbesar bagi kami. Apabila berkenan memberikan tanda kasih, dapat melalui tautan di bawah ini.'}
               </p>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
             <div className="grid gap-4 max-w-xl mx-auto">
               {!blkHidden(secGift, 'banks') && (
-              <div className="grid gap-4" style={blkStyle(secGift, 'banks')}>
+              <div style={blkStyle(secGift, 'banks')}>
+              <BlockAnimInner block={blk(secGift, 'banks')} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="grid gap-4">
               {invitation.bankAccounts.map((bank, idx) => {
                 const isCopied = copiedId === bank.id;
+                const banksBlk = blk(secGift, 'banks');
+                const showGiftOrn = secShowOrnaments(secGift);
+                const bankDisplayName = idx === 0 && banksBlk?.subtext?.trim() ? banksBlk.subtext : bank.bankName;
+                const accountNumberDisplay = idx === 0 && banksBlk?.extraText?.trim() ? banksBlk.extraText : bank.accountNumber;
+                const accountHolderDisplay = idx === 0 && banksBlk?.extraText2?.trim() ? banksBlk.extraText2 : bank.accountHolder;
                 const bankCard = (
                   <div
                     className={`luxury-card p-5 pt-7 sm:p-6 sm:pt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden shadow-md ${
                       adatStage ? `${adatStage.cardRadiusClass} ${adatStage.cardBorderClass}` : 'rounded-2xl border-2'
                     }`}
                     style={{
-                      backgroundColor: p.surface,
-                      borderColor: adatRegion ? `${p.accent}99` : p.border,
-                      ...(adatCardPattern ?? {}),
+                      backgroundColor: banksBlk?.bgColor ?? secGift.cardBg ?? p.surface,
+                      borderColor: banksBlk?.borderColor ?? secGift.cardBorderColor ?? (adatRegion ? `${p.accent}99` : p.border),
+                      ...(typeof banksBlk?.borderRadius === 'number' ? { borderRadius: `${banksBlk.borderRadius}px` } : {}),
+                      ...blkTypo(secGift, 'banks'),
+                      ...(adatRegion && showGiftOrn ? (adatCardPattern ?? {}) : {}),
                     }}
                   >
-                    {adatRegion && (
+                    {adatRegion && showGiftOrn && (
                       <AdatCornerFrame
                         region={adatRegion}
                         accentColor={p.accent}
@@ -2099,28 +2358,28 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       />
                     )}
                     <div className="relative z-10 space-y-1">
-                      <p className="text-xs font-medium" style={mutedStyle}>
-                        Transfer Bank · {bank.bankName}
+                      <p className="text-xs font-medium" style={banksBlk?.color ? { color: banksBlk.color } : mutedStyle}>
+                        Transfer Bank · {bankDisplayName}
                       </p>
                       <p className="font-mono-data text-lg sm:text-xl font-medium tracking-tight">
-                        {bank.accountNumber}
+                        {accountNumberDisplay}
                       </p>
-                      <p className="text-xs" style={mutedStyle}>
-                        a.n. {bank.accountHolder}
+                      <p className="text-xs" style={banksBlk?.color ? { color: banksBlk.color } : mutedStyle}>
+                        a.n. {accountHolderDisplay}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => void handleCopy(bank.id, bank.accountNumber)}
+                      onClick={() => void handleCopy(bank.id, accountNumberDisplay)}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-medium border shrink-0 transition-colors cursor-pointer whitespace-nowrap"
                       style={{
                         backgroundColor: isCopied ? p.accent : 'transparent',
-                        color: isCopied ? p.accentInk : p.text,
-                        borderColor: isCopied ? p.accent : p.border,
+                        color: isCopied ? p.accentInk : (banksBlk?.color ?? p.text),
+                        borderColor: isCopied ? p.accent : (banksBlk?.borderColor ?? p.border),
                       }}
                     >
                       {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {isCopied ? 'Tersalin' : 'Salin Rekening'}
+                      {isCopied ? 'Tersalin' : (banksBlk?.text?.trim() || 'Salin Rekening')}
                     </button>
                   </div>
                 );
@@ -2157,23 +2416,31 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   </ScrollReveal>
                 );
               })}
+              </BlockAnimInner>
               </div>
               )}
 
               {!blkHidden(secGift, 'address') && invitation.giftAddress.address && (() => {
+                const addrBlk = blk(secGift, 'address');
+                const showGiftOrn = secShowOrnaments(secGift);
+                const recipientDisplay = addrBlk?.extraText?.trim() || `${invitation.giftAddress.recipient} · ${invitation.giftAddress.phone}`;
+                const addressDisplay = addrBlk?.subtext?.trim() || invitation.giftAddress.address;
                 const giftCard = (
                   <div style={blkStyle(secGift, 'address')}>
+                  <BlockAnimInner block={addrBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <div
                     className={`luxury-card p-5 pt-7 sm:p-6 sm:pt-8 space-y-3 relative overflow-hidden shadow-md ${
                       adatStage ? `${adatStage.cardRadiusClass} ${adatStage.cardBorderClass}` : 'rounded-2xl border-2'
                     }`}
                     style={{
-                      backgroundColor: p.surfaceAlt,
-                      borderColor: adatRegion ? `${p.accent}99` : p.border,
-                      ...(adatCardPattern ?? {}),
+                      backgroundColor: addrBlk?.bgColor ?? secGift.cardBg ?? p.surfaceAlt,
+                      borderColor: addrBlk?.borderColor ?? secGift.cardBorderColor ?? (adatRegion ? `${p.accent}99` : p.border),
+                      ...(typeof addrBlk?.borderRadius === 'number' ? { borderRadius: `${addrBlk.borderRadius}px` } : {}),
+                      ...blkTypo(secGift, 'address'),
+                      ...(adatRegion && showGiftOrn ? (adatCardPattern ?? {}) : {}),
                     }}
                   >
-                    {adatRegion && (
+                    {adatRegion && showGiftOrn && (
                       <AdatCornerFrame
                         region={adatRegion}
                         accentColor={p.accent}
@@ -2182,14 +2449,16 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       />
                     )}
                     <div className="relative z-10 flex items-start gap-3">
-                      <Gift className="w-4 h-4 mt-0.5 shrink-0" style={{ color: p.accent }} />
+                      {!addrBlk?.hideIcon && (
+                        <Gift className="w-4 h-4 mt-0.5 shrink-0" style={{ color: addrBlk?.color ?? p.accent }} />
+                      )}
                       <div className="space-y-1">
-                        <p className="text-sm font-medium">Kirim Kado Fisik</p>
-                        <p className="text-xs" style={mutedStyle}>
-                          {invitation.giftAddress.recipient} · {invitation.giftAddress.phone}
+                        <p className="text-sm font-medium">{addrBlk?.text?.trim() || 'Kirim Kado Fisik'}</p>
+                        <p className="text-xs" style={addrBlk?.color ? { color: addrBlk.color } : mutedStyle}>
+                          {recipientDisplay}
                         </p>
-                        <p className="text-xs leading-relaxed" style={mutedStyle}>
-                          {invitation.giftAddress.address}
+                        <p className="text-xs leading-relaxed" style={addrBlk?.color ? { color: addrBlk.color } : mutedStyle}>
+                          {addressDisplay}
                         </p>
                       </div>
                     </div>
@@ -2198,7 +2467,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       onClick={() =>
                         void handleCopy(
                           'gift-address',
-                          `${invitation.giftAddress.recipient} (${invitation.giftAddress.phone}) - ${invitation.giftAddress.address}`
+                          `${recipientDisplay} - ${addressDisplay}`
                         )
                       }
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium border cursor-pointer whitespace-nowrap"
@@ -2213,9 +2482,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      {copiedId === 'gift-address' ? 'Alamat Tersalin' : 'Salin Alamat'}
+                      {copiedId === 'gift-address' ? 'Alamat Tersalin' : (addrBlk?.buttonText?.trim() || 'Salin Alamat')}
                     </button>
                   </div>
+                  </BlockAnimInner>
                   </div>
                 );
                 if (adatRegion) {
@@ -2260,7 +2530,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           </section>
           )}
 
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secGift) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -2284,42 +2554,58 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('rsvp')}
             <div className="relative z-10">
             {!blkHidden(secRsvp, 'header') && (
-            <div style={blkStyle(secRsvp, 'header')}>
+            <div style={{ ...blkStyle(secRsvp, 'header'), ...blkSurf(secRsvp, 'header') }}>
+            <BlockAnimInner block={blk(secRsvp, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
               rootRef={observerRootRef}
               active={isCoverOpen}
               className="text-center space-y-2 mb-10"
             >
-              {adatRegion && (
+              {adatRegion && secShowOrnaments(secRsvp) && (
                 <AdatSectionHeaderBadge
                   region={adatRegion}
                   label={theme.regionLabel ? `Buku Tamu · ${theme.regionLabel}` : undefined}
                   accentColor={secRsvp.accentColor ?? p.accent}
                 />
               )}
-              <p className="text-xs tracking-[0.22em] uppercase" style={{ color: secRsvp.accentColor ?? p.accent }}>
-                {secRsvp.eyebrow?.trim() || 'Konfirmasi Kehadiran'}
+              <p
+                className="text-xs tracking-[0.22em] uppercase"
+                style={{ color: blk(secRsvp, 'header')?.color ?? secRsvp.accentColor ?? p.accent, fontFamily: blk(secRsvp, 'header')?.fontFamily }}
+              >
+                {blk(secRsvp, 'header')?.subtext?.trim() || secRsvp.eyebrow?.trim() || 'Konfirmasi Kehadiran'}
               </p>
-              <h3 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}>
-                {secRsvp.heading?.trim() || 'RSVP & Ucapan'}
+              <h3
+                className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
+                style={blkTypo(secRsvp, 'header')}
+              >
+                {blk(secRsvp, 'header')?.text?.trim() || secRsvp.heading?.trim() || 'RSVP & Ucapan'}
               </h3>
               <p className="text-xs font-mono-data" style={{ color: secRsvp.mutedColor ?? p.muted }}>
-                {invitationRsvps.length} ucapan · {attendingCount} tamu konfirmasi hadir
+                {blk(secRsvp, 'header')?.extraText?.trim() || `${invitationRsvps.length} ucapan · ${attendingCount} tamu konfirmasi hadir`}
               </p>
             </ScrollReveal>
+            </BlockAnimInner>
             </div>
             )}
 
             {!blkHidden(secRsvp, 'form') && (() => {
-              const rsvpBg = secRsvp.cardBg ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardBg ?? '#F9F5EC' : p.surface);
-              const rsvpText = secRsvp.textColor ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardTextColor ?? '#16243B' : p.text);
+              const rsvpBlk = blk(secRsvp, 'form');
+              const showRsvpOrn = secShowOrnaments(secRsvp);
+              const rsvpBg = rsvpBlk?.bgColor ?? secRsvp.cardBg ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardBg ?? '#F9F5EC' : p.surface);
+              const rsvpText = rsvpBlk?.color ?? secRsvp.textColor ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardTextColor ?? '#16243B' : p.text);
               const rsvpMuted = secRsvp.mutedColor ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardMutedColor ?? '#56647B' : p.muted);
-              const rsvpBorder = secRsvp.cardBorderColor ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardBorderColor ?? '#D4AF6A' : (adatRegion ? p.accent : p.border));
+              const rsvpBorder = rsvpBlk?.borderColor ?? secRsvp.cardBorderColor ?? (stationery.rsvpIvoryCard ? stationery.rsvpCardBorderColor ?? '#D4AF6A' : (adatRegion ? p.accent : p.border));
               const rsvpLabelStyle = { color: rsvpMuted };
+              const statusParts = (rsvpBlk?.extraText ?? '').split('|').map((s) => s.trim());
+              const nameLabel = rsvpBlk?.subtext?.trim() || 'Nama Lengkap';
+              const statusLabel = statusParts[0] || 'Kehadiran';
+              const countLabel = statusParts[1] || 'Jumlah Tamu';
+              const msgLabel = rsvpBlk?.extraText2?.trim() || 'Ucapan & Doa';
 
               const rsvpForm = (
                 <div style={blkStyle(secRsvp, 'form')}>
+                <BlockAnimInner block={rsvpBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <form
                   onSubmit={handleRsvpSubmit}
                   className={`max-w-lg mx-auto p-6 pt-9 sm:p-8 sm:pt-10 space-y-4 mb-10 relative overflow-hidden shadow-lg ${
@@ -2329,10 +2615,12 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     backgroundColor: rsvpBg,
                     color: rsvpText,
                     borderColor: rsvpBorder,
-                    ...(stationery.rsvpIvoryCard ? {} : (adatCardPattern ?? {})),
+                    ...(typeof rsvpBlk?.borderRadius === 'number' ? { borderRadius: `${rsvpBlk.borderRadius}px` } : {}),
+                    ...blkTypo(secRsvp, 'form'),
+                    ...(stationery.rsvpIvoryCard || !showRsvpOrn ? {} : (adatCardPattern ?? {})),
                   }}
                 >
-                  {adatRegion && (
+                  {adatRegion && showRsvpOrn && (
                     <AdatCornerFrame
                       region={adatRegion}
                       accentColor={p.accent}
@@ -2342,7 +2630,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   )}
                   <div className="relative z-10 space-y-1.5">
                     <label className="block text-xs font-medium" style={rsvpLabelStyle}>
-                      Nama Lengkap
+                      {nameLabel}
                     </label>
                     <input
                       type="text"
@@ -2357,7 +2645,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <label className="block text-xs font-medium" style={rsvpLabelStyle}>
-                        Kehadiran
+                        {statusLabel}
                       </label>
                       <select
                         value={rsvpStatus}
@@ -2373,7 +2661,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
                     <div className="space-y-1.5">
                       <label className="block text-xs font-medium" style={rsvpLabelStyle}>
-                        Jumlah Tamu
+                        {countLabel}
                       </label>
                       <select
                         value={rsvpCount}
@@ -2393,7 +2681,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
                   <div className="space-y-1.5">
                     <label className="block text-xs font-medium" style={rsvpLabelStyle}>
-                      Ucapan &amp; Doa
+                      {msgLabel}
                     </label>
                     <textarea
                       rows={3}
@@ -2423,9 +2711,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     style={{ backgroundColor: p.accent, color: p.accentInk }}
                   >
                     <Send className="w-4 h-4" />
-                    Kirim RSVP &amp; Ucapan
+                    {rsvpBlk?.text?.trim() || 'Kirim RSVP & Ucapan'}
                   </button>
                 </form>
+                </BlockAnimInner>
                 </div>
               );
 
@@ -2464,26 +2753,37 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             })()}
 
             {/* Wishes Feed */}
-            {!blkHidden(secRsvp, 'wishes') && (
-            <div className="max-w-lg mx-auto divide-y" style={{ ...borderStyle, ...blkStyle(secRsvp, 'wishes') }}>
+            {!blkHidden(secRsvp, 'wishes') && (() => {
+              const wishesBlk = blk(secRsvp, 'wishes');
+              return (
+            <div
+              className="max-w-lg mx-auto divide-y"
+              style={{
+                borderColor: wishesBlk?.borderColor ?? p.border,
+                ...blkSurf(secRsvp, 'wishes'),
+                ...(wishesBlk?.bgColor ? { padding: '12px 16px' } : {}),
+                ...blkStyle(secRsvp, 'wishes'),
+              }}
+            >
+            <BlockAnimInner block={wishesBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
               {invitationRsvps.length === 0 ? (
                 <ScrollReveal variant="blur-focus" rootRef={observerRootRef} active={isCoverOpen}>
                   <p className="text-center text-xs py-6" style={mutedStyle}>
-                    Belum ada ucapan. Jadilah yang pertama memberikan doa terbaik.
+                    {wishesBlk?.subtext?.trim() || 'Belum ada ucapan. Jadilah yang pertama memberikan doa terbaik.'}
                   </p>
                 </ScrollReveal>
               ) : (
                 invitationRsvps.map((item, idx) => {
                   const wishArticle = (
-                    <article className="py-5 space-y-1.5" style={borderStyle}>
+                    <article className="py-5 space-y-1.5" style={{ borderColor: wishesBlk?.borderColor ?? p.border }}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-medium">{item.guestName}</p>
-                        <span className="text-xs" style={mutedStyle}>
+                        <p className="text-sm font-medium" style={blkTypo(secRsvp, 'wishes')}>{item.guestName}</p>
+                        <span className="text-xs" style={wishesBlk?.color ? { color: wishesBlk.color } : mutedStyle}>
                           {item.status}
                           {item.status === 'Hadir' ? ` · ${item.guestCount} tamu` : ''}
                         </span>
                       </div>
-                      <p className="text-xs sm:text-sm leading-relaxed" style={mutedStyle}>
+                      <p className="text-xs sm:text-sm leading-relaxed" style={wishesBlk?.color ? { color: wishesBlk.color } : mutedStyle}>
                         {item.message}
                       </p>
                     </article>
@@ -2517,8 +2817,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                   );
                 })
               )}
+            </BlockAnimInner>
             </div>
-            )}
+              );
+            })()}
             </div>
             <CanvasElementsOverlay
               elements={customElements}
@@ -2543,36 +2845,61 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('footer')}
             <div className="relative z-10 space-y-5">
             {!blkHidden(secFooter, 'monogram') && (
-            <div style={blkStyle(secFooter, 'monogram')} className="space-y-4">
-            {adatRegion ? (
-              <div className="flex flex-col items-center justify-center">
-                <AdatSectionHeaderBadge
-                  region={adatRegion}
-                  label={adatMeta?.closing}
-                  accentColor={p.accent}
-                  showMandala
-                />
-              </div>
+            <div style={{ ...blkStyle(secFooter, 'monogram'), ...blkSurf(secFooter, 'monogram') }} className="space-y-4">
+            <BlockAnimInner block={blk(secFooter, 'monogram')} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-4">
+            {secShowOrnaments(secFooter) && !blk(secFooter, 'monogram')?.hideIcon ? (
+              adatRegion ? (
+                <div className="flex flex-col items-center justify-center">
+                  <AdatSectionHeaderBadge
+                    region={adatRegion}
+                    label={blk(secFooter, 'monogram')?.subtext?.trim() || adatMeta?.closing}
+                    accentColor={blk(secFooter, 'monogram')?.color ?? p.accent}
+                    showMandala
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <OrnamentalDivider
+                    accentColor={blk(secFooter, 'monogram')?.color ?? p.accent}
+                    rootRef={observerRootRef}
+                    active={isCoverOpen}
+                  />
+                  {blk(secFooter, 'monogram')?.subtext?.trim() && (
+                    <p
+                      className="text-xs uppercase tracking-[0.22em]"
+                      style={{ color: blk(secFooter, 'monogram')?.color ?? p.accent, fontFamily: blk(secFooter, 'monogram')?.fontFamily }}
+                    >
+                      {blk(secFooter, 'monogram')!.subtext}
+                    </p>
+                  )}
+                </div>
+              )
             ) : (
-              <OrnamentalDivider
-                accentColor={p.accent}
-                rootRef={observerRootRef}
-                active={isCoverOpen}
-              />
+              blk(secFooter, 'monogram')?.subtext?.trim() && (
+                <p
+                  className="text-xs uppercase tracking-[0.22em]"
+                  style={{ color: blk(secFooter, 'monogram')?.color ?? p.accent, fontFamily: blk(secFooter, 'monogram')?.fontFamily }}
+                >
+                  {blk(secFooter, 'monogram')!.subtext}
+                </p>
+              )
             )}
 
-            <ScrollReveal
-              variant="zoom-soft"
-              duration={820}
-              withBlur
-              rootRef={observerRootRef}
-              active={isCoverOpen}
-            >
-              <Heart className="w-4 h-4 mx-auto opacity-80" style={{ color: p.accent }} />
-            </ScrollReveal>
-            <p className={`font-display text-3xl sm:text-4xl ${adatStage ? adatStage.headingClass : ''}`}>
-              {secFooter.heading?.trim() || `${invitation.groom.nickname} & ${invitation.bride.nickname}`}
+            {secShowOrnaments(secFooter) && !blk(secFooter, 'monogram')?.hideIcon && (
+              <ScrollReveal
+                variant="zoom-soft"
+                duration={820}
+                withBlur
+                rootRef={observerRootRef}
+                active={isCoverOpen}
+              >
+                <Heart className="w-4 h-4 mx-auto opacity-80" style={{ color: blk(secFooter, 'monogram')?.color ?? p.accent }} />
+              </ScrollReveal>
+            )}
+            <p className={`font-display text-3xl sm:text-4xl ${adatStage ? adatStage.headingClass : ''}`} style={blkTypo(secFooter, 'monogram')}>
+              {blk(secFooter, 'monogram')?.text?.trim() || secFooter.heading?.trim() || `${invitation.groom.nickname} & ${invitation.bride.nickname}`}
             </p>
+            </BlockAnimInner>
             </div>
             )}
 
@@ -2586,22 +2913,30 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               >
                 <div className="space-y-3">
                   {!blkHidden(secFooter, 'note') && (
-                  <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: secFooter.mutedColor ?? p.muted, ...blkStyle(secFooter, 'note') }}>
-                    {customDesign.footerClosingNote?.trim() || secFooter.description?.trim() || 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.'}
+                  <div style={blkStyle(secFooter, 'note')}>
+                  <BlockAnimInner block={blk(secFooter, 'note')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
+                  <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: blk(secFooter, 'note')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'note') }}>
+                    {blk(secFooter, 'note')?.text?.trim() || customDesign.footerClosingNote?.trim() || secFooter.description?.trim() || 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.'}
                   </p>
+                  </BlockAnimInner>
+                  </div>
                   )}
-                  {adatMeta && (
+                  {(blk(secFooter, 'brand')?.subtext?.trim() || (secShowOrnaments(secFooter) && adatMeta)) && (
                     <p
                       className="text-[10px] font-mono-data uppercase tracking-[0.22em] pt-2"
-                      style={{ color: secFooter.accentColor ?? p.accent }}
+                      style={{ color: blk(secFooter, 'brand')?.color ?? secFooter.accentColor ?? p.accent }}
                     >
-                      Motif: {adatMeta.motifName}
+                      {blk(secFooter, 'brand')?.subtext?.trim() || `Motif: ${adatMeta?.motifName}`}
                     </p>
                   )}
                   {!blkHidden(secFooter, 'brand') && (
-                  <p className="text-[11px] pt-4 opacity-60" style={{ color: secFooter.mutedColor ?? p.muted, ...blkStyle(secFooter, 'brand') }}>
-                    {customDesign.footerBrandText?.trim() || 'Undangan digital oleh YouthCreative'}
+                  <div style={blkStyle(secFooter, 'brand')}>
+                  <BlockAnimInner block={blk(secFooter, 'brand')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
+                  <p className="text-[11px] pt-4 opacity-60" style={{ color: blk(secFooter, 'brand')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'brand') }}>
+                    {blk(secFooter, 'brand')?.text?.trim() || customDesign.footerBrandText?.trim() || 'Undangan digital oleh YouthCreative'}
                   </p>
+                  </BlockAnimInner>
+                  </div>
                   )}
                 </div>
               </Adat3DScrollStage>
@@ -2615,22 +2950,30 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 className="space-y-3"
               >
                 {!blkHidden(secFooter, 'note') && (
-                <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: secFooter.mutedColor ?? p.muted, ...blkStyle(secFooter, 'note') }}>
-                  {customDesign.footerClosingNote?.trim() || secFooter.description?.trim() || 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.'}
+                <div style={blkStyle(secFooter, 'note')}>
+                <BlockAnimInner block={blk(secFooter, 'note')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
+                <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: blk(secFooter, 'note')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'note') }}>
+                  {blk(secFooter, 'note')?.text?.trim() || customDesign.footerClosingNote?.trim() || secFooter.description?.trim() || 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.'}
                 </p>
+                </BlockAnimInner>
+                </div>
                 )}
-                {adatMeta && (
+                {(blk(secFooter, 'brand')?.subtext?.trim() || (secShowOrnaments(secFooter) && adatMeta)) && (
                   <p
                     className="text-[10px] font-mono-data uppercase tracking-[0.22em] pt-2"
-                    style={{ color: secFooter.accentColor ?? p.accent }}
+                    style={{ color: blk(secFooter, 'brand')?.color ?? secFooter.accentColor ?? p.accent }}
                   >
-                    Motif: {adatMeta.motifName}
+                    {blk(secFooter, 'brand')?.subtext?.trim() || `Motif: ${adatMeta?.motifName}`}
                   </p>
                 )}
                 {!blkHidden(secFooter, 'brand') && (
-                <p className="text-[11px] pt-4 opacity-60" style={{ color: secFooter.mutedColor ?? p.muted, ...blkStyle(secFooter, 'brand') }}>
-                  {customDesign.footerBrandText?.trim() || 'Undangan digital oleh YouthCreative'}
+                <div style={blkStyle(secFooter, 'brand')}>
+                <BlockAnimInner block={blk(secFooter, 'brand')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
+                <p className="text-[11px] pt-4 opacity-60" style={{ color: blk(secFooter, 'brand')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'brand') }}>
+                  {blk(secFooter, 'brand')?.text?.trim() || customDesign.footerBrandText?.trim() || 'Undangan digital oleh YouthCreative'}
                 </p>
+                </BlockAnimInner>
+                </div>
                 )}
               </ScrollReveal>
             )}
@@ -2651,7 +2994,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           ));
           })()}
           </div>
-          {adatRegion && (
+          {adatRegion && secShowOrnaments(secFooter) && (
             <AdatTumpalBand
               region={adatRegion}
               accentColor={p.accent}
@@ -2726,5 +3069,6 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         </div>
       )}
     </div>
+    </ScrollTransitionProvider>
   );
 };

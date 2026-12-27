@@ -1,5 +1,118 @@
-import React from 'react';
-import type { BlockTransform, CanvasSectionId, CustomCanvasElement } from '../types';
+import React, { useEffect, useRef, useState } from 'react';
+import type {
+  BlockTransform,
+  CanvasSectionId,
+  CustomCanvasElement,
+  ElementAnimationPreset,
+  PhotoMotionPreset,
+  SectionScrollTransition,
+} from '../types';
+
+export interface ElementAnimationOption {
+  id: ElementAnimationPreset;
+  label: string;
+  category: 'none' | 'masuk' | 'terus';
+  defaultDuration: number;
+  defaultInfinite: boolean;
+}
+
+export const ELEMENT_ANIMATION_OPTIONS: ElementAnimationOption[] = [
+  { id: 'none', label: 'Tanpa Animasi', category: 'none', defaultDuration: 0.8, defaultInfinite: false },
+  { id: 'fade-in', label: 'Muncul Halus', category: 'masuk', defaultDuration: 0.8, defaultInfinite: false },
+  { id: 'slide-up', label: 'Geser Naik', category: 'masuk', defaultDuration: 0.85, defaultInfinite: false },
+  { id: 'slide-down', label: 'Geser Turun', category: 'masuk', defaultDuration: 0.85, defaultInfinite: false },
+  { id: 'slide-left', label: 'Geser Kiri', category: 'masuk', defaultDuration: 0.85, defaultInfinite: false },
+  { id: 'slide-right', label: 'Geser Kanan', category: 'masuk', defaultDuration: 0.85, defaultInfinite: false },
+  { id: 'zoom-in', label: 'Zoom Masuk', category: 'masuk', defaultDuration: 0.8, defaultInfinite: false },
+  { id: 'zoom-out', label: 'Zoom Keluar', category: 'masuk', defaultDuration: 0.9, defaultInfinite: false },
+  { id: 'bounce-in', label: 'Pantul Elastis', category: 'masuk', defaultDuration: 0.95, defaultInfinite: false },
+  { id: 'rotate-in', label: 'Putar Masuk', category: 'masuk', defaultDuration: 0.85, defaultInfinite: false },
+  { id: 'blur-reveal', label: 'Fokus Kabur', category: 'masuk', defaultDuration: 0.95, defaultInfinite: false },
+  { id: 'float', label: 'Melayang', category: 'terus', defaultDuration: 3.0, defaultInfinite: true },
+  { id: 'sway', label: 'Ayun Anggun', category: 'terus', defaultDuration: 3.6, defaultInfinite: true },
+  { id: 'pulse-soft', label: 'Denyut Halus', category: 'terus', defaultDuration: 2.6, defaultInfinite: true },
+  { id: 'glow-pulse', label: 'Berkilau Emas', category: 'terus', defaultDuration: 2.4, defaultInfinite: true },
+  { id: 'spin-slow', label: 'Putar Pelan', category: 'terus', defaultDuration: 12.0, defaultInfinite: true },
+  { id: 'ken-burns', label: 'Ken Burns (Foto)', category: 'terus', defaultDuration: 12.0, defaultInfinite: true },
+];
+
+export const SECTION_SCROLL_TRANSITION_OPTIONS: Array<{
+  id: SectionScrollTransition;
+  label: string;
+  description: string;
+}> = [
+  { id: 'luxury', label: 'Mewah Editorial', description: 'Kombinasi sinematik khas YouthCreative' },
+  { id: 'fade-up', label: 'Geser Naik Halus', description: 'Setiap blok muncul naik secara bertahap' },
+  { id: 'zoom-soft', label: 'Zoom Lembut', description: 'Efek perbesaran halus saat di-scroll' },
+  { id: 'blur-focus', label: 'Fokus Kabur (Blur)', description: 'Muncul dari efek blur ke fokus tajam' },
+  { id: 'mask-slide', label: 'Tirai Masking', description: 'Efek tirai elegan saat memasuki layar' },
+  { id: 'none', label: 'Tanpa Transisi', description: 'Langsung tampil tanpa animasi scroll' },
+];
+
+export const PHOTO_MOTION_OPTIONS: Array<{
+  id: PhotoMotionPreset;
+  label: string;
+}> = [
+  { id: 'none', label: 'Normal' },
+  { id: 'ken-burns', label: 'Ken Burns' },
+  { id: 'float', label: 'Melayang' },
+  { id: 'glow-pulse', label: 'Kilau Emas' },
+  { id: 'zoom-in', label: 'Zoom Masuk' },
+];
+
+export function getElementAnimationProps(opts?: {
+  animation?: string;
+  animationDuration?: number;
+  animationDelay?: number;
+  animationLoop?: 'auto' | 'once' | 'infinite';
+  fallbackAnimation?: string;
+  active?: boolean;
+}): { className: string; style: React.CSSProperties; isEntrance: boolean } {
+  const animId = (opts?.animation || opts?.fallbackAnimation || 'none') as ElementAnimationPreset;
+  const meta = ELEMENT_ANIMATION_OPTIONS.find((o) => o.id === animId);
+  if (!meta || animId === 'none') {
+    return { className: '', style: {}, isEntrance: false };
+  }
+
+  const isEntrance = meta.category === 'masuk';
+  const duration =
+    typeof opts?.animationDuration === 'number' && opts.animationDuration > 0
+      ? opts.animationDuration
+      : meta.defaultDuration;
+  const delay =
+    typeof opts?.animationDelay === 'number' && opts.animationDelay > 0
+      ? opts.animationDelay
+      : 0;
+
+  const isInfinite =
+    opts?.animationLoop === 'infinite'
+      ? true
+      : opts?.animationLoop === 'once'
+        ? false
+        : meta.defaultInfinite;
+
+  // If waiting for viewport trigger on an entrance animation, hide softly until visible
+  if (opts?.active === false && isEntrance && !isInfinite) {
+    return {
+      className: '',
+      style: { opacity: 0 },
+      isEntrance,
+    };
+  }
+
+  const style: React.CSSProperties = {
+    animationDuration: `${duration}s`,
+    animationDelay: `${delay}s`,
+    animationIterationCount: isInfinite ? 'infinite' : '1',
+    ...(isInfinite && isEntrance ? { animationDirection: 'alternate' } : {}),
+  };
+
+  return {
+    className: `yc-el-anim-${animId}`,
+    style,
+    isEntrance,
+  };
+}
 
 export const DEFAULT_BODY_SECTION_ORDER: CanvasSectionId[] = [
   'quote',
@@ -20,62 +133,79 @@ export function resolveBodySectionOrder(customOrder?: CanvasSectionId[]): Canvas
   return [...cleaned, ...missing];
 }
 
-export const SECTION_BLOCKS_META: Record<CanvasSectionId, Array<{ id: string; label: string }>> = {
+export interface SectionBlockMeta {
+  id: string;
+  label: string;
+  kind: 'text' | 'image' | 'card' | 'button';
+  textLabel?: string;
+  subtextLabel?: string;
+  extraTextLabel?: string;
+  extraText2Label?: string;
+  buttonTextLabel?: string;
+  supportsImage?: boolean;
+  supportsGalleryPhotos?: boolean;
+  supportsSurface?: boolean;
+  supportsText?: boolean;
+  supportsToggleIcon?: boolean;
+  iconToggleLabel?: string;
+}
+
+export const SECTION_BLOCKS_META: Record<CanvasSectionId, SectionBlockMeta[]> = {
   cover: [
-    { id: 'eyebrow', label: 'Label Atas' },
-    { id: 'portrait', label: 'Bingkai Foto / Pavilion' },
-    { id: 'coupleName', label: 'Nama & Tanggal' },
-    { id: 'guest', label: 'Sapaan Tamu' },
-    { id: 'button', label: 'Tombol Buka Undangan' },
+    { id: 'eyebrow', label: 'Label Atas', kind: 'text', textLabel: 'Teks Label Atas', subtextLabel: 'Inisial / Sublabel (Opsional)', supportsText: true, supportsSurface: true },
+    { id: 'portrait', label: 'Bingkai Foto / Pavilion', kind: 'image', supportsImage: true, supportsSurface: true },
+    { id: 'coupleName', label: 'Nama & Tanggal', kind: 'text', textLabel: 'Judul Nama Mempelai', subtextLabel: 'Teks Tanggal / Subjudul', supportsText: true, supportsSurface: true },
+    { id: 'guest', label: 'Sapaan Tamu', kind: 'text', textLabel: 'Kalimat Sapaan', subtextLabel: 'Nama Tamu Preview', supportsText: true, supportsSurface: true },
+    { id: 'button', label: 'Tombol Buka Undangan', kind: 'button', textLabel: 'Teks Tombol', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon Amplop' },
   ],
   hero: [
-    { id: 'portrait', label: 'Foto / Ilustrasi Utama' },
-    { id: 'eyebrow', label: 'Label Atas' },
-    { id: 'coupleName', label: 'Nama Mempelai' },
-    { id: 'date', label: 'Tanggal & Lokasi' },
-    { id: 'scrollHint', label: 'Teks / Panah Gulir' },
+    { id: 'portrait', label: 'Foto / Ilustrasi Utama', kind: 'image', supportsImage: true, supportsSurface: true },
+    { id: 'eyebrow', label: 'Label Atas', kind: 'text', textLabel: 'Teks Label Atas', supportsText: true, supportsSurface: true },
+    { id: 'coupleName', label: 'Nama Mempelai', kind: 'text', textLabel: 'Judul Nama Mempelai', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Garis Hias' },
+    { id: 'date', label: 'Tanggal & Lokasi', kind: 'text', textLabel: 'Teks Tanggal', subtextLabel: 'Teks Lokasi / Venue', supportsText: true, supportsSurface: true },
+    { id: 'scrollHint', label: 'Teks / Panah Gulir', kind: 'text', textLabel: 'Teks Petunjuk Gulir', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon Panah' },
   ],
   quote: [
-    { id: 'eyebrow', label: 'Label Atas' },
-    { id: 'text', label: 'Isi Kutipan / Doa' },
-    { id: 'source', label: 'Sumber Kutipan' },
+    { id: 'eyebrow', label: 'Label Atas', kind: 'text', textLabel: 'Teks Label / Motif', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ornamen Garis' },
+    { id: 'text', label: 'Isi Kutipan / Doa', kind: 'text', textLabel: 'Isi Kutipan / Doa', supportsText: true, supportsSurface: true },
+    { id: 'source', label: 'Sumber Kutipan', kind: 'text', textLabel: 'Sumber Kutipan', supportsText: true, supportsSurface: true },
   ],
   couple: [
-    { id: 'header', label: 'Judul Halaman' },
-    { id: 'groom', label: 'Profil Mempelai Pria' },
-    { id: 'bride', label: 'Profil Mempelai Wanita' },
+    { id: 'header', label: 'Judul Halaman', kind: 'text', textLabel: 'Judul Salam / Header', subtextLabel: 'Label Atas (Eyebrow)', extraTextLabel: 'Paragraf Pembuka', supportsText: true, supportsSurface: true },
+    { id: 'groom', label: 'Profil Mempelai Pria', kind: 'card', textLabel: 'Nama Mempelai Pria', subtextLabel: 'Keterangan Orang Tua', extraTextLabel: 'Label Gelar (cth: Mempelai Pria)', extraText2Label: 'Username Instagram', supportsImage: true, supportsSurface: true, supportsText: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon IG & Hiasan' },
+    { id: 'bride', label: 'Profil Mempelai Wanita', kind: 'card', textLabel: 'Nama Mempelai Wanita', subtextLabel: 'Keterangan Orang Tua', extraTextLabel: 'Label Gelar (cth: Mempelai Wanita)', extraText2Label: 'Username Instagram', supportsImage: true, supportsSurface: true, supportsText: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon IG & Hiasan' },
   ],
   countdown: [
-    { id: 'header', label: 'Judul Hitung Mundur' },
-    { id: 'pavilion', label: 'Ilustrasi Pavilion' },
-    { id: 'timer', label: 'Kotak Waktu Mundur' },
-    { id: 'actions', label: 'Tombol Kalender' },
+    { id: 'header', label: 'Judul Hitung Mundur', kind: 'text', textLabel: 'Judul Utama', subtextLabel: 'Label Atas (Eyebrow)', supportsText: true, supportsSurface: true },
+    { id: 'pavilion', label: 'Ilustrasi Pavilion', kind: 'image', supportsImage: true, supportsSurface: true },
+    { id: 'timer', label: 'Kotak Waktu Mundur', kind: 'card', textLabel: 'Label 4 Kotak (Pisah Koma)', subtextLabel: 'Pesan Saat Acara Usai', supportsSurface: true, supportsText: true },
+    { id: 'actions', label: 'Tombol Kalender', kind: 'button', textLabel: 'Teks Google Calendar', subtextLabel: 'Teks Tombol Unduh .ics', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon Tombol' },
   ],
   events: [
-    { id: 'header', label: 'Judul Rangkaian Acara' },
-    { id: 'akad', label: 'Kartu Akad Nikah' },
-    { id: 'resepsi', label: 'Kartu Resepsi' },
-    { id: 'qr', label: 'Kartu QR Tamu' },
+    { id: 'header', label: 'Judul Rangkaian Acara', kind: 'text', textLabel: 'Judul Utama', subtextLabel: 'Label Atas (Eyebrow)', extraTextLabel: 'Deskripsi Singkat', supportsText: true, supportsSurface: true },
+    { id: 'akad', label: 'Kartu Akad Nikah', kind: 'card', textLabel: 'Nama Acara (Akad)', subtextLabel: 'Nama Lokasi / Venue', extraTextLabel: 'Jam Acara (cth: 08:00 – 10:00 WIB)', extraText2Label: 'Alamat Lengkap Venue', buttonTextLabel: 'Teks Tombol Peta', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Hiasan Kartu' },
+    { id: 'resepsi', label: 'Kartu Resepsi', kind: 'card', textLabel: 'Nama Acara (Resepsi)', subtextLabel: 'Nama Lokasi / Venue', extraTextLabel: 'Jam Acara (cth: 11:00 – 14:00 WIB)', extraText2Label: 'Alamat Lengkap Venue', buttonTextLabel: 'Teks Tombol Peta', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Hiasan Kartu' },
+    { id: 'qr', label: 'Kartu QR Tamu', kind: 'card', textLabel: 'Judul Kartu QR', subtextLabel: 'Keterangan Check-in', buttonTextLabel: 'Teks Live Streaming', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Hiasan Kartu' },
   ],
   gallery: [
-    { id: 'header', label: 'Judul Galeri' },
-    { id: 'story', label: 'Kisah Cinta' },
-    { id: 'grid', label: 'Grid Foto Galeri' },
+    { id: 'header', label: 'Judul Galeri', kind: 'text', textLabel: 'Judul Utama', subtextLabel: 'Label Atas (Eyebrow)', extraTextLabel: 'Deskripsi Singkat', supportsText: true, supportsSurface: true },
+    { id: 'story', label: 'Kisah Cinta', kind: 'card', textLabel: 'Judul Momen Pertama', subtextLabel: 'Cerita Singkat', extraTextLabel: 'Tahun / Label Momen', supportsText: true, supportsSurface: true },
+    { id: 'grid', label: 'Grid Foto Galeri', kind: 'card', supportsGalleryPhotos: true, supportsSurface: true },
   ],
   gift: [
-    { id: 'header', label: 'Judul Hadiah' },
-    { id: 'banks', label: 'Kartu Rekening Bank' },
-    { id: 'address', label: 'Alamat Kirim Kado' },
+    { id: 'header', label: 'Judul Hadiah', kind: 'text', textLabel: 'Judul Utama', subtextLabel: 'Deskripsi Singkat', extraTextLabel: 'Label Atas (Eyebrow)', supportsText: true, supportsSurface: true },
+    { id: 'banks', label: 'Kartu Rekening Bank', kind: 'card', textLabel: 'Label Tombol Salin', subtextLabel: 'Nama Bank (Override)', extraTextLabel: 'No. Rekening (Override)', extraText2Label: 'Nama Pemilik (Override)', supportsText: true, supportsSurface: true },
+    { id: 'address', label: 'Alamat Kirim Kado', kind: 'card', textLabel: 'Judul Kado Fisik', subtextLabel: 'Alamat Pengiriman', extraTextLabel: 'Nama Penerima & No. HP', buttonTextLabel: 'Teks Tombol Salin Alamat', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon Kado' },
   ],
   rsvp: [
-    { id: 'header', label: 'Judul RSVP' },
-    { id: 'form', label: 'Formulir RSVP' },
-    { id: 'wishes', label: 'Daftar Ucapan Tamu' },
+    { id: 'header', label: 'Judul RSVP', kind: 'text', textLabel: 'Judul Utama', subtextLabel: 'Label Atas (Eyebrow)', extraTextLabel: 'Subjudul / Catatan Tamu', supportsText: true, supportsSurface: true },
+    { id: 'form', label: 'Formulir RSVP', kind: 'card', textLabel: 'Teks Tombol Kirim RSVP', subtextLabel: 'Label Kolom Nama', extraTextLabel: 'Label Kehadiran & Jumlah (pisah |)', extraText2Label: 'Label Kolom Ucapan', supportsText: true, supportsSurface: true },
+    { id: 'wishes', label: 'Daftar Ucapan Tamu', kind: 'card', textLabel: 'Nama Pengirim (Preview)', subtextLabel: 'Isi Ucapan (Preview / Kosong)', supportsSurface: true, supportsText: true },
   ],
   footer: [
-    { id: 'monogram', label: 'Ikon & Nama Pasangan' },
-    { id: 'note', label: 'Pesan Penutup' },
-    { id: 'brand', label: 'Kredit Bawah' },
+    { id: 'monogram', label: 'Ikon & Nama Pasangan', kind: 'text', textLabel: 'Nama Pasangan Penutup', subtextLabel: 'Ucapan Terima Kasih', supportsText: true, supportsSurface: true, supportsToggleIcon: true, iconToggleLabel: 'Sembunyikan Ikon Hati & Ornamen' },
+    { id: 'note', label: 'Pesan Penutup', kind: 'text', textLabel: 'Isi Pesan Penutup', supportsText: true, supportsSurface: true },
+    { id: 'brand', label: 'Kredit Bawah', kind: 'text', textLabel: 'Teks Kredit / Brand', subtextLabel: 'Label Motif Tema (Opsional)', supportsText: true, supportsSurface: true },
   ],
 };
 
@@ -84,15 +214,49 @@ export function getBlockTransformStyle(t?: BlockTransform): React.CSSProperties 
   const x = t.x ?? 0;
   const y = t.y ?? 0;
   const scale = t.scale ?? 1;
+  const rotation = t.rotation ?? 0;
   const style: React.CSSProperties = {};
-  if (x !== 0 || y !== 0 || scale !== 1) {
-    style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+  if (x !== 0 || y !== 0 || scale !== 1 || rotation !== 0) {
+    style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale}) rotate(${rotation}deg)`;
     style.transformOrigin = 'center center';
+  }
+  if (typeof t.opacity === 'number') {
+    style.opacity = t.opacity;
   }
   if (t.align) {
     style.textAlign = t.align;
   }
+  if (t.color) {
+    style.color = t.color;
+  }
+  if (t.fontFamily) {
+    style.fontFamily = t.fontFamily;
+  }
+  if (typeof t.fontSize === 'number') {
+    style.fontSize = `${t.fontSize}px`;
+  }
+  if (t.fontWeight) {
+    style.fontWeight = t.fontWeight;
+  }
+  if (t.italic) {
+    style.fontStyle = 'italic';
+  }
+  if (typeof t.letterSpacing === 'number') {
+    style.letterSpacing = `${t.letterSpacing}px`;
+  }
   return style;
+}
+
+export function getBlockTypographyStyle(t?: BlockTransform): React.CSSProperties {
+  if (!t) return {};
+  const s: React.CSSProperties = {};
+  if (t.color) s.color = t.color;
+  if (t.fontFamily) s.fontFamily = t.fontFamily;
+  if (typeof t.fontSize === 'number') s.fontSize = `${t.fontSize}px`;
+  if (t.fontWeight) s.fontWeight = t.fontWeight;
+  if (t.italic) s.fontStyle = 'italic';
+  if (typeof t.letterSpacing === 'number') s.letterSpacing = `${t.letterSpacing}px`;
+  return s;
 }
 
 export function hasBlockTransform(t?: BlockTransform): boolean {
@@ -101,8 +265,31 @@ export function hasBlockTransform(t?: BlockTransform): boolean {
     (t.x ?? 0) !== 0 ||
       (t.y ?? 0) !== 0 ||
       (t.scale ?? 1) !== 1 ||
+      (t.rotation ?? 0) !== 0 ||
+      (typeof t.opacity === 'number' && t.opacity !== 1) ||
       t.align ||
-      t.hidden
+      t.hidden ||
+      t.text !== undefined ||
+      t.subtext !== undefined ||
+      t.extraText !== undefined ||
+      t.extraText2 !== undefined ||
+      t.buttonText !== undefined ||
+      t.imageUrl !== undefined ||
+      t.images !== undefined ||
+      t.hideIcon ||
+      t.color ||
+      t.bgColor ||
+      t.borderColor ||
+      typeof t.borderRadius === 'number' ||
+      t.fontFamily ||
+      typeof t.fontSize === 'number' ||
+      t.fontWeight ||
+      t.italic ||
+      typeof t.letterSpacing === 'number' ||
+      (t.animation && t.animation !== 'none') ||
+      typeof t.animationDuration === 'number' ||
+      typeof t.animationDelay === 'number' ||
+      t.animationLoop
   );
 }
 
@@ -145,6 +332,7 @@ interface CanvasElementNodeProps {
   fallbackAccentColor: string;
   interactive?: boolean;
   isSelected?: boolean;
+  triggerOnView?: boolean;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
 }
 
@@ -154,13 +342,44 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   fallbackAccentColor,
   interactive = false,
   isSelected = false,
+  triggerOnView = false,
   onPointerDown,
 }) => {
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(!triggerOnView);
+
+  useEffect(() => {
+    if (!triggerOnView || interactive) {
+      setInView(true);
+      return;
+    }
+    const node = nodeRef.current;
+    if (!node) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setInView(true);
+        }
+      },
+      { threshold: 0.08 }
+    );
+    obs.observe(node);
+    return () => obs.disconnect();
+  }, [triggerOnView, interactive]);
+
   if (el.hidden) return null;
 
   const opacity = el.opacity ?? 1;
   const rotation = el.rotation ?? 0;
   const zIndex = el.zIndex ?? 20;
+
+  const anim = getElementAnimationProps({
+    animation: el.animation,
+    animationDuration: el.animationDuration,
+    animationDelay: el.animationDelay,
+    animationLoop: el.animationLoop,
+    active: inView,
+  });
 
   const wrapperStyle: React.CSSProperties = {
     position: 'absolute',
@@ -189,19 +408,27 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
     const isOutline = el.shapeKind === 'outline';
     return (
       <div
+        ref={nodeRef}
         onPointerDown={onPointerDown}
         style={{
           ...wrapperStyle,
           width: `${w}px`,
           height: `${h}px`,
-          backgroundColor: isOutline ? 'transparent' : (el.bgColor ?? `${fallbackAccentColor}24`),
-          borderColor: el.borderColor ?? fallbackAccentColor,
-          borderWidth: `${el.borderWidth ?? (isOutline ? 2 : 1)}px`,
-          borderStyle: 'solid',
-          borderRadius: getShapeBorderRadius(el),
         }}
         className={`${selectionClass} ${cursorClass}`}
-      />
+      >
+        <div
+          className={`w-full h-full ${anim.className}`}
+          style={{
+            backgroundColor: isOutline ? 'transparent' : (el.bgColor ?? `${fallbackAccentColor}24`),
+            borderColor: el.borderColor ?? fallbackAccentColor,
+            borderWidth: `${el.borderWidth ?? (isOutline ? 2 : 1)}px`,
+            borderStyle: 'solid',
+            borderRadius: getShapeBorderRadius(el),
+            ...anim.style,
+          }}
+        />
+      </div>
     );
   }
 
@@ -210,26 +437,39 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
     const h = el.height ?? 110;
     return (
       <div
+        ref={nodeRef}
         onPointerDown={onPointerDown}
         style={{
           ...wrapperStyle,
           width: `${w}px`,
           height: `${h}px`,
           borderRadius: `${el.borderRadius ?? 8}px`,
-          borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
-          borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
-          borderStyle: el.borderWidth ? 'solid' : undefined,
-          backgroundColor: el.bgColor || undefined,
         }}
-        className={`overflow-hidden ${selectionClass} ${cursorClass}`}
+        className={`${selectionClass} ${cursorClass}`}
       >
-        <img
-          src={el.content}
-          alt=""
-          referrerPolicy="no-referrer"
-          draggable={false}
-          className="w-full h-full object-contain pointer-events-none select-none"
-        />
+        <div
+          className={`w-full h-full ${anim.className}`}
+          style={anim.style}
+        >
+          <div
+            className="w-full h-full overflow-hidden"
+            style={{
+              borderRadius: `${el.borderRadius ?? 8}px`,
+              borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
+              borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
+              borderStyle: el.borderWidth ? 'solid' : undefined,
+              backgroundColor: el.bgColor || undefined,
+            }}
+          >
+            <img
+              src={el.content}
+              alt=""
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="w-full h-full object-contain pointer-events-none select-none"
+            />
+          </div>
+        </div>
       </div>
     );
   }
@@ -239,28 +479,36 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
 
   return (
     <div
+      ref={nodeRef}
       onPointerDown={onPointerDown}
       style={{
         ...wrapperStyle,
         maxWidth: el.width ? `${el.width}px` : '90%',
-        fontSize: `${el.fontSize ?? 16}px`,
-        color: el.color ?? (el.type === 'divider' ? fallbackAccentColor : fallbackTextColor),
-        backgroundColor: el.bgColor || undefined,
-        borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
-        borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
-        borderStyle: el.borderWidth ? 'solid' : undefined,
-        borderRadius: el.bgColor || el.borderWidth ? `${el.borderRadius ?? 8}px` : undefined,
-        padding: el.bgColor || el.borderWidth ? '4px 10px' : '2px 6px',
-        textAlign: el.align ?? 'center',
-        fontFamily: el.fontFamily ?? 'Cormorant Garamond, serif',
-        fontWeight: el.fontWeight ?? '500',
-        fontStyle: el.italic ? 'italic' : 'normal',
-        letterSpacing: typeof el.letterSpacing === 'number' ? `${el.letterSpacing}px` : undefined,
-        lineHeight: typeof el.lineHeight === 'number' ? el.lineHeight : 1.25,
       }}
-      className={`${el.type === 'text' ? 'whitespace-pre-wrap break-words' : 'whitespace-nowrap'} ${selectionClass} ${cursorClass} rounded-sm`}
+      className={`${selectionClass} ${cursorClass} rounded-sm`}
     >
-      {el.content}
+      <div
+        style={{
+          fontSize: `${el.fontSize ?? 16}px`,
+          color: el.color ?? (el.type === 'divider' ? fallbackAccentColor : fallbackTextColor),
+          backgroundColor: el.bgColor || undefined,
+          borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
+          borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
+          borderStyle: el.borderWidth ? 'solid' : undefined,
+          borderRadius: el.bgColor || el.borderWidth ? `${el.borderRadius ?? 8}px` : undefined,
+          padding: el.bgColor || el.borderWidth ? '4px 10px' : '2px 6px',
+          textAlign: el.align ?? 'center',
+          fontFamily: el.fontFamily ?? 'Cormorant Garamond, serif',
+          fontWeight: el.fontWeight ?? '500',
+          fontStyle: el.italic ? 'italic' : 'normal',
+          letterSpacing: typeof el.letterSpacing === 'number' ? `${el.letterSpacing}px` : undefined,
+          lineHeight: typeof el.lineHeight === 'number' ? el.lineHeight : 1.25,
+          ...anim.style,
+        }}
+        className={`${el.type === 'text' ? 'whitespace-pre-wrap break-words' : 'whitespace-nowrap'} ${anim.className} rounded-sm`}
+      >
+        {el.content}
+      </div>
     </div>
   );
 };
@@ -289,8 +537,85 @@ export const CanvasElementsOverlay: React.FC<CanvasElementsOverlayProps> = ({
           el={el}
           fallbackTextColor={textColor}
           fallbackAccentColor={accentColor}
+          triggerOnView={sectionId !== 'cover'}
         />
       ))}
     </div>
   );
 };
+
+interface BlockAnimInnerProps {
+  block?: BlockTransform;
+  fallbackAnimation?: string;
+  triggerOnView?: boolean;
+  active?: boolean;
+  rootRef?: React.RefObject<HTMLDivElement | null>;
+  className?: string;
+  children: React.ReactNode;
+}
+
+export const BlockAnimInner: React.FC<BlockAnimInnerProps> = ({
+  block,
+  fallbackAnimation,
+  triggerOnView = false,
+  active = true,
+  rootRef,
+  className = '',
+  children,
+}) => {
+  const resolvedAnim = block?.animation || fallbackAnimation;
+  const hasAnim = Boolean(resolvedAnim && resolvedAnim !== 'none');
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(!triggerOnView);
+
+  useEffect(() => {
+    if (!hasAnim || !triggerOnView) {
+      setInView(true);
+      return;
+    }
+    if (!active) {
+      setInView(false);
+      return;
+    }
+    const node = nodeRef.current;
+    if (!node) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setInView(true);
+        }
+      },
+      { root: rootRef?.current ?? null, threshold: 0.08 }
+    );
+    obs.observe(node);
+    return () => obs.disconnect();
+  }, [hasAnim, triggerOnView, active, rootRef]);
+
+  if (!hasAnim) {
+    return <>{children}</>;
+  }
+
+  const anim = getElementAnimationProps({
+    animation: block?.animation,
+    animationDuration: block?.animationDuration,
+    animationDelay: block?.animationDelay,
+    animationLoop: block?.animationLoop,
+    fallbackAnimation,
+    active: active && inView,
+  });
+
+  if (!anim.className && Object.keys(anim.style).length === 0) {
+    return <>{children}</>;
+  }
+
+  return (
+    <div
+      ref={nodeRef}
+      className={`${anim.className} ${className}`.trim()}
+      style={anim.style}
+    >
+      {children}
+    </div>
+  );
+};
+

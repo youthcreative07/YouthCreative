@@ -122,6 +122,35 @@ export type CanvasSectionId =
 
 export type CanvasElementShape = 'rect' | 'rounded' | 'circle' | 'arch' | 'outline';
 
+export type ElementAnimationPreset =
+  | 'none'
+  | 'fade-in'
+  | 'slide-up'
+  | 'slide-down'
+  | 'slide-left'
+  | 'slide-right'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'bounce-in'
+  | 'rotate-in'
+  | 'blur-reveal'
+  | 'float'
+  | 'sway'
+  | 'pulse-soft'
+  | 'glow-pulse'
+  | 'spin-slow'
+  | 'ken-burns';
+
+export type SectionScrollTransition =
+  | 'luxury'
+  | 'fade-up'
+  | 'zoom-soft'
+  | 'blur-focus'
+  | 'mask-slide'
+  | 'none';
+
+export type PhotoMotionPreset = 'none' | 'ken-burns' | 'float' | 'glow-pulse' | 'zoom-in';
+
 export interface CustomCanvasElement {
   id: string;
   sectionId: CanvasSectionId | string;
@@ -149,19 +178,47 @@ export interface CustomCanvasElement {
   zIndex?: number;
   locked?: boolean;
   hidden?: boolean;
-  animation?: string;
+  animation?: ElementAnimationPreset | string;
+  animationDuration?: number;
+  animationDelay?: number;
+  animationLoop?: 'auto' | 'once' | 'infinite';
 }
 
 export interface BlockTransform {
   x?: number; // offset X in px
   y?: number; // offset Y in px
   scale?: number; // scale multiplier (0.5 – 2.0)
+  rotation?: number; // rotation in deg (-180 – 180)
+  opacity?: number; // 0.1 – 1.0
   align?: 'left' | 'center' | 'right';
   hidden?: boolean;
+  text?: string;
+  subtext?: string;
+  extraText?: string;
+  extraText2?: string;
+  buttonText?: string;
+  imageUrl?: string;
+  images?: string[];
+  hideIcon?: boolean;
+  color?: string;
+  bgColor?: string;
+  borderColor?: string;
+  borderRadius?: number;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: '400' | '500' | '600' | '700';
+  italic?: boolean;
+  letterSpacing?: number;
+  animation?: ElementAnimationPreset | string;
+  animationDuration?: number;
+  animationDelay?: number;
+  animationLoop?: 'auto' | 'once' | 'infinite';
 }
 
 export interface SectionDesignOverride {
   hidden?: boolean;
+  hideBgImage?: boolean;
+  hideOrnaments?: boolean;
   eyebrow?: string;
   heading?: string;
   description?: string;
@@ -179,6 +236,7 @@ export interface SectionDesignOverride {
 export interface ThemeCustomDesign {
   badgeLabel?: string;
   blankBackdrop?: boolean;
+  hideAllOrnaments?: boolean;
   mockupImageUrl?: string;
   backdropImageUrl?: string;
   pavilionImageUrl?: string;
@@ -195,6 +253,9 @@ export interface ThemeCustomDesign {
   rsvpCardMutedColor?: string;
   rsvpCardBorderColor?: string;
   backdropOpacity?: number;
+  scrollTransition?: SectionScrollTransition;
+  photoMotion?: PhotoMotionPreset;
+  enableAmbientOnCover?: boolean;
   canvasElements?: CustomCanvasElement[];
   sections?: Partial<Record<CanvasSectionId, SectionDesignOverride>>;
   sectionOrder?: CanvasSectionId[];
@@ -342,6 +403,7 @@ export interface ComparisonFeatureRow {
 
 export interface SiteContent {
   studioName: string;
+  studioLogoUrl?: string;
   whatsappNumber: string;
   nav: {
     catalogLabel: string;

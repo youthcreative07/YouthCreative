@@ -20,6 +20,7 @@ import {
   Lock,
   Maximize2,
   Palette,
+  Play,
   Plus,
   Redo2,
   RotateCcw,
@@ -43,8 +44,11 @@ import type {
   CanvasElementShape,
   CanvasSectionId,
   CustomCanvasElement,
+  ElementAnimationPreset,
   Invitation,
+  PhotoMotionPreset,
   SectionDesignOverride,
+  SectionScrollTransition,
   ThemeAnimationPreset,
   ThemeCategory,
   ThemeMotionLevel,
@@ -54,14 +58,18 @@ import type {
 import {
   CANVAS_SECTION_META,
   CanvasElementNode,
+  ELEMENT_ANIMATION_OPTIONS,
   hasBlockTransform,
+  PHOTO_MOTION_OPTIONS,
   resolveBodySectionOrder,
   SECTION_BLOCKS_META,
+  SECTION_SCROLL_TRANSITION_OPTIONS,
 } from './CanvasElementRenderer';
 import { CanvasInvitationDataTab } from './CanvasInvitationDataTab';
 import { CanvasSectionPreview } from './CanvasSectionPreview';
 import { CreateFromScratchModal } from './CreateFromScratchModal';
 import { InvitationView } from './InvitationView';
+import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
 
 interface ThemeDesignerStudioProps {
   existingThemes: ThemeTemplate[];
@@ -360,6 +368,8 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(z)));
 
   const [showGrid, setShowGrid] = useState(false);
+  const [animReplayKey, setAnimReplayKey] = useState(0);
+  const [previewCanvasAmbient, setPreviewCanvasAmbient] = useState(true);
   const [zoom, setZoom] = useState<number>(85);
   const stageViewportRef = useRef<HTMLDivElement | null>(null);
   const initialFitApplied = useRef(false);
@@ -387,6 +397,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const imageElUploadRef = useRef<HTMLInputElement | null>(null);
+  const animTabImageUploadRef = useRef<HTMLInputElement | null>(null);
   const [customImageUrlInput, setCustomImageUrlInput] = useState('');
 
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -462,6 +473,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     setHistoryPast([]);
     setHistoryFuture([]);
     setSelectedElementId('');
+    setSelectedBlockId('');
     setPreviewCoverOpen(false);
     syncInvitationBySlug(target.sampleSlug);
     showToast(`Tema "${target.name}" dimuat ke Studio.`);
@@ -625,6 +637,56 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     showToast(`Isi bawaan "${activeMeta.shortLabel}" dikosongkan — bebas desain dari nol!`);
   };
 
+  const duplicateBlockAsFreeElement = (blockId: string) => {
+    const meta = activeSectionBlocks.find((b) => b.id === blockId);
+    const tr = activeSectionOverride.blocks?.[blockId] ?? {};
+    if (!meta) return;
+    if (meta.supportsImage && (tr.imageUrl || defaultStationery.pavilionImg || effectiveInvitation?.heroPhoto)) {
+      const imgUrl =
+        tr.imageUrl?.trim() ||
+        (blockId === 'groom'
+          ? effectiveInvitation?.groom.photoUrl
+          : blockId === 'bride'
+            ? effectiveInvitation?.bride.photoUrl
+            : defaultStationery.pavilionImg || effectiveInvitation?.heroPhoto) ||
+        '';
+      if (imgUrl) {
+        handleAddElement('image', imgUrl, {
+          width: 140,
+          height: 160,
+          borderRadius: tr.borderRadius ?? 16,
+          borderColor: tr.borderColor ?? draft.palette.accent,
+          borderWidth: tr.borderColor ? 2 : 0,
+          opacity: tr.opacity ?? 1,
+          rotation: tr.rotation ?? 0,
+        });
+        setSidebarTab('elements');
+        return;
+      }
+    }
+    const sampleText =
+      tr.text?.trim() ||
+      (blockId === 'coupleName'
+        ? `${effectiveInvitation?.groom.nickname ?? 'Dimas'} & ${effectiveInvitation?.bride.nickname ?? 'Nadia'}`
+        : blockId === 'button'
+          ? custom.coverButtonLabel?.trim() || 'Buka Undangan'
+          : meta.label);
+    handleAddElement('text', sampleText, {
+      fontSize: tr.fontSize ?? (blockId === 'coupleName' ? 28 : 14),
+      fontFamily: tr.fontFamily ?? 'Cormorant Garamond, serif',
+      fontWeight: tr.fontWeight ?? '600',
+      italic: tr.italic ?? false,
+      color: tr.color ?? (activeSectionOverride.textColor ?? draft.palette.text),
+      bgColor: tr.bgColor,
+      borderColor: tr.borderColor,
+      borderRadius: tr.borderRadius,
+      opacity: tr.opacity ?? 1,
+      rotation: tr.rotation ?? 0,
+      align: tr.align ?? 'center',
+    });
+    setSidebarTab('elements');
+  };
+
   const moveBodySection = (secId: CanvasSectionId, dir: 'up' | 'down') => {
     const idx = bodyOrder.indexOf(secId);
     if (idx < 0) return;
@@ -786,7 +848,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     };
     setSelectedBlockId(blockId);
     setSelectedElementId('');
-    setSidebarTab('page');
+    if (sidebarTab !== 'animation') {
+      setSidebarTab('page');
+    }
   };
 
   // Drag handler for both custom elements and built-in layout blocks
@@ -931,8 +995,16 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         return;
       }
 
-      // Nudge selected built-in layout block
+      // Edit / delete / nudge selected built-in layout block
       if (selectedBlockId && !selectedElement) {
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          const label = activeSectionBlocks.find((b) => b.id === selectedBlockId)?.label ?? selectedBlockId;
+          updateBlock(selectedBlockId, { hidden: true });
+          setSelectedBlockId('');
+          showToast(`"${label}" dihapus dari halaman (bisa dipulihkan kapan saja).`);
+          return;
+        }
         const curr = activeSectionOverride.blocks?.[selectedBlockId] ?? {};
         const step = e.shiftKey ? 10 : 2;
         if (e.key === 'ArrowLeft') {
@@ -983,8 +1055,10 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     selectedElement,
     updateSelectedElement,
     selectedBlockId,
+    activeSectionBlocks,
     activeSectionOverride.blocks,
     updateBlock,
+    showToast,
   ]);
 
   const handleSave = () => {
@@ -1308,15 +1382,45 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                 </label>
               )}
 
+              {/* Page-level Background Image & Theme Ornament toggles */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateActiveSection({ hideBgImage: !activeSectionOverride.hideBgImage })
+                  }
+                  className={`px-2.5 py-2 rounded-lg border text-[10.5px] font-medium cursor-pointer transition-colors ${
+                    activeSectionOverride.hideBgImage
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                      : 'bg-[#26282c] hover:bg-[#31353d] border-[#353941] text-[#e5e7eb]'
+                  }`}
+                >
+                  {activeSectionOverride.hideBgImage ? 'Pulihkan Latar' : 'Hapus Gambar Latar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateActiveSection({ hideOrnaments: !activeSectionOverride.hideOrnaments })
+                  }
+                  className={`px-2.5 py-2 rounded-lg border text-[10.5px] font-medium cursor-pointer transition-colors ${
+                    activeSectionOverride.hideOrnaments
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                      : 'bg-[#26282c] hover:bg-[#31353d] border-[#353941] text-[#e5e7eb]'
+                  }`}
+                >
+                  {activeSectionOverride.hideOrnaments ? 'Pulihkan Ornamen' : 'Hapus Ornamen Tema'}
+                </button>
+              </div>
+
               {/* Quick actions: Blank page from scratch OR reset all block positions */}
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={hideAllSectionBlocks}
                   className="px-2.5 py-2 rounded-lg bg-[#26282c] hover:bg-[#31353d] border border-[#353941] text-[10.5px] font-medium text-[#e5e7eb] cursor-pointer"
-                  title="Sembunyikan semua blok bawaan untuk membuat halaman murni dari nol"
+                  title="Hapus semua blok bawaan halaman ini untuk membuat desain dari nol"
                 >
-                  Kosongkan Halaman
+                  Hapus Semua Elemen
                 </button>
                 <button
                   type="button"
@@ -1328,13 +1432,54 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                 </button>
               </div>
 
-              {/* Built-in Block Inspector (when user clicks or drags a native layout block!) */}
+              {/* Deleted built-in blocks restore bar */}
+              {activeSectionBlocks.some((b) => activeSectionOverride.blocks?.[b.id]?.hidden) && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-semibold text-amber-200">
+                      Elemen Terhapus (Klik untuk Pulihkan)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextBlocks = { ...(activeSectionOverride.blocks ?? {}) };
+                        for (const b of activeSectionBlocks) {
+                          if (nextBlocks[b.id]?.hidden) {
+                            nextBlocks[b.id] = { ...nextBlocks[b.id], hidden: false };
+                          }
+                        }
+                        updateActiveSection({ blocks: nextBlocks });
+                        showToast('Semua elemen terhapus dipulihkan.');
+                      }}
+                      className="text-[9.5px] font-semibold text-[#00c4cc] hover:underline cursor-pointer"
+                    >
+                      Pulihkan Semua
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {activeSectionBlocks
+                      .filter((b) => activeSectionOverride.blocks?.[b.id]?.hidden)
+                      .map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => updateBlock(b.id, { hidden: false })}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1e2024] border border-amber-500/40 text-[10px] text-amber-100 hover:border-[#00c4cc] hover:text-[#6df0f6] cursor-pointer"
+                        >
+                          <Plus className="w-2.5 h-2.5" /> {b.label}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Built-in Block Inspector (full editing when clicking ANY existing theme element!) */}
               {selectedBlockMeta && (
-                <div className="space-y-2.5 p-2.5 rounded-xl bg-[#0f2b2e] border border-[#00c4cc]/60">
+                <div className="space-y-3 p-3 rounded-xl bg-[#0f2b2e] border border-[#00c4cc]/70 shadow-lg">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[9.5px] font-mono-data uppercase tracking-wider text-[#6df0f6]">
-                        Blok Bawaan Aktif
+                        Edit Elemen Tema Aktif
                       </p>
                       <p className="text-xs font-bold text-white truncate">{selectedBlockMeta.label}</p>
                     </div>
@@ -1349,89 +1494,720 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                       </button>
                       <button
                         type="button"
+                        onClick={() => duplicateBlockAsFreeElement(selectedBlockId)}
+                        className="p-1 rounded bg-[#1d3b3e] hover:bg-[#275155] text-[#6df0f6] cursor-pointer"
+                        title="Duplikat sebagai elemen bebas di kanvas"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => resetBlock(selectedBlockId)}
                         className="p-1 rounded bg-[#1d3b3e] hover:bg-[#275155] text-white cursor-pointer"
-                        title="Reset posisi blok"
+                        title="Reset semua perubahan blok ini"
                       >
                         <RotateCcw className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const label = selectedBlockMeta.label;
+                          updateBlock(selectedBlockId, { hidden: true });
+                          setSelectedBlockId('');
+                          showToast(`"${label}" dihapus dari halaman.`);
+                        }}
+                        className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 cursor-pointer"
+                        title="Hapus elemen ini dari halaman (Delete)"
+                      >
+                        <Trash2 className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <label className="space-y-1 text-[#c7cdd6]">
-                      <span>Geser X ({selectedBlockTransform.x ?? 0}px)</span>
+                  {/* 1. Direct Content Editing (Text / Subtext / Extra Fields / Button Label) */}
+                  {selectedBlockMeta.supportsText && (
+                    <div className="space-y-2 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                      {selectedBlockMeta.textLabel && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-[10px] font-semibold text-[#9adfe3]">
+                              {selectedBlockMeta.textLabel}
+                            </label>
+                            {selectedBlockTransform.text !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => updateBlock(selectedBlockId, { text: undefined })}
+                                className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                              >
+                                Reset teks
+                              </button>
+                            )}
+                          </div>
+                          {selectedBlockId === 'text' || selectedBlockId === 'note' ? (
+                            <textarea
+                              rows={3}
+                              value={selectedBlockTransform.text ?? ''}
+                              onChange={(e) =>
+                                updateBlock(selectedBlockId, {
+                                  text: e.target.value.length > 0 ? e.target.value : undefined,
+                                })
+                              }
+                              placeholder="Ketik teks baru untuk mengganti bawaan tema..."
+                              className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc] resize-none"
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              value={selectedBlockTransform.text ?? ''}
+                              onChange={(e) =>
+                                updateBlock(selectedBlockId, {
+                                  text: e.target.value.length > 0 ? e.target.value : undefined,
+                                })
+                              }
+                              placeholder="Ketik teks pengganti bawaan tema..."
+                              className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc]"
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {selectedBlockMeta.subtextLabel && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-[10px] font-semibold text-[#9adfe3]">
+                              {selectedBlockMeta.subtextLabel}
+                            </label>
+                            {selectedBlockTransform.subtext !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => updateBlock(selectedBlockId, { subtext: undefined })}
+                                className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          {selectedBlockId === 'story' ? (
+                            <textarea
+                              rows={2}
+                              value={selectedBlockTransform.subtext ?? ''}
+                              onChange={(e) =>
+                                updateBlock(selectedBlockId, {
+                                  subtext: e.target.value.length > 0 ? e.target.value : undefined,
+                                })
+                              }
+                              placeholder="Kosongkan untuk mengikuti bawaan tema..."
+                              className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc] resize-none"
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              value={selectedBlockTransform.subtext ?? ''}
+                              onChange={(e) =>
+                                updateBlock(selectedBlockId, {
+                                  subtext: e.target.value.length > 0 ? e.target.value : undefined,
+                                })
+                              }
+                              placeholder="Kosongkan untuk mengikuti bawaan tema..."
+                              className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc]"
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {selectedBlockMeta.extraTextLabel && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-[10px] font-semibold text-[#9adfe3]">
+                              {selectedBlockMeta.extraTextLabel}
+                            </label>
+                            {selectedBlockTransform.extraText !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => updateBlock(selectedBlockId, { extraText: undefined })}
+                                className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={selectedBlockTransform.extraText ?? ''}
+                            onChange={(e) =>
+                              updateBlock(selectedBlockId, {
+                                extraText: e.target.value.length > 0 ? e.target.value : undefined,
+                              })
+                            }
+                            placeholder="Kosongkan untuk mengikuti bawaan..."
+                            className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc]"
+                          />
+                        </div>
+                      )}
+
+                      {selectedBlockMeta.extraText2Label && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-[10px] font-semibold text-[#9adfe3]">
+                              {selectedBlockMeta.extraText2Label}
+                            </label>
+                            {selectedBlockTransform.extraText2 !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => updateBlock(selectedBlockId, { extraText2: undefined })}
+                                className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={selectedBlockTransform.extraText2 ?? ''}
+                            onChange={(e) =>
+                              updateBlock(selectedBlockId, {
+                                extraText2: e.target.value.length > 0 ? e.target.value : undefined,
+                              })
+                            }
+                            placeholder="Kosongkan untuk mengikuti bawaan..."
+                            className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc]"
+                          />
+                        </div>
+                      )}
+
+                      {selectedBlockMeta.buttonTextLabel && (
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-[10px] font-semibold text-[#9adfe3]">
+                              {selectedBlockMeta.buttonTextLabel}
+                            </label>
+                            {selectedBlockTransform.buttonText !== undefined && (
+                              <button
+                                type="button"
+                                onClick={() => updateBlock(selectedBlockId, { buttonText: undefined })}
+                                className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={selectedBlockTransform.buttonText ?? ''}
+                            onChange={(e) =>
+                              updateBlock(selectedBlockId, {
+                                buttonText: e.target.value.length > 0 ? e.target.value : undefined,
+                              })
+                            }
+                            placeholder="Ketik teks tombol baru..."
+                            className="w-full px-2.5 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b] focus:outline-none focus:border-[#00c4cc]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Gallery Multi-Photo Editor (add / replace / delete individual photos!) */}
+                  {selectedBlockMeta.supportsGalleryPhotos && (() => {
+                    const currentPhotos =
+                      selectedBlockTransform.images !== undefined
+                        ? selectedBlockTransform.images
+                        : (effectiveInvitation?.galleryPhotos ?? []);
+                    return (
+                      <div className="space-y-2 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[10px] font-semibold text-[#9adfe3]">
+                            Foto Galeri ({currentPhotos.length})
+                          </p>
+                          {selectedBlockTransform.images !== undefined && (
+                            <button
+                              type="button"
+                              onClick={() => updateBlock(selectedBlockId, { images: undefined })}
+                              className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                            >
+                              Reset galeri
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {currentPhotos.map((url, idx) => (
+                            <div
+                              key={`${idx}-${url.slice(0, 18)}`}
+                              className="relative group rounded-lg overflow-hidden border border-[#2c5459] bg-[#182226] aspect-[3/4]"
+                            >
+                              <img src={url} alt={`Galeri ${idx + 1}`} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                              <div className="absolute inset-x-0 bottom-0 p-1 bg-black/75 flex items-center justify-between gap-1">
+                                <label className="text-[9px] text-[#6df0f6] font-semibold cursor-pointer px-1">
+                                  Ganti
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) {
+                                        readImageFile(
+                                          f,
+                                          (newUrl) => {
+                                            const next = [...currentPhotos];
+                                            next[idx] = newUrl;
+                                            updateBlock(selectedBlockId, { images: next });
+                                            showToast(`Foto galeri #${idx + 1} diperbarui.`);
+                                          },
+                                          showToast
+                                        );
+                                      }
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = currentPhotos.filter((_, i) => i !== idx);
+                                    updateBlock(selectedBlockId, { images: next });
+                                    showToast(`Foto galeri #${idx + 1} dihapus.`);
+                                  }}
+                                  className="p-0.5 text-rose-300 hover:text-rose-100 cursor-pointer"
+                                  title="Hapus foto ini"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <label className="flex items-center justify-center gap-1.5 w-full py-1.5 rounded-md bg-[#00c4cc]/15 hover:bg-[#00c4cc]/25 text-[#6df0f6] text-[10.5px] font-semibold cursor-pointer border border-[#00c4cc]/40">
+                          <Upload className="w-3 h-3" /> Tambah Foto Galeri
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) {
+                                readImageFile(
+                                  f,
+                                  (newUrl) => {
+                                    updateBlock(selectedBlockId, { images: [...currentPhotos, newUrl] });
+                                    showToast('Foto baru ditambahkan ke galeri.');
+                                  },
+                                  showToast
+                                );
+                              }
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Icon / Decorative Ornament Toggle inside Block */}
+                  {selectedBlockMeta.supportsToggleIcon && (
+                    <label className="flex items-center justify-between p-2 rounded-lg bg-[#132024] border border-[#23484d] cursor-pointer">
+                      <span className="text-[10.5px] text-[#c7cdd6]">
+                        {selectedBlockMeta.iconToggleLabel || 'Sembunyikan Ikon / Hiasan'}
+                      </span>
                       <input
-                        type="range"
-                        min={-160}
-                        max={160}
-                        value={selectedBlockTransform.x ?? 0}
-                        onChange={(e) => updateBlock(selectedBlockId, { x: Number(e.target.value) })}
-                        className="w-full accent-[#00c4cc]"
+                        type="checkbox"
+                        checked={Boolean(selectedBlockTransform.hideIcon)}
+                        onChange={(e) => updateBlock(selectedBlockId, { hideIcon: e.target.checked })}
+                        className="w-3.5 h-3.5 accent-[#00c4cc]"
                       />
                     </label>
-                    <label className="space-y-1 text-[#c7cdd6]">
-                      <span>Geser Y ({selectedBlockTransform.y ?? 0}px)</span>
+                  )}
+
+                  {/* 2. Image & Frame Editing for portrait/pavilion/couple photo blocks */}
+                  {selectedBlockMeta.supportsImage && (
+                    <div className="space-y-2">
+                      <ImageFieldControl
+                        label={`Gambar / Foto (${selectedBlockMeta.label})`}
+                        helper="Upload gambar baru atau tempel URL khusus untuk elemen ini."
+                        value={selectedBlockTransform.imageUrl ?? ''}
+                        onChange={(url) => updateBlock(selectedBlockId, { imageUrl: url })}
+                        onReset={() => updateBlock(selectedBlockId, { imageUrl: undefined })}
+                        onNotify={showToast}
+                      />
+                      {selectedBlockId === 'portrait' && (
+                        <div className="space-y-1 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                          <p className="text-[10px] font-semibold text-[#9adfe3]">Bentuk Bingkai Foto</p>
+                          <div className="grid grid-cols-2 gap-1">
+                            {FRAME_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => updateCustom({ portraitFrameStyle: opt.id })}
+                                className={`px-2 py-1.5 rounded text-[10px] text-left truncate border cursor-pointer ${
+                                  liveFrameStyle === opt.id
+                                    ? 'bg-[#00c4cc]/20 text-[#6df0f6] border-[#00c4cc]'
+                                    : 'bg-[#182226] text-[#c7cdd6] border-[#28484d]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 3. Typography & Text Color */}
+                  <div className="space-y-2 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] font-semibold text-[#9adfe3]">Gaya Teks &amp; Warna</p>
+                      {(selectedBlockTransform.fontFamily ||
+                        selectedBlockTransform.fontSize ||
+                        selectedBlockTransform.fontWeight ||
+                        selectedBlockTransform.italic ||
+                        selectedBlockTransform.color) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBlock(selectedBlockId, {
+                              fontFamily: undefined,
+                              fontSize: undefined,
+                              fontWeight: undefined,
+                              italic: undefined,
+                              letterSpacing: undefined,
+                              color: undefined,
+                            })
+                          }
+                          className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                        >
+                          Reset gaya
+                        </button>
+                      )}
+                    </div>
+
+                    <select
+                      value={selectedBlockTransform.fontFamily ?? ''}
+                      onChange={(e) =>
+                        updateBlock(selectedBlockId, {
+                          fontFamily: e.target.value || undefined,
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-[11px] text-white"
+                    >
+                      <option value="">Font Bawaan Tema</option>
+                      {FONT_OPTIONS.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={9}
+                        max={64}
+                        value={selectedBlockTransform.fontSize ?? ''}
+                        placeholder="Auto"
+                        onChange={(e) =>
+                          updateBlock(selectedBlockId, {
+                            fontSize: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        className="w-16 px-2 py-1 rounded bg-[#182226] border border-[#2c5459] text-xs text-white placeholder:text-[#6f868b]"
+                        title="Ukuran huruf (px)"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlock(selectedBlockId, {
+                            fontWeight: selectedBlockTransform.fontWeight === '700' ? '400' : '700',
+                          })
+                        }
+                        className={`p-1.5 rounded cursor-pointer ${
+                          selectedBlockTransform.fontWeight === '700'
+                            ? 'bg-[#00c4cc] text-[#0e1318]'
+                            : 'bg-[#182226] text-white border border-[#2c5459]'
+                        }`}
+                        title="Tebal (Bold)"
+                      >
+                        <Bold className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBlock(selectedBlockId, { italic: !selectedBlockTransform.italic })
+                        }
+                        className={`p-1.5 rounded cursor-pointer ${
+                          selectedBlockTransform.italic
+                            ? 'bg-[#00c4cc] text-[#0e1318]'
+                            : 'bg-[#182226] text-white border border-[#2c5459]'
+                        }`}
+                        title="Miring (Italic)"
+                      >
+                        <Italic className="w-3.5 h-3.5" />
+                      </button>
+
+                      <div className="inline-flex rounded overflow-hidden border border-[#2c5459] ml-auto">
+                        {(['left', 'center', 'right'] as const).map((al) => {
+                          const Icon = al === 'left' ? AlignLeft : al === 'right' ? AlignRight : AlignCenter;
+                          const active = (selectedBlockTransform.align ?? 'center') === al;
+                          return (
+                            <button
+                              key={al}
+                              type="button"
+                              onClick={() => updateBlock(selectedBlockId, { align: al })}
+                              className={`p-1.5 cursor-pointer ${
+                                active ? 'bg-[#00c4cc] text-[#0e1318]' : 'bg-[#182226] text-[#c7cdd6] hover:text-white'
+                              }`}
+                              title={`Rata ${al}`}
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <ColorField
+                      label="Warna Teks Blok"
+                      value={selectedBlockTransform.color ?? (activeSectionOverride.textColor ?? draft.palette.text)}
+                      onChange={(v) => updateBlock(selectedBlockId, { color: v })}
+                      onClear={() => updateBlock(selectedBlockId, { color: undefined })}
+                    />
+                  </div>
+
+                  {/* 4. Card / Button Surface & Radius */}
+                  {selectedBlockMeta.supportsSurface && (
+                    <div className="space-y-1.5 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                      <p className="text-[10px] font-semibold text-[#9adfe3]">Latar, Border &amp; Sudut</p>
+                      <ColorField
+                        label="Warna Latar / Tombol"
+                        value={
+                          selectedBlockTransform.bgColor ??
+                          (selectedBlockMeta.kind === 'button'
+                            ? (activeSectionOverride.accentColor ?? draft.palette.accent)
+                            : (activeSectionOverride.cardBg ?? draft.palette.surface))
+                        }
+                        onChange={(v) => updateBlock(selectedBlockId, { bgColor: v })}
+                        onClear={() => updateBlock(selectedBlockId, { bgColor: undefined })}
+                      />
+                      <ColorField
+                        label="Warna Garis / Border"
+                        value={
+                          selectedBlockTransform.borderColor ??
+                          (activeSectionOverride.cardBorderColor ?? draft.palette.border)
+                        }
+                        onChange={(v) => updateBlock(selectedBlockId, { borderColor: v })}
+                        onClear={() => updateBlock(selectedBlockId, { borderColor: undefined })}
+                      />
+                      <label className="block space-y-1 text-[10px] text-[#c7cdd6] pt-1">
+                        <div className="flex items-center justify-between">
+                          <span>Kelengkungan Sudut ({selectedBlockTransform.borderRadius ?? 'Auto'}{typeof selectedBlockTransform.borderRadius === 'number' ? 'px' : ''})</span>
+                          {typeof selectedBlockTransform.borderRadius === 'number' && (
+                            <button
+                              type="button"
+                              onClick={() => updateBlock(selectedBlockId, { borderRadius: undefined })}
+                              className="text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={48}
+                          value={selectedBlockTransform.borderRadius ?? 12}
+                          onChange={(e) =>
+                            updateBlock(selectedBlockId, { borderRadius: Number(e.target.value) })
+                          }
+                          className="w-full accent-[#00c4cc]"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {/* 5. Position, Scale, Rotation, Opacity */}
+                  <div className="space-y-2 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                    <p className="text-[10px] font-semibold text-[#9adfe3]">Posisi, Skala, Rotasi &amp; Opasitas</p>
+                    <div className="grid grid-cols-2 gap-2 text-[10px]">
+                      <label className="space-y-1 text-[#c7cdd6]">
+                        <span>Geser X ({selectedBlockTransform.x ?? 0}px)</span>
+                        <input
+                          type="range"
+                          min={-160}
+                          max={160}
+                          value={selectedBlockTransform.x ?? 0}
+                          onChange={(e) => updateBlock(selectedBlockId, { x: Number(e.target.value) })}
+                          className="w-full accent-[#00c4cc]"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[#c7cdd6]">
+                        <span>Geser Y ({selectedBlockTransform.y ?? 0}px)</span>
+                        <input
+                          type="range"
+                          min={-280}
+                          max={280}
+                          value={selectedBlockTransform.y ?? 0}
+                          onChange={(e) => updateBlock(selectedBlockId, { y: Number(e.target.value) })}
+                          className="w-full accent-[#00c4cc]"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[10px]">
+                      <label className="space-y-1 text-[#c7cdd6]">
+                        <span>Skala ({Math.round((selectedBlockTransform.scale ?? 1) * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={50}
+                          max={180}
+                          step={5}
+                          value={Math.round((selectedBlockTransform.scale ?? 1) * 100)}
+                          onChange={(e) =>
+                            updateBlock(selectedBlockId, { scale: Number(e.target.value) / 100 })
+                          }
+                          className="w-full accent-[#00c4cc]"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[#c7cdd6]">
+                        <span>Rotasi ({selectedBlockTransform.rotation ?? 0}°)</span>
+                        <input
+                          type="range"
+                          min={-180}
+                          max={180}
+                          step={1}
+                          value={selectedBlockTransform.rotation ?? 0}
+                          onChange={(e) =>
+                            updateBlock(selectedBlockId, { rotation: Number(e.target.value) })
+                          }
+                          className="w-full accent-[#00c4cc]"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1 text-[10px] text-[#c7cdd6]">
+                      <span>Opasitas ({Math.round((selectedBlockTransform.opacity ?? 1) * 100)}%)</span>
                       <input
                         type="range"
-                        min={-280}
-                        max={280}
-                        value={selectedBlockTransform.y ?? 0}
-                        onChange={(e) => updateBlock(selectedBlockId, { y: Number(e.target.value) })}
+                        min={10}
+                        max={100}
+                        step={5}
+                        value={Math.round((selectedBlockTransform.opacity ?? 1) * 100)}
+                        onChange={(e) =>
+                          updateBlock(selectedBlockId, { opacity: Number(e.target.value) / 100 })
+                        }
                         className="w-full accent-[#00c4cc]"
                       />
                     </label>
                   </div>
 
-                  <label className="block space-y-1 text-[10px] text-[#c7cdd6]">
-                    <span>Ukuran / Skala ({Math.round((selectedBlockTransform.scale ?? 1) * 100)}%)</span>
-                    <input
-                      type="range"
-                      min={50}
-                      max={180}
-                      step={5}
-                      value={Math.round((selectedBlockTransform.scale ?? 1) * 100)}
-                      onChange={(e) => updateBlock(selectedBlockId, { scale: Number(e.target.value) / 100 })}
-                      className="w-full accent-[#00c4cc]"
-                    />
-                  </label>
-
                   <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex rounded-lg overflow-hidden border border-[#2a555a]">
-                      {(['left', 'center', 'right'] as const).map((al) => {
-                        const Icon = al === 'left' ? AlignLeft : al === 'right' ? AlignRight : AlignCenter;
-                        const active = (selectedBlockTransform.align ?? 'center') === al;
-                        return (
-                          <button
-                            key={al}
-                            type="button"
-                            onClick={() => updateBlock(selectedBlockId, { align: al })}
-                            className={`p-1.5 cursor-pointer ${
-                              active ? 'bg-[#00c4cc] text-[#0e1318]' : 'bg-[#163438] text-[#c7cdd6] hover:text-white'
-                            }`}
-                            title={`Rata ${al}`}
-                          >
-                            <Icon className="w-3.5 h-3.5" />
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => duplicateBlockAsFreeElement(selectedBlockId)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#163438] hover:bg-[#1f494e] border border-[#2a555a] text-[10.5px] font-medium text-[#6df0f6] cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" /> Duplikat Bebas
+                    </button>
 
                     <button
                       type="button"
-                      onClick={() => updateBlock(selectedBlockId, { hidden: !selectedBlockTransform.hidden })}
+                      onClick={() => {
+                        if (selectedBlockTransform.hidden) {
+                          updateBlock(selectedBlockId, { hidden: false });
+                          showToast(`"${selectedBlockMeta.label}" dipulihkan.`);
+                        } else {
+                          const label = selectedBlockMeta.label;
+                          updateBlock(selectedBlockId, { hidden: true });
+                          setSelectedBlockId('');
+                          showToast(`"${label}" dihapus dari halaman.`);
+                        }
+                      }}
                       className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10.5px] font-medium cursor-pointer ${
                         selectedBlockTransform.hidden
                           ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/40'
-                          : 'bg-[#163438] text-rose-200 border border-rose-400/30'
+                          : 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40'
                       }`}
                     >
                       {selectedBlockTransform.hidden ? (
-                        <><Eye className="w-3 h-3" /> Tampilkan</>
+                        <><Eye className="w-3 h-3" /> Pulihkan Elemen</>
                       ) : (
-                        <><EyeOff className="w-3 h-3" /> Sembunyikan</>
+                        <><Trash2 className="w-3 h-3" /> Hapus Elemen</>
                       )}
                     </button>
+                  </div>
+
+                  {/* 6. Animation Controls for Built-in Block */}
+                  <div className="space-y-1.5 p-2 rounded-lg bg-[#132024] border border-[#23484d]">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-semibold text-[#9adfe3] flex items-center gap-1">
+                        <Zap className="w-3 h-3 text-[#00c4cc]" /> Efek Animasi Elemen
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {selectedBlockTransform.animation && selectedBlockTransform.animation !== 'none' && (
+                          <button
+                            type="button"
+                            onClick={() => setAnimReplayKey((k) => k + 1)}
+                            className="inline-flex items-center gap-0.5 text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                          >
+                            <Play className="w-2.5 h-2.5" /> Putar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSidebarTab('animation')}
+                          className="text-[9.5px] text-[#00c4cc] hover:underline cursor-pointer"
+                        >
+                          Tab Animasi
+                        </button>
+                      </div>
+                    </div>
+                    <select
+                      value={selectedBlockTransform.animation ?? 'none'}
+                      onChange={(e) => {
+                        updateBlock(selectedBlockId, {
+                          animation: e.target.value as ElementAnimationPreset,
+                        });
+                        setAnimReplayKey((k) => k + 1);
+                      }}
+                      className="w-full px-2 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-[11px] text-white"
+                    >
+                      {ELEMENT_ANIMATION_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}{opt.category === 'terus' ? ' (Loop)' : opt.category === 'masuk' ? ' (Masuk)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {/* Quick Block Picker when no built-in block is selected yet */}
+              {!selectedBlockMeta && (
+                <div className="space-y-1.5 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#aeb4bc]">
+                    Klik Elemen di Kanvas atau Pilih di Bawah
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    {activeSectionBlocks.map((blk) => {
+                      const tr = activeSectionOverride.blocks?.[blk.id];
+                      const isEdited = hasBlockTransform(tr);
+                      return (
+                        <button
+                          key={blk.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedBlockId(blk.id);
+                            setSelectedElementId('');
+                          }}
+                          className={`px-2 py-1 rounded-md text-[10px] border cursor-pointer transition-colors ${
+                            isEdited
+                              ? 'bg-[#00c4cc]/15 border-[#00c4cc]/60 text-[#6df0f6]'
+                              : 'bg-[#1c1d20] border-[#353941] text-[#d1d5db] hover:border-[#00c4cc]/50'
+                          } ${tr?.hidden ? 'line-through opacity-55' : ''}`}
+                        >
+                          {blk.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1615,9 +2391,27 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                   Elemen · {activeMeta.shortLabel}
                 </h3>
                 <p className="text-[10px] text-[#8f96a0]">
-                  Ditambahkan langsung ke halaman aktif dan tampil di undangan asli.
+                  Tambah elemen baru atau klik elemen tema di kanvas untuk langsung mengubahnya.
                 </p>
               </div>
+
+              {selectedBlockMeta && (
+                <div className="p-2.5 rounded-xl bg-[#0f2b2e] border border-[#00c4cc]/60 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[9.5px] font-mono-data uppercase tracking-wider text-[#6df0f6]">
+                      Elemen Bawaan Terpilih
+                    </p>
+                    <p className="text-xs font-bold text-white truncate">{selectedBlockMeta.label}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarTab('page')}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#00c4cc] text-[#0e1318] text-[10.5px] font-bold cursor-pointer shrink-0"
+                  >
+                    Edit Elemen
+                  </button>
+                </div>
+              )}
 
               {/* Add Text */}
               <div className="space-y-1.5">
@@ -2038,6 +2832,87 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                       />
                     </label>
                   </div>
+
+                  {/* Per-element / Uploaded Image Animation Controls */}
+                  <div className="space-y-2 p-2.5 rounded-lg bg-[#132024] border border-[#23484d]">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[10px] font-semibold text-[#9adfe3] flex items-center gap-1">
+                        <Zap className="w-3 h-3 text-[#00c4cc]" />
+                        {selectedElement.type === 'image' ? 'Animasi Gambar Ini' : 'Animasi Elemen Ini'}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {selectedElement.animation && selectedElement.animation !== 'none' && (
+                          <button
+                            type="button"
+                            onClick={() => setAnimReplayKey((k) => k + 1)}
+                            className="inline-flex items-center gap-0.5 text-[9.5px] text-[#6df0f6] hover:underline cursor-pointer"
+                          >
+                            <Play className="w-2.5 h-2.5" /> Putar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setSidebarTab('animation')}
+                          className="text-[9.5px] text-[#00c4cc] hover:underline cursor-pointer"
+                        >
+                          Pengaturan Penuh
+                        </button>
+                      </div>
+                    </div>
+
+                    <select
+                      value={selectedElement.animation ?? 'none'}
+                      onChange={(e) => {
+                        updateSelectedElement({ animation: e.target.value as ElementAnimationPreset });
+                        setAnimReplayKey((k) => k + 1);
+                      }}
+                      className="w-full px-2 py-1.5 rounded-md bg-[#182226] border border-[#2c5459] text-[11px] text-white"
+                    >
+                      {ELEMENT_ANIMATION_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}{opt.category === 'terus' ? ' (Terus)' : opt.category === 'masuk' ? ' (Masuk)' : ''}
+                        </option>
+                      ))}
+                    </select>
+
+                    {selectedElement.animation && selectedElement.animation !== 'none' && (
+                      <div className="grid grid-cols-2 gap-2 text-[10px]">
+                        <label className="space-y-0.5 text-[#c7cdd6]">
+                          <span>Durasi ({(selectedElement.animationDuration ?? 1).toFixed(1)}s)</span>
+                          <input
+                            type="range"
+                            min={0.4}
+                            max={6}
+                            step={0.1}
+                            value={
+                              selectedElement.animationDuration ??
+                              (ELEMENT_ANIMATION_OPTIONS.find((o) => o.id === selectedElement.animation)?.defaultDuration ?? 1)
+                            }
+                            onChange={(e) => {
+                              updateSelectedElement({ animationDuration: Number(e.target.value) });
+                              setAnimReplayKey((k) => k + 1);
+                            }}
+                            className="w-full accent-[#00c4cc]"
+                          />
+                        </label>
+                        <label className="space-y-0.5 text-[#c7cdd6]">
+                          <span>Jeda ({(selectedElement.animationDelay ?? 0).toFixed(1)}s)</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={4}
+                            step={0.2}
+                            value={selectedElement.animationDelay ?? 0}
+                            onChange={(e) => {
+                              updateSelectedElement({ animationDelay: Number(e.target.value) });
+                              setAnimReplayKey((k) => k + 1);
+                            }}
+                            className="w-full accent-[#00c4cc]"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -2195,7 +3070,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                           {blk.label}
                           {isMoved && !tr?.hidden && (
                             <span className="ml-1.5 text-[9px] font-mono-data text-[#00c4cc]">
-                              ({tr?.x ?? 0},{tr?.y ?? 0})
+                              {(tr?.x ?? 0) !== 0 || (tr?.y ?? 0) !== 0 ? `(${tr?.x ?? 0},${tr?.y ?? 0})` : '· diubah'}
                             </span>
                           )}
                         </button>
@@ -2211,15 +3086,50 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                         )}
                         <button
                           type="button"
-                          onClick={() => updateBlock(blk.id, { hidden: !tr?.hidden })}
-                          className={`p-1 cursor-pointer ${tr?.hidden ? 'text-rose-300' : 'hover:text-white'}`}
-                          title={tr?.hidden ? 'Tampilkan blok' : 'Sembunyikan blok'}
+                          onClick={() => {
+                            const nextHidden = !tr?.hidden;
+                            updateBlock(blk.id, { hidden: nextHidden });
+                            if (nextHidden && selectedBlockId === blk.id) setSelectedBlockId('');
+                            showToast(nextHidden ? `"${blk.label}" dihapus dari halaman.` : `"${blk.label}" dipulihkan.`);
+                          }}
+                          className={`p-1 cursor-pointer ${tr?.hidden ? 'text-emerald-300 hover:text-emerald-200' : 'text-rose-300 hover:text-rose-200'}`}
+                          title={tr?.hidden ? 'Pulihkan elemen' : 'Hapus elemen dari halaman'}
                         >
-                          {tr?.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                          {tr?.hidden ? <Eye className="w-3 h-3" /> : <Trash2 className="w-3 h-3" />}
                         </button>
                       </div>
                     );
                   })}
+
+                  {/* Background & Theme Ornament Layers for this page */}
+                  <div className="pt-2 space-y-1">
+                    <div className="flex items-center justify-between p-2 rounded-lg border bg-[#26282c] border-[#353941] text-[#d1d5db]">
+                      <span className={`text-[11px] truncate ${activeSectionOverride.hideBgImage ? 'line-through opacity-55' : ''}`}>
+                        Lapisan Gambar Background
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateActiveSection({ hideBgImage: !activeSectionOverride.hideBgImage })}
+                        className={`p-1 cursor-pointer ${activeSectionOverride.hideBgImage ? 'text-emerald-300' : 'text-rose-300'}`}
+                        title={activeSectionOverride.hideBgImage ? 'Pulihkan background' : 'Hapus gambar background'}
+                      >
+                        {activeSectionOverride.hideBgImage ? <Eye className="w-3 h-3" /> : <Trash2 className="w-3 h-3" />}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between p-2 rounded-lg border bg-[#26282c] border-[#353941] text-[#d1d5db]">
+                      <span className={`text-[11px] truncate ${activeSectionOverride.hideOrnaments ? 'line-through opacity-55' : ''}`}>
+                        Ornamen &amp; Bingkai Bawaan Tema
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateActiveSection({ hideOrnaments: !activeSectionOverride.hideOrnaments })}
+                        className={`p-1 cursor-pointer ${activeSectionOverride.hideOrnaments ? 'text-emerald-300' : 'text-rose-300'}`}
+                        title={activeSectionOverride.hideOrnaments ? 'Pulihkan ornamen tema' : 'Hapus ornamen tema'}
+                      >
+                        {activeSectionOverride.hideOrnaments ? <Eye className="w-3 h-3" /> : <Trash2 className="w-3 h-3" />}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2337,11 +3247,20 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                 Mockup &amp; Ilustrasi Global
               </h3>
               <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#26282c] border border-[#353941] cursor-pointer">
-                <span className="text-[11px] text-[#e5e7eb]">Kanvas Polos (Tanpa Ilustrasi Bawaan)</span>
+                <span className="text-[11px] text-[#e5e7eb]">Kanvas Polos (Tanpa Ilustrasi Latar)</span>
                 <input
                   type="checkbox"
                   checked={Boolean(custom.blankBackdrop)}
                   onChange={(e) => updateCustom({ blankBackdrop: e.target.checked })}
+                  className="w-4 h-4 accent-[#00c4cc]"
+                />
+              </label>
+              <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#26282c] border border-[#353941] cursor-pointer">
+                <span className="text-[11px] text-[#e5e7eb]">Tanpa Ornamen &amp; Bingkai Adat/Tema</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(custom.hideAllOrnaments)}
+                  onChange={(e) => updateCustom({ hideAllOrnaments: e.target.checked })}
                   className="w-4 h-4 accent-[#00c4cc]"
                 />
               </label>
@@ -2486,55 +3405,463 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             </div>
           )}
 
-          {/* TAB 7: ANIMASI */}
-          {sidebarTab === 'animation' && (
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#00c4cc]">
-                Efek Animasi Latar
-              </h3>
-              <div className="grid grid-cols-1 gap-1.5">
-                {(Object.keys(ANIMATION_LABEL_MAP) as ThemeAnimationPreset[]).map((key) => (
+          {/* TAB 7: ANIMASI LENGKAP (ELEMEN & GAMBAR + LATAR + TRANSISI SCROLL) */}
+          {sidebarTab === 'animation' && (() => {
+            const targetIsCustom = Boolean(selectedElement);
+            const targetIsBlock = !selectedElement && Boolean(selectedBlockMeta);
+            const activeAnimValue = targetIsCustom
+              ? (selectedElement?.animation ?? 'none')
+              : targetIsBlock
+                ? (selectedBlockTransform.animation ?? 'none')
+                : 'none';
+            const activeAnimMeta = ELEMENT_ANIMATION_OPTIONS.find((o) => o.id === activeAnimValue);
+            const activeDuration = targetIsCustom
+              ? (selectedElement?.animationDuration ?? activeAnimMeta?.defaultDuration ?? 1)
+              : (selectedBlockTransform.animationDuration ?? activeAnimMeta?.defaultDuration ?? 1);
+            const activeDelay = targetIsCustom
+              ? (selectedElement?.animationDelay ?? 0)
+              : (selectedBlockTransform.animationDelay ?? 0);
+            const activeLoop = targetIsCustom
+              ? (selectedElement?.animationLoop ?? 'auto')
+              : (selectedBlockTransform.animationLoop ?? 'auto');
+
+            const applyTargetAnim = (patch: {
+              animation?: ElementAnimationPreset;
+              animationDuration?: number;
+              animationDelay?: number;
+              animationLoop?: 'auto' | 'once' | 'infinite';
+            }) => {
+              if (targetIsCustom) {
+                updateSelectedElement(patch);
+              } else if (targetIsBlock && selectedBlockId) {
+                updateBlock(selectedBlockId, patch);
+              }
+              setAnimReplayKey((k) => k + 1);
+            };
+
+            const entranceAnims = ELEMENT_ANIMATION_OPTIONS.filter((o) => o.category === 'masuk');
+            const loopAnims = ELEMENT_ANIMATION_OPTIONS.filter((o) => o.category === 'terus');
+
+            return (
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#00c4cc]">
+                      Studio Animasi
+                    </h3>
+                    <p className="text-[10px] text-[#8f96a0] mt-0.5 leading-snug">
+                      Atur animasi gambar upload, elemen kanvas, partikel latar, dan transisi scroll.
+                    </p>
+                  </div>
                   <button
-                    key={key}
                     type="button"
-                    onClick={() =>
-                      applyDraft((prev) => ({
-                        ...prev,
-                        animationPreset: key,
-                        animationLabel: ANIMATION_LABEL_MAP[key],
-                      }))
-                    }
-                    className={`text-left px-3 py-2 rounded-lg text-xs border cursor-pointer ${
-                      (draft.animationPreset ?? 'none') === key
-                        ? 'bg-[#00c4cc]/15 text-[#00c4cc] border-[#00c4cc]'
-                        : 'bg-[#26282c] text-[#d1d5db] border-[#353941]'
-                    }`}
+                    onClick={() => setAnimReplayKey((k) => k + 1)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00c4cc]/15 hover:bg-[#00c4cc]/25 text-[#6df0f6] text-[10px] font-semibold cursor-pointer shrink-0"
+                    title="Putar ulang seluruh animasi di kanvas"
                   >
-                    {ANIMATION_LABEL_MAP[key]}
+                    <Play className="w-3 h-3" /> Putar
                   </button>
-                ))}
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-[11px] text-[#aeb4bc]">Intensitas Gerak</label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['Tenang', 'Dinamis', 'Kaya Animasi'] as ThemeMotionLevel[]).map((lvl) => (
+                </div>
+
+                {/* 1. ANIMASI GAMBAR UPLOAD & ELEMEN TERPILIH */}
+                <div className="space-y-2.5 p-2.5 rounded-xl bg-[#132024] border border-[#23484d]">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#6df0f6]">
+                      Animasi Gambar &amp; Elemen
+                    </p>
                     <button
-                      key={lvl}
                       type="button"
-                      onClick={() => applyDraft((prev) => ({ ...prev, motionLevel: lvl }))}
-                      className={`px-2 py-2 rounded-lg text-[10px] border cursor-pointer ${
-                        (draft.motionLevel ?? 'Dinamis') === lvl
-                          ? 'bg-[#00c4cc]/15 text-[#00c4cc] border-[#00c4cc]'
-                          : 'bg-[#26282c] text-[#d1d5db] border-[#353941]'
-                      }`}
+                      onClick={() => animTabImageUploadRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#00c4cc] hover:bg-[#00d6df] text-[#0e1318] text-[10px] font-bold cursor-pointer"
                     >
-                      {lvl}
+                      <Upload className="w-3 h-3" /> Upload Gambar
                     </button>
-                  ))}
+                    <input
+                      ref={animTabImageUploadRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          readImageFile(
+                            file,
+                            (url) => {
+                              handleAddElement('image', url, {
+                                width: 130,
+                                height: 130,
+                                y: 46,
+                                animation: 'float',
+                              });
+                              setAnimReplayKey((k) => k + 1);
+                              showToast('Gambar diupload — pilih efek animasinya di bawah!');
+                            },
+                            showToast
+                          );
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+
+                  {/* Active Target Badge or Quick Element Picker */}
+                  {targetIsCustom || targetIsBlock ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0e171a] border border-[#00c4cc]/45">
+                        <div className="min-w-0">
+                          <p className="text-[9px] font-mono-data uppercase text-[#6df0f6]">
+                            {targetIsCustom
+                              ? selectedElement?.type === 'image'
+                                ? 'Gambar Upload Terpilih'
+                                : 'Elemen Kustom Terpilih'
+                              : `Elemen Tema (${activeMeta.shortLabel})`}
+                          </p>
+                          <p className="text-[11px] font-semibold text-white truncate">
+                            {targetIsCustom
+                              ? selectedElement?.type === 'image'
+                                ? 'Gambar / Stiker PNG'
+                                : selectedElement?.type === 'shape'
+                                  ? `Bentuk (${selectedElement.shapeKind ?? 'rect'})`
+                                  : selectedElement?.content || selectedElement?.type
+                              : selectedBlockMeta?.label}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedElementId('');
+                            setSelectedBlockId('');
+                          }}
+                          className="text-[9.5px] text-[#9ba1a6] hover:text-white cursor-pointer shrink-0"
+                        >
+                          Ganti
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9.5px] font-semibold text-[#9adfe3]">Tanpa / Efek Masuk</span>
+                          {activeAnimValue !== 'none' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applyTargetAnim({
+                                  animation: 'none',
+                                  animationDuration: undefined,
+                                  animationDelay: undefined,
+                                  animationLoop: undefined,
+                                })
+                              }
+                              className="text-[9.5px] text-rose-300 hover:underline cursor-pointer"
+                            >
+                              Hapus Efek
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => applyTargetAnim({ animation: 'none' })}
+                            className={`px-2 py-1.5 rounded-md text-[10px] border text-left cursor-pointer ${
+                              activeAnimValue === 'none'
+                                ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-[#6df0f6] font-semibold'
+                                : 'bg-[#182226] border-[#28484d] text-[#c7cdd6] hover:border-[#00c4cc]/50'
+                            }`}
+                          >
+                            Tanpa Animasi
+                          </button>
+                          {entranceAnims.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => applyTargetAnim({ animation: opt.id })}
+                              className={`px-2 py-1.5 rounded-md text-[10px] border text-left truncate cursor-pointer ${
+                                activeAnimValue === opt.id
+                                  ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-[#6df0f6] font-semibold'
+                                  : 'bg-[#182226] border-[#28484d] text-[#c7cdd6] hover:border-[#00c4cc]/50'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <p className="text-[9.5px] font-semibold text-[#9adfe3] pt-1">
+                          Animasi Bergerak Terus (Loop)
+                        </p>
+                        <div className="grid grid-cols-2 gap-1">
+                          {loopAnims.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => applyTargetAnim({ animation: opt.id })}
+                              className={`px-2 py-1.5 rounded-md text-[10px] border text-left truncate cursor-pointer ${
+                                activeAnimValue === opt.id
+                                  ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-[#6df0f6] font-semibold'
+                                  : 'bg-[#182226] border-[#28484d] text-[#c7cdd6] hover:border-[#00c4cc]/50'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {activeAnimValue !== 'none' && (
+                        <div className="space-y-2 pt-1.5 border-t border-[#23484d]">
+                          <div className="grid grid-cols-2 gap-2 text-[10px]">
+                            <label className="space-y-0.5 text-[#c7cdd6]">
+                              <span>Durasi ({activeDuration.toFixed(1)}s)</span>
+                              <input
+                                type="range"
+                                min={0.4}
+                                max={8}
+                                step={0.1}
+                                value={activeDuration}
+                                onChange={(e) =>
+                                  applyTargetAnim({ animationDuration: Number(e.target.value) })
+                                }
+                                className="w-full accent-[#00c4cc]"
+                              />
+                            </label>
+                            <label className="space-y-0.5 text-[#c7cdd6]">
+                              <span>Jeda ({activeDelay.toFixed(1)}s)</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={4}
+                                step={0.2}
+                                value={activeDelay}
+                                onChange={(e) =>
+                                  applyTargetAnim({ animationDelay: Number(e.target.value) })
+                                }
+                                className="w-full accent-[#00c4cc]"
+                              />
+                            </label>
+                          </div>
+
+                          <div className="space-y-1">
+                            <span className="text-[10px] text-[#c7cdd6]">Mode Putar</span>
+                            <div className="grid grid-cols-3 gap-1">
+                              {(
+                                [
+                                  { id: 'auto', label: 'Otomatis' },
+                                  { id: 'once', label: '1x Masuk' },
+                                  { id: 'infinite', label: 'Berulang' },
+                                ] as const
+                              ).map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => applyTargetAnim({ animationLoop: m.id })}
+                                  className={`py-1 rounded text-[9.5px] border cursor-pointer ${
+                                    activeLoop === m.id
+                                      ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-[#6df0f6] font-semibold'
+                                      : 'bg-[#182226] border-[#28484d] text-[#c7cdd6]'
+                                  }`}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-[10px] text-[#9ba1a6] leading-snug">
+                        Klik gambar/elemen langsung di kanvas atau pilih di bawah untuk memberi efek animasi:
+                      </p>
+                      {sectionElements.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="text-[9.5px] font-semibold text-[#9adfe3]">
+                            Elemen &amp; Gambar Upload ({activeMeta.shortLabel})
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {sectionElements.map((el) => (
+                              <button
+                                key={el.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedElementId(el.id);
+                                  setSelectedBlockId('');
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#182226] hover:border-[#00c4cc] border border-[#2c5459] text-[10px] text-white cursor-pointer"
+                              >
+                                <Zap className="w-2.5 h-2.5 text-[#00c4cc]" />
+                                <span className="max-w-[115px] truncate">
+                                  {el.type === 'image'
+                                    ? 'Gambar Upload'
+                                    : el.type === 'shape'
+                                      ? `Bentuk (${el.shapeKind ?? 'rect'})`
+                                      : el.content || el.type}
+                                </span>
+                                {el.animation && el.animation !== 'none' && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#00c4cc]" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="space-y-1">
+                        <p className="text-[9.5px] font-semibold text-[#9adfe3]">
+                          Elemen Bawaan Halaman Ini
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {activeSectionBlocks.map((b) => {
+                            const hasAnim = Boolean(
+                              activeSectionOverride.blocks?.[b.id]?.animation &&
+                                activeSectionOverride.blocks?.[b.id]?.animation !== 'none'
+                            );
+                            return (
+                              <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedBlockId(b.id);
+                                  setSelectedElementId('');
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1c1d20] hover:border-[#00c4cc] border border-[#353941] text-[10px] text-[#d1d5db] cursor-pointer"
+                              >
+                                <span>{b.label}</span>
+                                {hasAnim && <span className="w-1.5 h-1.5 rounded-full bg-[#00c4cc]" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. EFEK ANIMASI LATAR (PARTIKEL AMBIEN) */}
+                <div className="space-y-2 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-[10.5px] font-bold uppercase tracking-wider text-[#aeb4bc]">
+                      Partikel Latar (Ambien)
+                    </h4>
+                    <label className="inline-flex items-center gap-1.5 text-[10px] text-[#c7cdd6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={previewCanvasAmbient}
+                        onChange={(e) => setPreviewCanvasAmbient(e.target.checked)}
+                        className="w-3.5 h-3.5 accent-[#00c4cc]"
+                      />
+                      Preview
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(Object.keys(ANIMATION_LABEL_MAP) as ThemeAnimationPreset[]).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() =>
+                          applyDraft((prev) => ({
+                            ...prev,
+                            animationPreset: key,
+                            animationLabel: ANIMATION_LABEL_MAP[key],
+                          }))
+                        }
+                        className={`text-left px-2.5 py-1.5 rounded-lg text-[10.5px] border truncate cursor-pointer ${
+                          (draft.animationPreset ?? 'none') === key
+                            ? 'bg-[#00c4cc]/15 text-[#00c4cc] border-[#00c4cc] font-semibold'
+                            : 'bg-[#1c1d20] text-[#d1d5db] border-[#353941] hover:border-[#00c4cc]/50'
+                        }`}
+                      >
+                        {ANIMATION_LABEL_MAP[key]}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1 pt-1">
+                    <label className="text-[10px] text-[#aeb4bc]">Intensitas Gerak</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['Tenang', 'Dinamis', 'Kaya Animasi'] as ThemeMotionLevel[]).map((lvl) => (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => applyDraft((prev) => ({ ...prev, motionLevel: lvl }))}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] border cursor-pointer ${
+                            (draft.motionLevel ?? 'Dinamis') === lvl
+                              ? 'bg-[#00c4cc]/15 text-[#00c4cc] border-[#00c4cc] font-semibold'
+                              : 'bg-[#1c1d20] text-[#d1d5db] border-[#353941]'
+                          }`}
+                        >
+                          {lvl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between pt-1 cursor-pointer">
+                    <span className="text-[10.5px] text-[#d1d5db]">Aktifkan Partikel di Sampul Awal</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(custom.enableAmbientOnCover)}
+                      onChange={(e) => updateCustom({ enableAmbientOnCover: e.target.checked })}
+                      className="w-3.5 h-3.5 accent-[#00c4cc]"
+                    />
+                  </label>
+                </div>
+
+                {/* 3. TRANSISI SCROLL & GERAK FOTO TEMA */}
+                <div className="space-y-2.5 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
+                  <div className="space-y-1">
+                    <h4 className="text-[10.5px] font-bold uppercase tracking-wider text-[#aeb4bc]">
+                      Transisi Scroll Halaman
+                    </h4>
+                    <div className="grid grid-cols-1 gap-1">
+                      {SECTION_SCROLL_TRANSITION_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            updateCustom({ scrollTransition: opt.id as SectionScrollTransition })
+                          }
+                          className={`text-left px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                            (custom.scrollTransition ?? 'luxury') === opt.id
+                              ? 'bg-[#00c4cc]/15 border-[#00c4cc] text-[#6df0f6]'
+                              : 'bg-[#1c1d20] border-[#353941] text-[#d1d5db]'
+                          }`}
+                        >
+                          <p className="text-[10.5px] font-semibold">{opt.label}</p>
+                          <p className="text-[9px] text-[#8f96a0] leading-tight">{opt.description}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 pt-1 border-t border-[#353941]">
+                    <h4 className="text-[10.5px] font-bold uppercase tracking-wider text-[#aeb4bc]">
+                      Efek Gerak Foto Bawaan Tema
+                    </h4>
+                    <div className="grid grid-cols-2 gap-1">
+                      {PHOTO_MOTION_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            updateCustom({ photoMotion: opt.id as PhotoMotionPreset });
+                            setAnimReplayKey((k) => k + 1);
+                          }}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] border cursor-pointer ${
+                            (custom.photoMotion ?? 'none') === opt.id
+                              ? 'bg-[#00c4cc]/15 border-[#00c4cc] text-[#6df0f6] font-semibold'
+                              : 'bg-[#1c1d20] border-[#353941] text-[#d1d5db]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB 8: IDENTITAS & HARGA TEMA */}
           {sidebarTab === 'info' && (
@@ -2764,15 +4091,25 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
               </div>
 
               {viewMode === 'editor' && (
-                <button
-                  type="button"
-                  onClick={() => setShowGrid((v) => !v)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] cursor-pointer ${
-                    showGrid ? 'bg-[#00c4cc]/20 text-[#00c4cc]' : 'bg-[#262930] text-[#b6bcc4] hover:text-white'
-                  }`}
-                >
-                  <Grid className="w-3 h-3" /> Grid
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAnimReplayKey((k) => k + 1)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#262930] text-[#6df0f6] hover:text-white text-[11px] cursor-pointer"
+                    title="Putar ulang animasi pada halaman aktif"
+                  >
+                    <Play className="w-3 h-3" /> Putar Animasi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowGrid((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] cursor-pointer ${
+                      showGrid ? 'bg-[#00c4cc]/20 text-[#00c4cc]' : 'bg-[#262930] text-[#b6bcc4] hover:text-white'
+                    }`}
+                  >
+                    <Grid className="w-3 h-3" /> Grid
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -2824,15 +4161,30 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                       className="relative w-full h-full rounded-[33px] overflow-hidden touch-none"
                       style={{ backgroundColor: activeSectionOverride.bgColor ?? draft.palette.bg }}
                     >
-                      {/* Live accurate preview of ANY of the 10 invitation sections (all built-in blocks draggable!) */}
+                      {/* Live accurate preview of ANY of the 10 invitation sections (all built-in blocks draggable & animated!) */}
                       <CanvasSectionPreview
                         sectionId={activeSectionId}
                         theme={draft}
                         invitation={effectiveInvitation}
                         interactive
                         selectedBlockId={selectedBlockId}
+                        animReplayKey={animReplayKey}
                         onBlockPointerDown={handleBlockPointerDown}
                       />
+
+                      {/* Live Ambient Particle Effect inside Kanvas Studio */}
+                      {previewCanvasAmbient && (
+                        <LuxuryAmbientLayer
+                          embedded
+                          accentColor={activeSectionOverride.accentColor ?? draft.palette.accent}
+                          isDark={draft.palette.isDark}
+                          animationPreset={draft.animationPreset ?? 'gold-dust'}
+                          motionLevel={
+                            draft.motionLevel ??
+                            (draft.category === 'Animasi' ? 'Kaya Animasi' : 'Dinamis')
+                          }
+                        />
+                      )}
 
                       {/* Grid overlay */}
                       {showGrid && (
@@ -2854,7 +4206,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                       {/* Interactive Draggable Elements for Active Section */}
                       {sectionElements.map((el) => (
                         <CanvasElementNode
-                          key={el.id}
+                          key={`${el.id}-${el.animation || 'none'}-${el.animationDuration ?? ''}-${el.animationDelay ?? ''}-${el.animationLoop ?? ''}-${animReplayKey}`}
                           el={el}
                           fallbackTextColor={activeSectionOverride.textColor ?? draft.palette.text}
                           fallbackAccentColor={activeSectionOverride.accentColor ?? draft.palette.accent}
@@ -2864,7 +4216,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                             e.stopPropagation();
                             setSelectedBlockId('');
                             setSelectedElementId(el.id);
-                            setSidebarTab('elements');
+                            if (sidebarTab !== 'animation') {
+                              setSidebarTab('elements');
+                            }
                             if (!el.locked) setIsDragging(true);
                           }}
                         />

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -12,6 +12,7 @@ import { LAYOUT_ARCHETYPE_LABELS } from '../data/seed';
 import { buildWhatsAppOrderUrl, formatRupiah } from '../lib/storage';
 import type { Invitation, SiteContent, ThemeCategory, ThemeTemplate } from '../types';
 import { ResilientImage } from './ResilientImage';
+import { ScrollReveal } from './ScrollReveal';
 import {
   HeroLatestMockupShowcase,
   resolveHeroMockupTheme,
@@ -45,6 +46,53 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activeCategory, setActiveCategory] = useState<'Semua' | ThemeCategory>('Semua');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [scrollY, setScrollY] = useState(0);
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoImgFailed(false);
+  }, [siteContent.studioLogoUrl]);
+
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!media) return;
+    setPrefersReducedMotion(media.matches);
+    const handler = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
+    media.addEventListener?.('change', handler);
+    return () => media.removeEventListener?.('change', handler);
+  }, []);
+
+  useEffect(() => {
+    let rafId: number | null = null;
+    const updateMetrics = () => {
+      rafId = null;
+      const top = window.scrollY || document.documentElement.scrollTop || 0;
+      const maxScroll = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      setScrollY(top);
+      setScrollProgress(Math.min(1, Math.max(0, top / maxScroll)));
+    };
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(updateMetrics);
+      }
+    };
+    updateMetrics();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeCategory, catalogSearch, themes.length]);
+
+  const isScrolled = scrollY > 18;
+  const heroDepth = prefersReducedMotion ? 0 : Math.min(1, scrollY / 560);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { Semua: themes.length };
@@ -100,15 +148,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   return (
     <div className="min-h-screen bg-[#FAF9F6] text-[#181715]">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 bg-[#FAF9F6]/92 backdrop-blur-md border-b border-[#E5DFD5]">
+      <header
+        className={`sticky top-0 z-40 backdrop-blur-md border-b border-[#E5DFD5] transition-all duration-300 ${
+          isScrolled
+            ? 'bg-[#FAF9F6]/96 shadow-[0_8px_28px_rgba(24,23,21,0.06)]'
+            : 'bg-[#FAF9F6]/90'
+        }`}
+      >
         <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single text wordmark */}
+          {/* Zone 1: Brand logo (optional) + wordmark */}
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="font-display text-2xl font-semibold tracking-tight text-[#181715] whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer group"
           >
-            {siteContent.studioName}
+            {siteContent.studioLogoUrl && !logoImgFailed && (
+              <img
+                src={siteContent.studioLogoUrl}
+                alt={`Logo ${siteContent.studioName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
+                className="h-8 sm:h-9 w-auto max-w-[84px] object-contain shrink-0 transition-transform duration-200 group-hover:scale-[1.03]"
+              />
+            )}
+            <span className="font-display text-2xl font-semibold tracking-tight text-[#181715]">
+              {siteContent.studioName}
+            </span>
           </button>
 
           {/* Zone 2: 4 single-line nav links */}
@@ -204,13 +269,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
           </div>
         )}
+        {/* Scroll-linked reading progress hairline */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left will-change-transform"
+          style={{
+            background: 'linear-gradient(90deg, #7D6540 0%, #C5A880 65%, #181715 100%)',
+            transform: `scaleX(${scrollProgress.toFixed(4)})`,
+            opacity: scrollProgress > 0.008 ? 0.9 : 0,
+            transition: 'opacity 220ms ease',
+          }}
+        />
       </header>
 
       <main>
         {/* Hero Section */}
         <section className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 pt-8 pb-14 lg:pt-12 lg:pb-18">
           <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
-            <div className="lg:col-span-5 flex flex-col justify-center space-y-6 animate-fade-up">
+            <div
+              className="lg:col-span-5 flex flex-col justify-center space-y-6 animate-fade-up will-change-transform"
+              style={
+                prefersReducedMotion
+                  ? undefined
+                  : {
+                      transform: `translate3d(0, ${(-heroDepth * 16).toFixed(2)}px, 0)`,
+                      opacity: Math.max(0.84, 1 - heroDepth * 0.16),
+                    }
+              }
+            >
               <p className="text-xs text-[#7D6540] tracking-wide">
                 {siteContent.hero.eyebrow}
               </p>
@@ -247,8 +333,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 animate-fade-in">
-              <div className="w-full h-[300px] sm:h-[400px] lg:h-full lg:min-h-[460px] rounded-2xl overflow-hidden border border-[#E5DFD5] bg-[#EFECE5]">
+            <div
+              className="lg:col-span-7 animate-fade-in will-change-transform"
+              style={
+                prefersReducedMotion
+                  ? undefined
+                  : {
+                      transform: `translate3d(0, ${(heroDepth * 14).toFixed(2)}px, 0) scale(${(1 - heroDepth * 0.015).toFixed(4)})`,
+                    }
+              }
+            >
+              <div className="w-full h-[300px] sm:h-[400px] lg:h-full lg:min-h-[460px] rounded-2xl overflow-hidden border border-[#E5DFD5] bg-[#EFECE5] shadow-[0_14px_38px_rgba(24,23,21,0.06)]">
                 {siteContent.hero.visualMode === 'latest-mockup' && heroMockupTheme ? (
                   <HeroLatestMockupShowcase
                     theme={heroMockupTheme}
@@ -269,13 +364,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           {/* Quiet Proof Strip below hero split */}
           <div className="mt-12 pt-8 border-t border-[#E5DFD5] grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-            {siteContent.hero.stats.map((item) => (
-              <div key={item.id} className="space-y-1">
-                <p className="font-display text-2xl sm:text-3xl font-medium text-[#181715] tabular-nums">
-                  {item.value}
-                </p>
-                <p className="text-xs sm:text-sm text-[#665F55]">{item.label}</p>
-              </div>
+            {siteContent.hero.stats.map((item, idx) => (
+              <ScrollReveal
+                key={item.id}
+                variant="fade-up"
+                delay={idx * 70}
+                duration={650}
+                distance={20}
+                bidirectional
+              >
+                <div className="space-y-1">
+                  <p className="font-display text-2xl sm:text-3xl font-medium text-[#181715] tabular-nums">
+                    {item.value}
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#665F55]">{item.label}</p>
+                </div>
+              </ScrollReveal>
             ))}
           </div>
         </section>
@@ -283,7 +387,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* Catalog Section */}
         <section id="katalog" className="border-t border-[#E5DFD5] bg-[#F5F3EE]/60">
           <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-14 lg:py-20">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-10">
+            <ScrollReveal variant="fade-up" duration={700} distance={24} bidirectional>
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-10">
               <div className="space-y-2 max-w-xl">
                 <h2 className="font-display text-3xl sm:text-4xl font-medium text-[#181715]">
                   {siteContent.catalog.heading}
@@ -334,6 +439,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
               </div>
             </div>
+            </ScrollReveal>
 
             {filteredThemes.length === 0 ? (
               <div className="py-16 text-center border border-[#E5DFD5] rounded-xl bg-white">
@@ -351,46 +457,52 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       : idx === 0;
                   const orderUrl = buildWa(theme.name);
                   return (
-                    <article
+                    <ScrollReveal
                       key={theme.id}
-                      className="flex flex-col gap-3 w-full"
+                      variant="fade-up"
+                      delay={(idx % 3) * 85}
+                      duration={720}
+                      distance={28}
+                      bidirectional
                     >
-                      <ThemeMockupSpread
-                        theme={theme}
-                        badgeLabel={theme.customDesign?.badgeLabel ?? 'Baru'}
-                        isActive={isSelected}
-                        variantIndex={idx}
-                        onOpenPreview={() => {
-                          onSelectThemeName(theme.name);
-                          onOpenPreview(theme);
-                        }}
-                      />
+                      <article className="flex flex-col gap-3 w-full">
+                        <ThemeMockupSpread
+                          theme={theme}
+                          badgeLabel={theme.customDesign?.badgeLabel ?? 'Baru'}
+                          isActive={isSelected}
+                          variantIndex={idx}
+                          onOpenPreview={() => {
+                            onSelectThemeName(theme.name);
+                            onOpenPreview(theme);
+                          }}
+                        />
 
-                      <div className="flex items-center justify-between gap-3 px-0.5">
-                        <div className="min-w-0">
-                          <h3 className="font-display text-lg font-medium text-[#181715] truncate">
-                            {theme.name}
-                          </h3>
-                          <p className="text-xs text-[#665F55] flex items-center gap-1.5 mt-0.5 tabular-nums">
-                            <span>{theme.regionLabel ?? theme.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-medium text-[#181715]">
-                              {formatRupiah(theme.priceBasic)}
-                            </span>
-                          </p>
+                        <div className="flex items-center justify-between gap-3 px-0.5">
+                          <div className="min-w-0">
+                            <h3 className="font-display text-lg font-medium text-[#181715] truncate">
+                              {theme.name}
+                            </h3>
+                            <p className="text-xs text-[#665F55] flex items-center gap-1.5 mt-0.5 tabular-nums">
+                              <span>{theme.regionLabel ?? theme.category}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-medium text-[#181715]">
+                                {formatRupiah(theme.priceBasic)}
+                              </span>
+                            </p>
+                          </div>
+
+                          <a
+                            href={orderUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => onSelectThemeName(theme.name)}
+                            className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors whitespace-nowrap shrink-0"
+                          >
+                            Pesan Tema
+                          </a>
                         </div>
-
-                        <a
-                          href={orderUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => onSelectThemeName(theme.name)}
-                          className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors whitespace-nowrap shrink-0"
-                        >
-                          Pesan Tema
-                        </a>
-                      </div>
-                    </article>
+                      </article>
+                    </ScrollReveal>
                   );
                 })}
               </div>
@@ -401,16 +513,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* Pricing Section */}
         <section id="harga" className="border-t border-[#E5DFD5] bg-[#FAF9F6]">
           <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-14 lg:py-20">
-            <div className="max-w-xl space-y-2 mb-12">
-              <h2 className="font-display text-3xl sm:text-4xl font-medium text-[#181715]">
-                {siteContent.pricing.heading}
-              </h2>
-              <p className="text-sm text-[#57524A]">{siteContent.pricing.description}</p>
-            </div>
+            <ScrollReveal variant="fade-up" duration={700} distance={24} bidirectional>
+              <div className="max-w-xl space-y-2 mb-12">
+                <h2 className="font-display text-3xl sm:text-4xl font-medium text-[#181715]">
+                  {siteContent.pricing.heading}
+                </h2>
+                <p className="text-sm text-[#57524A]">{siteContent.pricing.description}</p>
+              </div>
+            </ScrollReveal>
 
             <div className="grid lg:grid-cols-2 gap-6 mb-12">
               {/* Paket Basic */}
-              <div className="bg-white rounded-2xl border border-[#E5DFD5] p-7 sm:p-8 flex flex-col justify-between space-y-8">
+              <ScrollReveal variant="fade-up" delay={0} duration={740} distance={30} bidirectional className="h-full">
+              <div className="h-full bg-white rounded-2xl border border-[#E5DFD5] p-7 sm:p-8 flex flex-col justify-between space-y-8 luxury-card hover:shadow-[0_14px_34px_rgba(24,23,21,0.06)]">
                 <div className="space-y-5">
                   <div className="space-y-1.5">
                     <p className="text-xs text-[#665F55]">{siteContent.pricing.basic.eyebrow}</p>
@@ -445,9 +560,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {siteContent.pricing.basic.buttonLabel}
                 </a>
               </div>
+              </ScrollReveal>
 
               {/* Paket Eksklusif */}
-              <div className="bg-[#181715] text-[#FAF9F6] rounded-2xl border border-[#2C2A26] p-7 sm:p-8 flex flex-col justify-between space-y-8">
+              <ScrollReveal variant="fade-up" delay={105} duration={740} distance={30} bidirectional className="h-full">
+              <div className="h-full bg-[#181715] text-[#FAF9F6] rounded-2xl border border-[#2C2A26] p-7 sm:p-8 flex flex-col justify-between space-y-8 luxury-card hover:shadow-[0_18px_40px_rgba(24,23,21,0.22)]">
                 <div className="space-y-5">
                   <div className="space-y-1.5">
                     <p className="text-xs text-[#C5A880]">
@@ -487,9 +604,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {siteContent.pricing.exclusive.buttonLabel}
                 </a>
               </div>
+              </ScrollReveal>
             </div>
 
             {/* Clean Comparison Table */}
+            <ScrollReveal variant="zoom-soft" delay={60} duration={720} distance={22} bidirectional>
             <div className="overflow-x-auto border border-[#E5DFD5] rounded-xl bg-white">
               <table className="w-full text-left border-collapse min-w-[520px]">
                 <thead>
@@ -542,17 +661,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </tbody>
               </table>
             </div>
+            </ScrollReveal>
           </div>
         </section>
       </main>
 
       {/* Quiet Editorial Footer */}
       <footer className="border-t border-[#E5DFD5] bg-[#F5F3EE]">
+        <ScrollReveal variant="fade-up" duration={680} distance={20} bidirectional>
         <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div className="space-y-2 max-w-sm">
-            <p className="font-display text-2xl font-semibold text-[#181715]">
-              {siteContent.studioName}
-            </p>
+            <div className="inline-flex items-center gap-2.5">
+              {siteContent.studioLogoUrl && !logoImgFailed && (
+                <img
+                  src={siteContent.studioLogoUrl}
+                  alt={`Logo ${siteContent.studioName}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoImgFailed(true)}
+                  className="h-8 w-auto max-w-[84px] object-contain shrink-0"
+                />
+              )}
+              <p className="font-display text-2xl font-semibold text-[#181715]">
+                {siteContent.studioName}
+              </p>
+            </div>
             <p className="text-xs text-[#665F55] leading-relaxed">
               {siteContent.footer.description}
             </p>
@@ -591,6 +723,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <p className="text-xs text-[#736C62]">{siteContent.footer.copyrightText}</p>
         </div>
+        </ScrollReveal>
       </footer>
 
       {/* Floating WhatsApp Order Button (automatically includes selected theme) */}

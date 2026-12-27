@@ -138,6 +138,68 @@ function readHeroImageFile(
   img.src = objectUrl;
 }
 
+function readLogoImageFile(
+  file: File,
+  onLoad: (dataUrl: string) => void,
+  onError: (msg: string) => void
+) {
+  if (!file.type.startsWith('image/')) {
+    onError('Pilih file gambar logo (PNG, SVG, WebP, atau JPG).');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    onError('Ukuran file logo maksimal 5 MB.');
+    return;
+  }
+
+  const fallbackRead = () => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') onLoad(reader.result);
+    };
+    reader.onerror = () => onError('Gagal membaca file logo.');
+    reader.readAsDataURL(file);
+  };
+
+  if (file.size <= 350 * 1024 || file.type === 'image/svg+xml') {
+    fallbackRead();
+    return;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const maxDim = 512;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const targetW = Math.max(1, Math.round(img.width * scale));
+      const targetH = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        URL.revokeObjectURL(objectUrl);
+        fallbackRead();
+        return;
+      }
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      // Preserve alpha transparency for PNG/WebP logos
+      const resultUrl = canvas.toDataURL('image/png');
+      URL.revokeObjectURL(objectUrl);
+      onLoad(resultUrl);
+    } catch {
+      URL.revokeObjectURL(objectUrl);
+      fallbackRead();
+    }
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(objectUrl);
+    fallbackRead();
+  };
+  img.src = objectUrl;
+}
+
 export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   siteContent,
   themes,
@@ -152,11 +214,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   const [draft, setDraft] = useState<SiteContent>(() => structuredClone(siteContent));
   const [editingTheme, setEditingTheme] = useState<ThemeTemplate | null>(null);
   const [isNewTheme, setIsNewTheme] = useState(false);
+  const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
   const heroUploadRef = useRef<HTMLInputElement | null>(null);
+  const logoUploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDraft(structuredClone(siteContent));
   }, [siteContent]);
+
+  useEffect(() => {
+    setLogoPreviewFailed(false);
+  }, [draft.studioLogoUrl]);
 
   const heroVisualMode = draft.hero.visualMode === 'latest-mockup' ? 'latest-mockup' : 'image';
   const heroMockupTheme = resolveHeroMockupTheme(themes, draft.hero.mockupThemeId);
@@ -166,6 +234,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
     const cleaned: SiteContent = {
       ...draft,
       studioName: draft.studioName.trim() || DEFAULT_SITE_CONTENT.studioName,
+      studioLogoUrl: (draft.studioLogoUrl ?? '').trim(),
       whatsappNumber: draft.whatsappNumber.trim() || DEFAULT_SITE_CONTENT.whatsappNumber,
       hero: {
         ...draft.hero,
@@ -386,6 +455,112 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 placeholder="6281234567890 atau 0812..."
                 className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm font-mono-data focus:outline-none focus:border-[#181715]"
               />
+            </div>
+          </div>
+
+          {/* Studio Logo Upload & Live Navbar Preview */}
+          <div className="pt-5 border-t border-[#EFECE5] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Logo Brand Website (Navbar Atas)</h3>
+                <p className="text-xs text-[#665F55] mt-0.5">
+                  Tampil di samping teks <span className="font-medium">{draft.studioName || 'YouthCreative'}</span> pada navbar atas &amp; footer website. Disarankan PNG/SVG transparan.
+                </p>
+              </div>
+              {draft.studioLogoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setDraft({ ...draft, studioLogoUrl: '' })}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-medium hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hapus Logo
+                </button>
+              )}
+            </div>
+
+            <div className="grid md:grid-cols-12 gap-4 items-center">
+              {/* Live Mini Navbar Preview */}
+              <div className="md:col-span-5 rounded-xl border border-[#E5DFD5] bg-[#FAF9F6] p-4 space-y-2">
+                <p className="text-[11px] text-[#665F55]">Pratinjau Navbar Atas</p>
+                <div className="h-12 px-3.5 rounded-lg bg-white border border-[#E5DFD5] flex items-center gap-2.5 overflow-hidden">
+                  {draft.studioLogoUrl && !logoPreviewFailed ? (
+                    <img
+                      src={draft.studioLogoUrl}
+                      alt={`Logo ${draft.studioName}`}
+                      referrerPolicy="no-referrer"
+                      onError={() => setLogoPreviewFailed(true)}
+                      className="h-8 w-auto max-w-[72px] object-contain shrink-0"
+                    />
+                  ) : (
+                    <span className="w-8 h-8 rounded-md border border-dashed border-[#D8D1C6] bg-[#FAF9F6] flex items-center justify-center text-[#9A9284] shrink-0">
+                      <ImageIcon className="w-4 h-4" />
+                    </span>
+                  )}
+                  <span className="font-display text-xl font-semibold tracking-tight text-[#181715] truncate">
+                    {draft.studioName || DEFAULT_SITE_CONTENT.studioName}
+                  </span>
+                </div>
+              </div>
+
+              {/* Upload & URL Controls */}
+              <div className="md:col-span-7 space-y-2.5">
+                <input
+                  ref={logoUploadRef}
+                  type="file"
+                  accept="image/*,.svg"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      readLogoImageFile(
+                        file,
+                        (dataUrl) => {
+                          setDraft((prev) => ({
+                            ...prev,
+                            studioLogoUrl: dataUrl,
+                          }));
+                          onNotify('Logo brand berhasil diunggah. Klik "Simpan Website" untuk menerapkan.');
+                        },
+                        onNotify
+                      );
+                    }
+                    e.target.value = '';
+                  }}
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => logoUploadRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {draft.studioLogoUrl ? 'Ganti Logo Sendiri' : 'Upload Logo Sendiri'}
+                  </button>
+                  <span className="text-[11px] text-[#665F55]">
+                    PNG transparan, SVG, WebP, atau JPG (maks. 5 MB)
+                  </span>
+                </div>
+
+                <input
+                  type="text"
+                  value={
+                    (draft.studioLogoUrl ?? '').startsWith('data:image/')
+                      ? ''
+                      : (draft.studioLogoUrl ?? '')
+                  }
+                  onChange={(e) =>
+                    setDraft({ ...draft, studioLogoUrl: e.target.value })
+                  }
+                  placeholder={
+                    (draft.studioLogoUrl ?? '').startsWith('data:image/')
+                      ? 'Logo terunggah dari perangkat (atau tempel URL logo baru di sini)'
+                      : 'Atau tempel URL gambar logo (https://...)'
+                  }
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data focus:outline-none focus:border-[#181715]"
+                />
+              </div>
             </div>
           </div>
 

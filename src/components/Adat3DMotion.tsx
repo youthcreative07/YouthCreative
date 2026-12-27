@@ -148,79 +148,114 @@ interface Adat3DScrollStageProps {
   duration?: number;
   rootRef?: React.RefObject<HTMLDivElement | null>;
   active?: boolean;
+  bidirectional?: boolean;
   className?: string;
 }
 
 /**
- * Restrained one-shot 3D perspective unfold entrance when scrolling into view.
- * Locks completely crisp and legible once revealed.
+ * Refined 3D perspective unfold entrance when scrolling up or down into view.
+ * Settles completely crisp and legible in view, and resets cleanly only once offscreen.
  */
 export const Adat3DScrollStage: React.FC<Adat3DScrollStageProps> = ({
   children,
   mode = 'flip-up',
   delay = 0,
-  duration = 820,
+  duration = 760,
   rootRef,
   active = true,
+  bidirectional = true,
   className = '',
 }) => {
   const reduced = usePrefersReducedMotion();
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
+  const [exitDirection, setExitDirection] = useState<'above' | 'below'>('below');
+  const visibleRef = useRef(false);
 
   useEffect(() => {
     if (reduced) {
+      visibleRef.current = true;
       setVisible(true);
       return;
     }
-    if (!active) return;
+    if (!active) {
+      visibleRef.current = false;
+      setVisible(false);
+      return;
+    }
     const el = nodeRef.current;
-    if (!el || visible) return;
+    if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisible(true);
-          observer.disconnect();
+        const entry = entries[0];
+        if (!entry) return;
+        const rootTop = entry.rootBounds ? entry.rootBounds.top : 0;
+        const rootBottom = entry.rootBounds ? entry.rootBounds.bottom : window.innerHeight;
+        const viewportH = Math.max(1, rootBottom - rootTop);
+        const isTallBlock = entry.boundingClientRect.height > viewportH * 0.65;
+
+        if (entry.isIntersecting) {
+          const enoughInView =
+            entry.intersectionRatio >= 0.06 ||
+            (isTallBlock && entry.intersectionRect.height >= 40);
+          if (enoughInView && !visibleRef.current) {
+            visibleRef.current = true;
+            setVisible(true);
+            if (!bidirectional) {
+              observer.disconnect();
+            }
+          }
+        } else if (bidirectional && visibleRef.current) {
+          const mid = (rootTop + rootBottom) / 2;
+          const elementMid = entry.boundingClientRect.top + entry.boundingClientRect.height / 2;
+          setExitDirection(elementMid < mid ? 'above' : 'below');
+          visibleRef.current = false;
+          setVisible(false);
         }
       },
       {
         root: rootRef?.current ?? null,
-        threshold: 0.08,
-        rootMargin: '0px 0px -16px 0px',
+        threshold: [0, 0.06, 0.14],
+        rootMargin: '12px 0px -12px 0px',
       }
     );
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [reduced, active, rootRef, visible]);
+  }, [reduced, active, rootRef, bidirectional]);
 
   if (reduced) {
     return <div className={className}>{children}</div>;
   }
 
-  let hiddenTransform = 'translate3d(0, 26px, -36px) rotateX(12deg) scale(0.97)';
-  let transformOrigin = 'center bottom';
+  const fromAbove = exitDirection === 'above';
+  let hiddenTransform = fromAbove
+    ? 'translate3d(0, -20px, -32px) rotateX(-10deg) scale(0.97)'
+    : 'translate3d(0, 24px, -36px) rotateX(11deg) scale(0.97)';
+  let transformOrigin = fromAbove ? 'center top' : 'center bottom';
 
   switch (mode) {
     case 'flip-down':
-      hiddenTransform = 'translate3d(0, -22px, -32px) rotateX(-11deg) scale(0.97)';
-      transformOrigin = 'center top';
+      hiddenTransform = fromAbove
+        ? 'translate3d(0, -22px, -32px) rotateX(-11deg) scale(0.97)'
+        : 'translate3d(0, 20px, -32px) rotateX(10deg) scale(0.97)';
+      transformOrigin = fromAbove ? 'center top' : 'center bottom';
       break;
     case 'book-left':
-      hiddenTransform = 'translate3d(-24px, 8px, -36px) rotateY(14deg) scale(0.97)';
+      hiddenTransform = `translate3d(-24px, ${fromAbove ? -8 : 8}px, -36px) rotateY(14deg) scale(0.97)`;
       transformOrigin = 'left center';
       break;
     case 'book-right':
-      hiddenTransform = 'translate3d(24px, 8px, -36px) rotateY(-14deg) scale(0.97)';
+      hiddenTransform = `translate3d(24px, ${fromAbove ? -8 : 8}px, -36px) rotateY(-14deg) scale(0.97)`;
       transformOrigin = 'right center';
       break;
     case 'depth-zoom':
-      hiddenTransform = 'translate3d(0, 18px, -54px) rotateX(8deg) scale(0.93)';
+      hiddenTransform = `translate3d(0, ${fromAbove ? -16 : 18}px, -50px) rotateX(${fromAbove ? -7 : 8}deg) scale(0.94)`;
       transformOrigin = 'center center';
       break;
     case 'prism-tilt':
-      hiddenTransform = 'translate3d(0, 20px, -40px) rotateX(10deg) rotateY(-6deg) scale(0.96)';
+      hiddenTransform = `translate3d(0, ${fromAbove ? -16 : 20}px, -40px) rotateX(${fromAbove ? -9 : 10}deg) rotateY(-6deg) scale(0.96)`;
       transformOrigin = 'center center';
       break;
     case 'flip-up':
@@ -245,7 +280,7 @@ export const Adat3DScrollStage: React.FC<Adat3DScrollStageProps> = ({
             ? 'translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale(1)'
             : hiddenTransform,
           transitionProperty: 'opacity, transform',
-          transitionDuration: `${duration}ms`,
+          transitionDuration: `${visible ? duration : 240}ms`,
           transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
           transitionDelay: visible ? `${delay}ms` : '0ms',
         }}

@@ -43,6 +43,7 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
   if (!raw || typeof raw !== 'object') return base;
   return {
     studioName: raw.studioName?.trim() || base.studioName,
+    studioLogoUrl: raw.studioLogoUrl?.trim() || base.studioLogoUrl || '',
     whatsappNumber: raw.whatsappNumber?.trim() || base.whatsappNumber,
     nav: {
       catalogLabel: raw.nav?.catalogLabel ?? base.nav.catalogLabel,

@@ -485,8 +485,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <span className="text-[#D8D1C6]" aria-hidden="true">
               /
             </span>
-            <h1 className="font-display text-xl sm:text-2xl font-semibold truncate">
-              {siteContent.studioName || STUDIO_NAME} Admin
+            <h1 className="font-display text-xl sm:text-2xl font-semibold truncate inline-flex items-center gap-2">
+              {siteContent.studioLogoUrl && (
+                <img
+                  src={siteContent.studioLogoUrl}
+                  alt={`Logo ${siteContent.studioName || STUDIO_NAME}`}
+                  referrerPolicy="no-referrer"
+                  className="h-6 sm:h-7 w-auto max-w-[56px] object-contain shrink-0"
+                />
+              )}
+              <span className="truncate">{siteContent.studioName || STUDIO_NAME} Admin</span>
             </h1>
           </div>
 
