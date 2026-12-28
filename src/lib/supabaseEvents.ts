@@ -1,0 +1,805 @@
+import type { MockClientEvent, MockClientGuest, MockOrderPipelineItem } from '../data/mockData';
+import { INITIAL_CLIENT_EVENT } from '../data/mockData';
+import { SEED_DATABASE } from '../data/seed';
+import type { AttendanceStatus, Invitation, RsvpEntry } from '../types';
+import { normalizePackageTierToCanonical } from './packages';
+import { formatRupiah } from './storage';
+import { isSupabaseConfigured, supabase, type OrderItem } from './supabase';
+
+export interface SupabaseEventRow {
+  id: string;
+  slug: string;
+  status?: string | null;
+  package_tier?: string | null;
+  package_name?: string | null;
+  theme_id?: string | null;
+  theme_name?: string | null;
+  couple_title?: string | null;
+  groom_name?: string | null;
+  groom_nickname?: string | null;
+  bride_name?: string | null;
+  bride_nickname?: string | null;
+  wedding_date?: string | null;
+  event_date?: string | null;
+  wedding_time?: string | null;
+  venue_name?: string | null;
+  venue_address?: string | null;
+  maps_url?: string | null;
+  gallery_urls?: string[] | null;
+  owner_user_id?: string | null;
+  client_email?: string | null;
+  client_phone?: string | null;
+  access_token?: string | null;
+  token_enabled?: boolean | null;
+  qr_checkin_active?: boolean | null;
+  amount?: number | null;
+  payment_status?: string | null;
+  order_code?: string | null;
+  invitation_data?: Partial<Invitation> | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SupabaseGuestRow {
+  id: string;
+  event_id?: string | null;
+  invitation_slug?: string | null;
+  name?: string | null;
+  guest_name?: string | null;
+  phone?: string | null;
+  guest_group?: string | null;
+  group_name?: string | null;
+  group?: string | null;
+  status?: string | null;
+  rsvp_status?: string | null;
+  guest_count?: number | null;
+  message?: string | null;
+  sticker?: string | null;
+  checked_in?: boolean | null;
+  checked_in_at?: string | null;
+  updated_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface SupabaseProfileRow {
+  id: string;
+  role?: string | null;
+  full_name?: string | null;
+  email?: string | null;
+}
+
+function getPackagePriceByTier(pkg: string): number {
+  const canonical = normalizePackageTierToCanonical(pkg);
+  if (canonical === 'Sora') return 59000;
+  if (canonical === 'Kintsugi') return 229000;
+  return 119000;
+}
+
+function normalizePipelineStatus(raw?: string | null): MockOrderPipelineItem['status'] {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'live' || clean === 'published') return 'Live';
+  if (clean === 'proses' || clean === 'diproses') return 'Proses';
+  if (clean === 'selesai' || clean === 'done') return 'Selesai';
+  return 'Baru';
+}
+
+function normalizeClientGuestStatus(raw?: string | null): MockClientGuest['status'] {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'hadir') return 'Hadir';
+  if (clean === 'tidak hadir') return 'Tidak Hadir';
+  return 'Belum Konfirmasi';
+}
+
+function normalizeGuestGroup(raw?: string | null): MockClientGuest['group'] {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'keluarga') return 'Keluarga';
+  if (clean === 'rekan kerja') return 'Rekan Kerja';
+  if (clean === 'vip') return 'VIP';
+  return 'Teman';
+}
+
+function normalizeRsvpAttendance(raw?: string | null): AttendanceStatus {
+  const clean = String(raw ?? '').trim().toLowerCase();
+  if (clean === 'hadir') return 'Hadir';
+  if (clean === 'tidak hadir') return 'Tidak Hadir';
+  return 'Masih Ragu';
+}
+
+function sanitizeGalleryUrls(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+    .map((u) => u.trim());
+}
+
+function splitCoupleNames(row: SupabaseEventRow) {
+  const fallbackCouple = row.couple_title?.trim() || 'Mempelai';
+  const parts = fallbackCouple.split('&').map((p) => p.trim());
+  const groomNick =
+    row.groom_nickname?.trim() || parts[0]?.split(' ')[0] || 'Mempelai Pria';
+  const brideNick =
+    row.bride_nickname?.trim() || parts[1]?.split(' ')[0] || 'Mempelai Wanita';
+  const groomName = row.groom_name?.trim() || parts[0] || groomNick;
+  const brideName = row.bride_name?.trim() || parts[1] || brideNick;
+  const coupleTitle = row.couple_title?.trim() || `${groomNick} & ${brideNick}`;
+  return { coupleTitle, groomName, groomNick, brideName, brideNick };
+}
+
+export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent {
+  const names = splitCoupleNames(row);
+  const pkg = normalizePackageTierToCanonical(row.package_tier ?? row.package_name);
+  const photos = sanitizeGalleryUrls(row.gallery_urls);
+
+  return {
+    id: row.id,
+    slug: row.slug,
+    coupleTitle: names.coupleTitle,
+    groomName: names.groomName,
+    groomNickname: names.groomNick,
+    brideName: names.brideName,
+    brideNickname: names.brideNick,
+    weddingDate: row.wedding_date || row.event_date || INITIAL_CLIENT_EVENT.weddingDate,
+    weddingTime: row.wedding_time || INITIAL_CLIENT_EVENT.weddingTime,
+    venueName: row.venue_name || INITIAL_CLIENT_EVENT.venueName,
+    venueAddress: row.venue_address || INITIAL_CLIENT_EVENT.venueAddress,
+    mapsUrl: row.maps_url || INITIAL_CLIENT_EVENT.mapsUrl,
+    packageTier: pkg,
+    themeName: row.theme_name || INITIAL_CLIENT_EVENT.themeName,
+    clientEmail: row.client_email || '',
+    clientPhone: row.client_phone || '',
+    magicToken: row.access_token || '',
+    tokenActive: Boolean(row.token_enabled),
+    qrCheckinActive: row.qr_checkin_active ?? pkg === 'Kintsugi',
+    photos,
+  };
+}
+
+export function mapEventRowToInvitation(
+  row: SupabaseEventRow,
+  availableThemes?: Array<{ id: string; name: string }>,
+  baseSeedInvitation?: Invitation
+): Invitation {
+  const base = structuredClone(baseSeedInvitation ?? SEED_DATABASE.invitations[0]);
+  const extra =
+    row.invitation_data && typeof row.invitation_data === 'object'
+      ? row.invitation_data
+      : {};
+  const names = splitCoupleNames(row);
+  const pkg = normalizePackageTierToCanonical(row.package_tier ?? row.package_name);
+  const galleryFromRow = sanitizeGalleryUrls(row.gallery_urls);
+  const matchedTheme =
+    availableThemes?.find((t) => t.id === row.theme_id) ??
+    availableThemes?.find(
+      (t) => t.name.toLowerCase() === String(row.theme_name ?? '').toLowerCase()
+    );
+
+  const eventDate =
+    row.wedding_date || row.event_date || extra.akad?.date || base.akad.date;
+  const venue = row.venue_name || extra.akad?.venue || base.akad.venue;
+  const address = row.venue_address || extra.akad?.address || base.akad.address;
+  const mapsUrl = row.maps_url || extra.akad?.mapsUrl || base.akad.mapsUrl;
+
+  const photos =
+    galleryFromRow.length > 0
+      ? galleryFromRow
+      : Array.isArray(extra.galleryPhotos) && extra.galleryPhotos.length > 0
+      ? extra.galleryPhotos
+      : base.galleryPhotos;
+
+  return {
+    ...base,
+    ...extra,
+    id: row.id,
+    slug: row.slug,
+    themeId: matchedTheme?.id || row.theme_id || extra.themeId || base.themeId,
+    packageTier: pkg,
+    isPublished: normalizePipelineStatus(row.status) === 'Live',
+    heroPhoto: extra.heroPhoto || photos[0] || base.heroPhoto,
+    galleryPhotos: photos,
+    groom: {
+      ...base.groom,
+      ...(extra.groom ?? {}),
+      fullName: row.groom_name || extra.groom?.fullName || names.groomName,
+      nickname: row.groom_nickname || extra.groom?.nickname || names.groomNick,
+    },
+    bride: {
+      ...base.bride,
+      ...(extra.bride ?? {}),
+      fullName: row.bride_name || extra.bride?.fullName || names.brideName,
+      nickname: row.bride_nickname || extra.bride?.nickname || names.brideNick,
+    },
+    akad: {
+      ...base.akad,
+      ...(extra.akad ?? {}),
+      date: eventDate,
+      venue,
+      address,
+      mapsUrl,
+    },
+    resepsi: {
+      ...base.resepsi,
+      ...(extra.resepsi ?? {}),
+      date: eventDate,
+      venue,
+      address,
+      mapsUrl,
+    },
+    updatedAt: row.updated_at || new Date().toISOString(),
+  };
+}
+
+export function mapEventRowToPipelineOrder(
+  row: SupabaseEventRow,
+  linkedOrder?: OrderItem | null
+): MockOrderPipelineItem {
+  const pkg = normalizePackageTierToCanonical(
+    row.package_tier ?? row.package_name ?? linkedOrder?.paket_pilihan
+  );
+  const amount =
+    typeof row.amount === 'number' && row.amount > 0
+      ? row.amount
+      : getPackagePriceByTier(pkg);
+  const names = splitCoupleNames(row);
+
+  return {
+    id: row.order_code || row.id,
+    eventId: row.id,
+    ownerUserId: row.owner_user_id || undefined,
+    clientName: linkedOrder?.nama_klien || names.coupleTitle,
+    slug: row.slug,
+    phone: row.client_phone || linkedOrder?.no_wa || '-',
+    email: row.client_email || '-',
+    packageName: pkg,
+    themeName: row.theme_name || linkedOrder?.tema_pilihan || 'Modern Minimalis Seoul',
+    eventDate:
+      row.wedding_date || row.event_date || linkedOrder?.tanggal_acara || '2027-11-20',
+    amount,
+    amountFormatted: formatRupiah(amount),
+    status: normalizePipelineStatus(row.status),
+    paymentStatus:
+      row.payment_status === 'Pending Payment' || linkedOrder?.status === 'Menunggu DP'
+        ? 'Pending Payment'
+        : 'Lunas',
+    createdAt: row.created_at
+      ? new Date(row.created_at).toLocaleDateString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+      : 'Baru saja',
+    magicToken: row.access_token || '',
+    tokenActive: Boolean(row.token_enabled),
+    clientAccountMode: row.owner_user_id ? 'email' : 'magic_link',
+  } as MockOrderPipelineItem & { eventId?: string; ownerUserId?: string };
+}
+
+export function mapGuestRowToClientGuest(row: SupabaseGuestRow): MockClientGuest {
+  const guestName = (row.name || row.guest_name || 'Tamu Undangan').trim();
+  const status = normalizeClientGuestStatus(row.status || row.rsvp_status);
+  const countRaw = typeof row.guest_count === 'number' ? row.guest_count : status === 'Hadir' ? 1 : 0;
+  const timestamp = row.updated_at || row.created_at;
+  return {
+    id: row.id,
+    name: guestName,
+    phone: row.phone || undefined,
+    group: normalizeGuestGroup(row.guest_group || row.group_name || row.group),
+    status,
+    guestCount: status === 'Tidak Hadir' ? 0 : Math.max(0, countRaw),
+    message: row.message || undefined,
+    checkedIn: Boolean(row.checked_in),
+    checkedInAt: row.checked_in_at || undefined,
+    updatedAt: timestamp
+      ? new Date(timestamp).toLocaleString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : 'Baru saja',
+  };
+}
+
+export function mapGuestRowToRsvpEntry(row: SupabaseGuestRow, fallbackSlug: string): RsvpEntry {
+  return {
+    id: row.id,
+    invitationSlug: row.invitation_slug || fallbackSlug,
+    guestName: (row.name || row.guest_name || 'Tamu Undangan').trim(),
+    status: normalizeRsvpAttendance(row.status || row.rsvp_status),
+    guestCount: typeof row.guest_count === 'number' ? Math.max(0, row.guest_count) : 1,
+    message: row.message || '',
+    sticker: row.sticker || undefined,
+    createdAt: row.created_at || new Date().toISOString(),
+  };
+}
+
+export function generateCryptoAccessToken(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return `sec_tok_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+export async function fetchLivePublicEventBySlug(
+  slug: string,
+  availableThemes?: Array<{ id: string; name: string }>
+): Promise<{ eventId: string; invitation: Invitation; rsvps: RsvpEntry[] } | null> {
+  if (!isSupabaseConfigured || !supabase || !slug.trim()) return null;
+
+  const { data: eventRow, error } = await supabase
+    .from('events')
+    .select('*')
+    .eq('slug', slug.trim())
+    .eq('status', 'Live')
+    .maybeSingle();
+
+  if (error || !eventRow) return null;
+
+  const typedEvent = eventRow as SupabaseEventRow;
+  const { data: guestRows } = await supabase
+    .from('guests')
+    .select('*')
+    .eq('event_id', typedEvent.id)
+    .order('created_at', { ascending: false });
+
+  const rsvps: RsvpEntry[] = Array.isArray(guestRows)
+    ? (guestRows as SupabaseGuestRow[])
+        .filter((g) => Boolean(g.message?.trim()) || g.status === 'Hadir' || g.status === 'Tidak Hadir')
+        .map((g) => mapGuestRowToRsvpEntry(g, typedEvent.slug))
+    : [];
+
+  return {
+    eventId: typedEvent.id,
+    invitation: mapEventRowToInvitation(typedEvent, availableThemes),
+    rsvps,
+  };
+}
+
+async function insertGuestRowWithAdaptiveColumns(
+  payload: {
+    event_id: string;
+    invitation_slug?: string;
+    name: string;
+    phone?: string;
+    guest_group?: string;
+    status: string;
+    guest_count: number;
+    message?: string;
+    sticker?: string;
+    checked_in: boolean;
+  }
+): Promise<SupabaseGuestRow | null> {
+  if (!supabase) return null;
+
+  const primaryInsert = await supabase
+    .from('guests')
+    .insert([
+      {
+        event_id: payload.event_id,
+        name: payload.name,
+        ...(payload.phone ? { phone: payload.phone } : {}),
+        ...(payload.guest_group ? { guest_group: payload.guest_group } : {}),
+        status: payload.status,
+        guest_count: payload.guest_count,
+        ...(payload.message !== undefined ? { message: payload.message } : {}),
+        ...(payload.sticker ? { sticker: payload.sticker } : {}),
+        checked_in: payload.checked_in,
+      },
+    ])
+    .select('*')
+    .single();
+
+  if (!primaryInsert.error && primaryInsert.data) {
+    return primaryInsert.data as SupabaseGuestRow;
+  }
+
+  // Fallback for minimal schema variations (`guest_name` instead of `name`, without optional columns)
+  const fallbackInsert = await supabase
+    .from('guests')
+    .insert([
+      {
+        event_id: payload.event_id,
+        guest_name: payload.name,
+        status: payload.status,
+        guest_count: payload.guest_count,
+        message: payload.message ?? '',
+      },
+    ])
+    .select('*')
+    .single();
+
+  if (!fallbackInsert.error && fallbackInsert.data) {
+    return fallbackInsert.data as SupabaseGuestRow;
+  }
+
+  return null;
+}
+
+export async function submitGuestRsvpToSupabase(params: {
+  eventId?: string | null;
+  slug: string;
+  entry: Omit<RsvpEntry, 'id' | 'createdAt'>;
+}): Promise<RsvpEntry | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+
+  let resolvedEventId = params.eventId ?? null;
+  if (!resolvedEventId) {
+    const { data } = await supabase
+      .from('events')
+      .select('id')
+      .eq('slug', params.slug)
+      .eq('status', 'Live')
+      .maybeSingle();
+    resolvedEventId = (data as { id?: string } | null)?.id ?? null;
+  }
+
+  if (!resolvedEventId) return null;
+
+  const inserted = await insertGuestRowWithAdaptiveColumns({
+    event_id: resolvedEventId,
+    invitation_slug: params.slug,
+    name: params.entry.guestName,
+    status: params.entry.status,
+    guest_count: params.entry.guestCount,
+    message: params.entry.message,
+    sticker: params.entry.sticker,
+    checked_in: false,
+  });
+
+  return inserted ? mapGuestRowToRsvpEntry(inserted, params.slug) : null;
+}
+
+export async function fetchClientEventForAuthUser(
+  userId: string,
+  preferredSlug?: string
+): Promise<{ event: MockClientEvent; guests: MockClientGuest[] } | null> {
+  if (!isSupabaseConfigured || !supabase || !userId) return null;
+
+  const { data: eventsData, error } = await supabase
+    .from('events')
+    .select('*')
+    .eq('owner_user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error || !Array.isArray(eventsData) || eventsData.length === 0) return null;
+
+  const typedEvents = eventsData as SupabaseEventRow[];
+  const chosen =
+    (preferredSlug ? typedEvents.find((e) => e.slug === preferredSlug) : undefined) ??
+    typedEvents[0];
+
+  const { data: guestRows } = await supabase
+    .from('guests')
+    .select('*')
+    .eq('event_id', chosen.id)
+    .order('created_at', { ascending: false });
+
+  return {
+    event: mapEventRowToClientEvent(chosen),
+    guests: Array.isArray(guestRows)
+      ? (guestRows as SupabaseGuestRow[]).map(mapGuestRowToClientGuest)
+      : [],
+  };
+}
+
+export async function verifyMagicTokenViaApi(
+  token: string,
+  targetSlug?: string
+): Promise<{
+  ok: boolean;
+  unconfigured?: boolean;
+  clientToken?: string;
+  event?: MockClientEvent;
+  guests?: MockClientGuest[];
+  error?: string;
+}> {
+  try {
+    const res = await fetch('/api/client/verify-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, ...(targetSlug ? { slug: targetSlug } : {}) }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      unconfigured?: boolean;
+      clientToken?: string;
+      event?: SupabaseEventRow;
+      guests?: SupabaseGuestRow[];
+      error?: string;
+    } | null;
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        unconfigured: Boolean(data?.unconfigured),
+        error: data?.error || 'Tautan akses pribadi tidak valid atau sudah dinonaktifkan.',
+      };
+    }
+
+    if (!data?.clientToken || !data.event) {
+      return { ok: false, error: 'Respon verifikasi tidak lengkap.' };
+    }
+
+    return {
+      ok: true,
+      clientToken: data.clientToken,
+      event: mapEventRowToClientEvent(data.event),
+      guests: Array.isArray(data.guests)
+        ? data.guests.map(mapGuestRowToClientGuest)
+        : [],
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Gagal terhubung ke server verifikasi tautan.',
+    };
+  }
+}
+
+export async function fetchClientWorkspaceFromApi(clientToken: string): Promise<{
+  ok: boolean;
+  event?: MockClientEvent;
+  guests?: MockClientGuest[];
+}> {
+  try {
+    const res = await fetch('/api/client/event', {
+      headers: { Authorization: `Bearer ${clientToken}` },
+    });
+    if (!res.ok) return { ok: false };
+    const data = (await res.json().catch(() => null)) as {
+      event?: SupabaseEventRow;
+      guests?: SupabaseGuestRow[];
+    } | null;
+    if (!data?.event) return { ok: false };
+    return {
+      ok: true,
+      event: mapEventRowToClientEvent(data.event),
+      guests: Array.isArray(data.guests)
+        ? data.guests.map(mapGuestRowToClientGuest)
+        : [],
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function clientSaveGalleryUrls(params: {
+  eventId: string;
+  photos: string[];
+  clientToken?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (params.clientToken) {
+    try {
+      const res = await fetch('/api/client/event/gallery', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.clientToken}`,
+        },
+        body: JSON.stringify({ gallery_urls: params.photos }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      return res.ok ? { ok: true } : { ok: false, error: data?.error || 'Gagal menyimpan galeri.' };
+    } catch {
+      return { ok: false, error: 'Gagal menyimpan galeri ke server.' };
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+
+  const { error } = await supabase
+    .from('events')
+    .update({ gallery_urls: params.photos, updated_at: new Date().toISOString() })
+    .eq('id', params.eventId);
+
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function clientCreateGuestRemote(params: {
+  eventId: string;
+  slug: string;
+  guest: Omit<MockClientGuest, 'id' | 'updatedAt'>;
+  clientToken?: string;
+}): Promise<{ ok: boolean; guest?: MockClientGuest; error?: string }> {
+  if (params.clientToken) {
+    try {
+      const res = await fetch('/api/client/guests', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.clientToken}`,
+        },
+        body: JSON.stringify({
+          name: params.guest.name,
+          phone: params.guest.phone,
+          group: params.guest.group,
+          status: params.guest.status,
+          guestCount: params.guest.guestCount,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        guest?: SupabaseGuestRow;
+        error?: string;
+      } | null;
+      if (!res.ok || !data?.guest) {
+        return { ok: false, error: data?.error || 'Gagal menambah tamu.' };
+      }
+      return { ok: true, guest: mapGuestRowToClientGuest(data.guest) };
+    } catch {
+      return { ok: false, error: 'Gagal menghubungi server.' };
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+
+  const inserted = await insertGuestRowWithAdaptiveColumns({
+    event_id: params.eventId,
+    invitation_slug: params.slug,
+    name: params.guest.name,
+    phone: params.guest.phone,
+    guest_group: params.guest.group,
+    status: params.guest.status,
+    guest_count: params.guest.guestCount,
+    checked_in: params.guest.checkedIn,
+  });
+
+  if (!inserted) return { ok: false, error: 'Gagal menyimpan data tamu ke Supabase.' };
+  return { ok: true, guest: mapGuestRowToClientGuest(inserted) };
+}
+
+export async function clientUpdateGuestRemote(params: {
+  eventId: string;
+  guestId: string;
+  patch: {
+    status?: MockClientGuest['status'];
+    guestCount?: number;
+    checkedIn?: boolean;
+    checkedInAt?: string | null;
+  };
+  clientToken?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (params.clientToken) {
+    try {
+      const res = await fetch(`/api/client/guests/${encodeURIComponent(params.guestId)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.clientToken}`,
+        },
+        body: JSON.stringify(params.patch),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      return res.ok ? { ok: true } : { ok: false, error: data?.error || 'Gagal memperbarui tamu.' };
+    } catch {
+      return { ok: false, error: 'Gagal menghubungi server.' };
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+
+  const updateBody: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (params.patch.status !== undefined) updateBody.status = params.patch.status;
+  if (params.patch.guestCount !== undefined) updateBody.guest_count = params.patch.guestCount;
+  if (params.patch.checkedIn !== undefined) updateBody.checked_in = params.patch.checkedIn;
+  if (params.patch.checkedInAt !== undefined) updateBody.checked_in_at = params.patch.checkedInAt;
+
+  const { error } = await supabase
+    .from('guests')
+    .update(updateBody)
+    .eq('id', params.guestId)
+    .eq('event_id', params.eventId);
+
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function clientDeleteGuestRemote(params: {
+  eventId: string;
+  guestId: string;
+  clientToken?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (params.clientToken) {
+    try {
+      const res = await fetch(`/api/client/guests/${encodeURIComponent(params.guestId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${params.clientToken}` },
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      return res.ok ? { ok: true } : { ok: false, error: data?.error || 'Gagal menghapus tamu.' };
+    } catch {
+      return { ok: false, error: 'Gagal menghubungi server.' };
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+
+  const { error } = await supabase
+    .from('guests')
+    .delete()
+    .eq('id', params.guestId)
+    .eq('event_id', params.eventId);
+
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function verifyOwnerAuthProfile(): Promise<{
+  authenticated: boolean;
+  isOwner: boolean;
+  email?: string;
+  fullName?: string;
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { authenticated: false, isOwner: false };
+  }
+
+  const { data: userData } = await supabase.auth.getUser();
+  const user = userData?.user;
+  if (!user) {
+    return { authenticated: false, isOwner: false };
+  }
+
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, role, full_name')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  const typedProfile = profile as SupabaseProfileRow | null;
+  return {
+    authenticated: true,
+    isOwner: typedProfile?.role === 'owner',
+    email: user.email || undefined,
+    fullName: typedProfile?.full_name || undefined,
+  };
+}
+
+export async function fetchOwnerConsoleData(): Promise<{
+  events: SupabaseEventRow[];
+  orders: OrderItem[];
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { events: [], orders: [] };
+  }
+
+  const [eventsRes, ordersRes] = await Promise.all([
+    supabase.from('events').select('*').order('created_at', { ascending: false }),
+    supabase.from('orders').select('*').order('created_at', { ascending: false }),
+  ]);
+
+  return {
+    events: Array.isArray(eventsRes.data) ? (eventsRes.data as SupabaseEventRow[]) : [],
+    orders: Array.isArray(ordersRes.data) ? (ordersRes.data as OrderItem[]) : [],
+  };
+}
+
+export async function ownerUpdateEventRow(
+  eventId: string,
+  patch: Partial<{
+    status: MockOrderPipelineItem['status'];
+    token_enabled: boolean;
+    access_token: string;
+  }>
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+
+  const { error } = await supabase
+    .from('events')
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', eventId);
+
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function ownerUpdateOrderStatusRow(
+  orderId: string,
+  status: OrderItem['status']
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) return { ok: true };
+
+  const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
+  return error ? { ok: false, error: error.message } : { ok: true };
+}

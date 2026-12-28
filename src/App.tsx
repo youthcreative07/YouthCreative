@@ -3,19 +3,28 @@ import { ArrowLeft, Lock } from 'lucide-react';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import type { AdminSession } from './components/AdminLoginGate';
 import { AdminPanel } from './components/AdminPanel';
+import { ClientAdminView } from './components/ClientAdminView';
 import { ClientDashboard } from './components/ClientDashboard';
+import { ClientPortalLogin, type ClientPortalSession } from './components/ClientPortalLogin';
 import { InvitationView } from './components/InvitationView';
 import { LandingPage } from './components/LandingPage';
 import { LivePreviewModal } from './components/LivePreviewModal';
+import { OwnerDashboardView } from './components/OwnerDashboardView';
+import { type MockCatalogThemeItem } from './data/mockData';
 import { audioEngine } from './lib/audio';
-import { supabase } from './lib/supabase';
-import { loadDatabase, mergeSiteContent, resetDatabase, saveDatabase } from './lib/storage';
-import type { AppDatabase, Invitation, RsvpEntry, SiteContent, ThemeTemplate } from './types';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  fetchLivePublicEventBySlug,
+  submitGuestRsvpToSupabase,
+} from './lib/supabaseEvents';
+import { formatRupiah, loadDatabase, mergeSiteContent, resetDatabase, saveDatabase, STORAGE_KEY } from './lib/storage';
+import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
 
 interface RouteState {
   pathname: string;
   guestName: string;
   accessKey: string;
+  token: string;
 }
 
 function safeDecodeURIComponent(value: string): string {
@@ -31,10 +40,12 @@ function readRouteFromWindow(): RouteState {
   const params = new URLSearchParams(window.location.search);
   const rawTo = params.get('to') ?? '';
   const rawKey = params.get('key') ?? '';
+  const rawToken = params.get('token') ?? '';
   return {
     pathname,
     guestName: rawTo.trim(),
     accessKey: rawKey.trim(),
+    token: rawToken.trim(),
   };
 }
 
@@ -43,13 +54,40 @@ export default function App() {
   const [route, setRoute] = useState<RouteState>(() => readRouteFromWindow());
   const [selectedThemeName, setSelectedThemeName] = useState<string | null>(null);
   const [previewTheme, setPreviewTheme] = useState<ThemeTemplate | null>(null);
+  const [previewGuestName, setPreviewGuestName] = useState<string>('');
+  const [hiddenThemeIds, setHiddenThemeIds] = useState<Record<string, boolean>>({});
   // Session token is kept strictly in JS/React memory (never in localStorage/sessionStorage)
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
+  const [clientSession, setClientSession] = useState<ClientPortalSession | null>(null);
+  const [remotePublicEvent, setRemotePublicEvent] = useState<{
+    slug: string;
+    loading: boolean;
+    eventId: string | null;
+    invitation: Invitation | null;
+    rsvps: RsvpEntry[];
+  }>({
+    slug: '',
+    loading: false,
+    eventId: null,
+    invitation: null,
+    rsvps: [],
+  });
 
   // Sync DB to localStorage
   useEffect(() => {
     saveDatabase(db);
   }, [db]);
+
+  // Keep open tabs (e.g. / and /admin) synced live via storage event
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY) {
+        setDb(loadDatabase());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // Listen to browser back/forward
   useEffect(() => {
@@ -80,21 +118,146 @@ export default function App() {
       pathname: normalizedPath.replace(/\/+$/, '') || '/',
       guestName: params.get('to')?.trim() ?? '',
       accessKey: params.get('key')?.trim() ?? '',
+      token: params.get('token')?.trim() ?? '',
     });
     window.scrollTo({ top: 0 });
   }, []);
 
-  const handleSubmitRsvp = useCallback((entry: Omit<RsvpEntry, 'id' | 'createdAt'>) => {
-    const created: RsvpEntry = {
-      ...entry,
-      id: `rsvp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: new Date().toISOString(),
+  // Silent keyboard shortcuts to switch views (Cmd/Ctrl + Shift + 1 / 2 / 3)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;
+      const { code, key } = e;
+      if (code === 'Digit1' || key === '1' || key === '!') {
+        e.preventDefault();
+        navigate('/');
+      } else if (code === 'Digit2' || key === '2' || key === '@') {
+        e.preventDefault();
+        navigate('/client-admin');
+      } else if (code === 'Digit3' || key === '3' || key === '#') {
+        e.preventDefault();
+        navigate('/dashboard');
+      }
     };
-    setDb((prev) => ({
-      ...prev,
-      rsvps: [created, ...prev.rsvps],
-    }));
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [navigate]);
+
+  const isPublicSlugPath = useMemo(() => {
+    const p = route.pathname;
+    if (
+      p === '/' ||
+      p === '/catalog' ||
+      p === '/client-admin' ||
+      p === '/client-admin/dashboard' ||
+      p === '/dashboard' ||
+      p === '/admin' ||
+      p.startsWith('/manage/') ||
+      /^\/[^/]+\/kelola$/.test(p)
+    ) {
+      return false;
+    }
+    return p.length > 1;
+  }, [route.pathname]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !isPublicSlugPath) return;
+    const activeSlug = safeDecodeURIComponent(route.pathname.slice(1));
+    let cancelled = false;
+
+    setRemotePublicEvent({
+      slug: activeSlug,
+      loading: true,
+      eventId: null,
+      invitation: null,
+      rsvps: [],
+    });
+
+    void fetchLivePublicEventBySlug(activeSlug, db.themes).then((res) => {
+      if (cancelled) return;
+      if (res) {
+        setRemotePublicEvent({
+          slug: activeSlug,
+          loading: false,
+          eventId: res.eventId,
+          invitation: res.invitation,
+          rsvps: res.rsvps,
+        });
+      } else {
+        setRemotePublicEvent({
+          slug: activeSlug,
+          loading: false,
+          eventId: null,
+          invitation: null,
+          rsvps: [],
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPublicSlugPath, route.pathname, db.themes]);
+
+  const handleSubmitRsvp = useCallback(
+    (entry: Omit<RsvpEntry, 'id' | 'createdAt'>) => {
+      const optimisticCreated: RsvpEntry = {
+        ...entry,
+        id: `rsvp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setDb((prev) => ({
+        ...prev,
+        rsvps: [optimisticCreated, ...prev.rsvps],
+      }));
+
+      if (remotePublicEvent.slug === entry.invitationSlug && remotePublicEvent.invitation) {
+        setRemotePublicEvent((prev) => ({
+          ...prev,
+          rsvps: [optimisticCreated, ...prev.rsvps],
+        }));
+      }
+
+      if (isSupabaseConfigured) {
+        void submitGuestRsvpToSupabase({
+          eventId:
+            remotePublicEvent.slug === entry.invitationSlug ? remotePublicEvent.eventId : null,
+          slug: entry.invitationSlug,
+          entry,
+        }).then((saved) => {
+          if (!saved) return;
+          setRemotePublicEvent((prev) =>
+            prev.slug === entry.invitationSlug
+              ? {
+                  ...prev,
+                  rsvps: prev.rsvps.map((r) => (r.id === optimisticCreated.id ? saved : r)),
+                }
+              : prev
+          );
+        });
+      }
+    },
+    [remotePublicEvent.slug, remotePublicEvent.eventId, remotePublicEvent.invitation]
+  );
+
+  const handleReplyRsvp = useCallback(
+    (rsvpId: string, reply: Omit<RsvpReply, 'id' | 'createdAt'>) => {
+      const createdReply: RsvpReply = {
+        ...reply,
+        id: `reply-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setDb((prev) => ({
+        ...prev,
+        rsvps: prev.rsvps.map((item) =>
+          item.id === rsvpId
+            ? { ...item, replies: [...(item.replies ?? []), createdReply] }
+            : item
+        ),
+      }));
+    },
+    []
+  );
 
   const handleSaveInvitation = useCallback((inv: Invitation, previousSlug?: string) => {
     setDb((prev) => {
@@ -137,12 +300,18 @@ export default function App() {
     }));
   }, []);
 
-  const handleSaveSiteContent = useCallback((content: SiteContent) => {
-    setDb((prev) => ({
-      ...prev,
-      siteContent: content,
-    }));
-  }, []);
+  const handleSaveSiteContent = useCallback(
+    (content: SiteContent): boolean => {
+      const nextDb: AppDatabase = {
+        ...db,
+        siteContent: content,
+      };
+      const savedOk = saveDatabase(nextDb);
+      setDb(nextDb);
+      return savedOk;
+    },
+    [db]
+  );
 
   const handleDeleteInvitation = useCallback((slug: string) => {
     setDb((prev) => ({
@@ -170,16 +339,19 @@ export default function App() {
   // Listen to Supabase Auth state changes
   useEffect(() => {
     if (!supabase) return;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (data.session) {
-        setAdminSession({
-          token: data.session.access_token,
-          email: data.session.user?.email || 'admin',
-          expiresAt: data.session.expires_at ? data.session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: true,
-        });
-      }
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (data.session) {
+          setAdminSession({
+            token: data.session.access_token,
+            email: data.session.user?.email || 'admin',
+            expiresAt: data.session.expires_at ? data.session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
+            configuredViaEnv: true,
+          });
+        }
+      })
+      .catch(() => {});
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session) {
@@ -190,7 +362,9 @@ export default function App() {
           configuredViaEnv: true,
         });
       } else {
-        setAdminSession(null);
+        setAdminSession((prev) =>
+          _event !== 'SIGNED_OUT' && prev && !prev.configuredViaEnv ? prev : null
+        );
       }
     });
 
@@ -228,33 +402,187 @@ export default function App() {
 
   const siteContent = useMemo(() => mergeSiteContent(db.siteContent), [db.siteContent]);
 
-  // Route 1: Landing & Theme Catalog (`/`)
-  if (route.pathname === '/') {
-    return (
-      <>
-        <LandingPage
-          siteContent={siteContent}
-          themes={db.themes}
-          invitations={db.invitations}
-          selectedThemeName={selectedThemeName}
-          onSelectThemeName={setSelectedThemeName}
-          onOpenPreview={(theme) => setPreviewTheme(theme)}
-          onNavigateInvitation={(slug) => navigate(`/${slug}`)}
-        />
-        <LivePreviewModal
-          theme={previewTheme}
-          invitation={previewInvitation}
-          rsvps={db.rsvps}
-          whatsappNumber={siteContent.whatsappNumber}
+  const syncedCatalogThemes = useMemo<MockCatalogThemeItem[]>(() => {
+    return db.themes.map((t, index) => ({
+      id: t.id,
+      name: t.name,
+      category: t.category,
+      price: t.priceBasic,
+      priceFormatted: formatRupiah(t.priceBasic),
+      thumbnail: t.thumbnail,
+      activeInCatalog: !hiddenThemeIds[t.id],
+      featured: index < 2,
+      tag: t.regionLabel ?? t.animationLabel ?? t.category,
+    }));
+  }, [db.themes, hiddenThemeIds]);
+
+  const hiddenThemeNames = useMemo(() => {
+    return db.themes.filter((t) => hiddenThemeIds[t.id]).map((t) => t.name);
+  }, [db.themes, hiddenThemeIds]);
+
+  const handleToggleCatalogTheme = useCallback((themeId: string) => {
+    setHiddenThemeIds((prev) => ({
+      ...prev,
+      [themeId]: !prev[themeId],
+    }));
+  }, []);
+
+  const handleClientPortalLoginSuccess = useCallback(
+    (session: ClientPortalSession) => {
+      setClientSession(session);
+      navigate('/client-admin/dashboard');
+    },
+    [navigate]
+  );
+
+  const handleClientMagicVerifySuccess = useCallback((session: ClientPortalSession) => {
+    setClientSession(session);
+  }, []);
+
+  const handleClientPortalLogout = useCallback(() => {
+    setClientSession(null);
+    if (supabase) {
+      void supabase.auth.signOut().catch(() => {});
+    }
+    navigate('/client-admin');
+  }, [navigate]);
+
+  const handleNavigateHomeFromClient = useCallback(() => {
+    navigate('/');
+  }, [navigate]);
+
+  const renderPageContent = () => {
+    // Route 1: Landing & Theme Catalog (`/` and `/catalog`)
+    if (route.pathname === '/' || route.pathname === '/catalog') {
+      return (
+        <>
+          <LandingPage
+            siteContent={siteContent}
+            themes={db.themes}
+            invitations={db.invitations}
+            selectedThemeName={selectedThemeName}
+            hiddenThemeNames={hiddenThemeNames}
+            initialSection={route.pathname === '/catalog' ? 'katalog' : undefined}
+            onSelectThemeName={setSelectedThemeName}
+            onOpenPreview={(theme, guestName) => {
+              setPreviewTheme(theme);
+              setPreviewGuestName(guestName ?? '');
+            }}
+            onNavigateInvitation={(slug, guestName) => navigate(`/${slug}`, guestName)}
+            onNavigateClientPortal={() => navigate('/client-admin')}
+          />
+          <LivePreviewModal
+            theme={previewTheme}
+            invitation={previewInvitation}
+            rsvps={db.rsvps}
+            whatsappNumber={siteContent.whatsappNumber}
+            studioName={siteContent.studioName}
+            initialGuestName={previewGuestName}
+            onSubmitRsvp={handleSubmitRsvp}
+            onClose={() => setPreviewTheme(null)}
+            onOpenFullPage={(slug, guestName) => navigate(`/${slug}`, guestName)}
+            onSelectThemeForOrder={(name) => setSelectedThemeName(name)}
+          />
+        </>
+      );
+    }
+
+    // Route 1.5: Client Portal Login (`/client-admin`) & Authenticated Workspace (`/client-admin/dashboard`, `/manage/:slug`)
+    if (route.pathname === '/client-admin') {
+      return (
+        <ClientPortalLogin
           studioName={siteContent.studioName}
-          onSubmitRsvp={handleSubmitRsvp}
-          onClose={() => setPreviewTheme(null)}
-          onOpenFullPage={(slug, guestName) => navigate(`/${slug}`, guestName)}
-          onSelectThemeForOrder={(name) => setSelectedThemeName(name)}
+          whatsappNumber={siteContent.whatsappNumber}
+          magicToken={route.token || undefined}
+          onSuccess={handleClientPortalLoginSuccess}
+          onNavigateHome={handleNavigateHomeFromClient}
         />
-      </>
-    );
-  }
+      );
+    }
+
+    if (route.pathname === '/client-admin/dashboard') {
+      if (!clientSession) {
+        return (
+          <ClientPortalLogin
+            studioName={siteContent.studioName}
+            whatsappNumber={siteContent.whatsappNumber}
+            magicToken={route.token || undefined}
+            onSuccess={handleClientPortalLoginSuccess}
+            onNavigateHome={handleNavigateHomeFromClient}
+          />
+        );
+      }
+      return (
+        <ClientAdminView
+          slug={clientSession.slug}
+          accessToken={clientSession.viaToken}
+          clientSessionToken={clientSession.clientToken}
+          authUserId={clientSession.authUserId}
+          initialEvent={clientSession.initialEvent}
+          initialGuests={clientSession.initialGuests}
+          siteContent={siteContent}
+          onNavigateHome={handleNavigateHomeFromClient}
+          onNavigateInvitation={(slug, guestName) => navigate(`/${slug}`, guestName)}
+          onLogout={handleClientPortalLogout}
+        />
+      );
+    }
+
+    const manageMatch = route.pathname.match(/^\/manage\/([^/]+)$/);
+    if (manageMatch) {
+      const targetSlug = safeDecodeURIComponent(manageMatch[1]);
+      if (route.token && clientSession?.viaToken !== route.token) {
+        return (
+          <ClientPortalLogin
+            studioName={siteContent.studioName}
+            whatsappNumber={siteContent.whatsappNumber}
+            magicToken={route.token}
+            targetSlug={targetSlug}
+            onSuccess={handleClientMagicVerifySuccess}
+            onNavigateHome={handleNavigateHomeFromClient}
+          />
+        );
+      }
+      if (isSupabaseConfigured && !route.token && clientSession?.slug !== targetSlug) {
+        return (
+          <ClientPortalLogin
+            studioName={siteContent.studioName}
+            whatsappNumber={siteContent.whatsappNumber}
+            targetSlug={targetSlug}
+            onSuccess={handleClientPortalLoginSuccess}
+            onNavigateHome={handleNavigateHomeFromClient}
+          />
+        );
+      }
+      return (
+        <ClientAdminView
+          slug={targetSlug}
+          accessToken={route.token || clientSession?.viaToken || undefined}
+          clientSessionToken={clientSession?.clientToken}
+          authUserId={clientSession?.authUserId}
+          initialEvent={clientSession?.initialEvent}
+          initialGuests={clientSession?.initialGuests}
+          siteContent={siteContent}
+          onNavigateHome={handleNavigateHomeFromClient}
+          onNavigateInvitation={(slug, guestName) => navigate(`/${slug}`, guestName)}
+          onLogout={clientSession ? handleClientPortalLogout : undefined}
+        />
+      );
+    }
+
+    // Route 1.8: Owner SaaS Command Center (`/dashboard`)
+    if (route.pathname === '/dashboard') {
+      return (
+        <OwnerDashboardView
+          onNavigateHome={() => navigate('/')}
+          onNavigateClientAdmin={(slug) => navigate(`/manage/${encodeURIComponent(slug)}`)}
+          catalogThemes={syncedCatalogThemes}
+          onToggleCatalogTheme={handleToggleCatalogTheme}
+          siteContent={siteContent}
+          onSaveSiteContent={handleSaveSiteContent}
+        />
+      );
+    }
 
   // Route 2: Admin Panel (`/admin`) — Protected by server-verified login gate
   if (route.pathname === '/admin') {
@@ -375,7 +703,26 @@ export default function App() {
 
   // Route 3: Dynamic Client Invitation (`/:slug`)
   const activeSlug = safeDecodeURIComponent(route.pathname.slice(1));
-  const invitation = db.invitations.find((inv) => inv.slug === activeSlug);
+  const isFetchingRemoteSlug =
+    isSupabaseConfigured &&
+    remotePublicEvent.slug === activeSlug &&
+    remotePublicEvent.loading;
+
+  if (isFetchingRemoteSlug) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <p className="font-display text-2xl font-medium tracking-tight text-[#181715]">
+          {siteContent.studioName}
+        </p>
+        <p className="text-xs text-[#7D6540]">Memuat undangan digital...</p>
+      </div>
+    );
+  }
+
+  const remoteInv =
+    remotePublicEvent.slug === activeSlug ? remotePublicEvent.invitation : null;
+  const invitation =
+    remoteInv ?? db.invitations.find((inv) => inv.slug === activeSlug);
 
   if (!invitation) {
     return (
@@ -421,14 +768,24 @@ export default function App() {
     );
   }
 
+  const activeRsvps = remoteInv ? remotePublicEvent.rsvps : db.rsvps;
+
+    return (
+      <InvitationView
+        invitation={invitation}
+        theme={theme}
+        guestName={route.guestName || 'Tamu Undangan'}
+        rsvps={activeRsvps}
+        onSubmitRsvp={handleSubmitRsvp}
+        onReplyRsvp={handleReplyRsvp}
+        onNavigateHome={() => navigate('/')}
+      />
+    );
+  };
+
   return (
-    <InvitationView
-      invitation={invitation}
-      theme={theme}
-      guestName={route.guestName || 'Tamu Undangan'}
-      rsvps={db.rsvps}
-      onSubmitRsvp={handleSubmitRsvp}
-      onNavigateHome={() => navigate('/')}
-    />
+    <div key={route.pathname} className="animate-fade-in">
+      {renderPageContent()}
+    </div>
   );
 }

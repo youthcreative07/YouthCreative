@@ -259,7 +259,9 @@ export const ThemeArtwork: React.FC<ThemeArtworkProps> = ({
           style={{ backgroundColor: p.bg, color: p.text }}
         >
         <div className="relative h-[56%] w-full overflow-hidden">
-          <img src={theme.thumbnail} alt={theme.name} className="w-full h-full object-cover" loading="lazy" />
+          {theme.thumbnail?.trim() && (
+            <img src={theme.thumbnail.trim()} alt={theme.name} className="w-full h-full object-cover" loading="lazy" />
+          )}
           <div
             className="absolute inset-0"
             style={{ background: `linear-gradient(to top, ${p.bg} 0%, transparent 45%)` }}
@@ -325,13 +327,15 @@ export const ThemeArtwork: React.FC<ThemeArtworkProps> = ({
               ...(adatStage?.portraitOuterStyle ?? {}),
             }}
           >
-            <img
-              src={theme.thumbnail}
-              alt={theme.name}
-              className={`w-full h-full object-cover ${adatStage?.portraitInnerClass ?? ''}`}
-              style={adatStage?.portraitInnerStyle}
-              loading="lazy"
-            />
+            {theme.thumbnail?.trim() && (
+              <img
+                src={theme.thumbnail.trim()}
+                alt={theme.name}
+                className={`w-full h-full object-cover ${adatStage?.portraitInnerClass ?? ''}`}
+                style={adatStage?.portraitInnerStyle}
+                loading="lazy"
+              />
+            )}
           </div>
           <p className={`font-display text-xl pt-1 ${adatStage ? adatStage.headingClass : 'font-semibold uppercase tracking-[0.14em]'}`} style={{ color: p.text }}>
             {coupleLabel}
@@ -351,12 +355,14 @@ export const ThemeArtwork: React.FC<ThemeArtworkProps> = ({
         className="relative w-full h-full overflow-hidden flex flex-col justify-between p-5 text-center"
         style={{ backgroundColor: p.bg }}
       >
-        <img
-          src={theme.thumbnail}
-          alt={theme.name}
-          className="absolute inset-0 w-full h-full object-cover scale-105"
-          loading="lazy"
-        />
+        {theme.thumbnail?.trim() && (
+          <img
+            src={theme.thumbnail.trim()}
+            alt={theme.name}
+            className="absolute inset-0 w-full h-full object-cover scale-105"
+            loading="lazy"
+          />
+        )}
         <div
           className="absolute inset-0"
           style={{
@@ -401,7 +407,9 @@ export const ThemeArtwork: React.FC<ThemeArtworkProps> = ({
         style={{ backgroundColor: p.bg, color: p.text, ...patternCss }}
       >
         <div className="relative w-[78%] h-[62%] rounded-t-full overflow-hidden border-2 shadow-sm shrink-0" style={{ borderColor: p.accent }}>
-          <img src={theme.thumbnail} alt={theme.name} className="w-full h-full object-cover" loading="lazy" />
+          {theme.thumbnail?.trim() && (
+            <img src={theme.thumbnail.trim()} alt={theme.name} className="w-full h-full object-cover" loading="lazy" />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent" />
         </div>
         <div className="relative -mt-4 z-10 px-2 rounded-full" style={{ backgroundColor: p.bg }}>
@@ -445,7 +453,9 @@ export const ThemeArtwork: React.FC<ThemeArtworkProps> = ({
           style={{ borderColor: p.border }}
         >
           <div className="w-full h-full overflow-hidden">
-            <img src={theme.thumbnail} alt={theme.name} className="w-full h-full object-cover" loading="lazy" />
+            {theme.thumbnail?.trim() && (
+              <img src={theme.thumbnail.trim()} alt={theme.name} className="w-full h-full object-cover" loading="lazy" />
+            )}
           </div>
         </div>
 
@@ -499,13 +509,15 @@ export const ThemeArtwork: React.FC<ThemeArtworkProps> = ({
             ...(adatStage?.portraitOuterStyle ?? {}),
           }}
         >
-          <img
-            src={theme.thumbnail}
-            alt={theme.name}
-            className={`w-full h-full object-cover ${adatStage ? adatStage.portraitInnerClass : 'rounded-full'}`}
-            style={adatStage?.portraitInnerStyle}
-            loading="lazy"
-          />
+          {theme.thumbnail?.trim() && (
+            <img
+              src={theme.thumbnail.trim()}
+              alt={theme.name}
+              className={`w-full h-full object-cover ${adatStage ? adatStage.portraitInnerClass : 'rounded-full'}`}
+              style={adatStage?.portraitInnerStyle}
+              loading="lazy"
+            />
+          )}
         </div>
         <p className={`font-display text-2xl tracking-tight ${adatStage ? adatStage.headingClass : 'font-medium'}`} style={{ color: p.text }}>
           {coupleLabel}

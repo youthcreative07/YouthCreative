@@ -26,11 +26,13 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
 }) => {
   const [failed, setFailed] = useState(false);
 
+  const trimmedSrc = src?.trim() ?? '';
+
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [trimmedSrc]);
 
-  if (!src || failed) {
+  if (!trimmedSrc || failed) {
     return (
       <div
         onClick={onClick}
@@ -49,7 +51,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={trimmedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

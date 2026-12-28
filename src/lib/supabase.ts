@@ -1,34 +1,56 @@
 import { createClient } from '@supabase/supabase-js';
 
-const getEnv = (key: string): string => {
-  if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env[key]) {
-    return String(import.meta.env[key]);
-  }
-  if (typeof process !== 'undefined' && process.env && process.env[key]) {
-    return String(process.env[key]);
-  }
-  return '';
-};
+function normalizeSupabaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+}
 
-export const supabaseUrl =
-  getEnv('VITE_SUPABASE_URL') ||
-  getEnv('NEXT_PUBLIC_SUPABASE_URL') ||
+function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+const viteEnv = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
+const nodeEnv = typeof process !== 'undefined' ? process.env : undefined;
+
+const rawSupabaseUrl =
+  viteEnv?.NEXT_PUBLIC_SUPABASE_URL ||
+  nodeEnv?.NEXT_PUBLIC_SUPABASE_URL ||
+  viteEnv?.VITE_SUPABASE_URL ||
+  nodeEnv?.VITE_SUPABASE_URL ||
   '';
 
-export const supabaseAnonKey =
-  getEnv('VITE_SUPABASE_ANON_KEY') ||
-  getEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY') ||
+const rawSupabaseAnonKey =
+  viteEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  nodeEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+  viteEnv?.VITE_SUPABASE_ANON_KEY ||
+  nodeEnv?.VITE_SUPABASE_ANON_KEY ||
   '';
 
-export const supabase =
-  supabaseUrl && supabaseAnonKey
-    ? createClient(supabaseUrl, supabaseAnonKey, {
-        auth: {
-          persistSession: true,
-          autoRefreshToken: true,
-        },
-      })
-    : null;
+const normalizedUrl = normalizeSupabaseUrl(String(rawSupabaseUrl));
+
+export const supabaseUrl = isValidHttpUrl(normalizedUrl) ? normalizedUrl : '';
+export const supabaseAnonKey = String(rawSupabaseAnonKey).trim();
+export const isSupabaseConfigured = Boolean(
+  supabaseUrl &&
+    supabaseAnonKey &&
+    !supabaseUrl.includes('your-project.supabase.co') &&
+    !supabaseAnonKey.includes('your-supabase-anon-key')
+);
+
+export const supabase = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+      },
+    })
+  : null;
 
 export interface OrderItem {
   id: string;

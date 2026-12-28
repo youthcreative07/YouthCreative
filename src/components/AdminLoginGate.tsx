@@ -7,6 +7,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { STUDIO_NAME } from '../data/seed';
 import { supabase } from '../lib/supabase';
@@ -34,6 +35,13 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const isDevOrPreview =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname.endsWith('.run.app') ||
+      !supabase);
 
   // Protect /admin login from search engine indexing
   useEffect(() => {
@@ -186,11 +194,32 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-xl bg-[#D4B475] text-[#0D0C0B] text-sm font-semibold hover:bg-[#E0C38A] disabled:opacity-60 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-xl bg-[#D4B475] text-[#0D0C0B] text-sm font-semibold hover:bg-[#E0C38A] disabled:opacity-60 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               Masuk ke Panel Admin
             </button>
+
+            {isDevOrPreview && (
+              <div className="pt-2 text-center border-t border-[#24211D]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAuthenticated({
+                      token: `demo-preview-${Date.now()}`,
+                      email: 'preview-admin@youthcreative.com',
+                      expiresAt: Date.now() + 24 * 3600 * 1000,
+                      configuredViaEnv: false,
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D4B475] hover:text-[#E0C38A] hover:underline cursor-pointer transition-colors py-1.5 px-3 rounded-lg hover:bg-[#D4B475]/10"
+                  title="Masuk mode preview untuk melihat tampilan dan fitur dashboard di AI Studio"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Lihat Preview Dashboard (Demo Mode)
+                </button>
+              </div>
+            )}
           </form>
         </div>
       </main>

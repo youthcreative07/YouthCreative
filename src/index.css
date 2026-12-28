@@ -467,6 +467,25 @@
 .yc-el-anim-spin-slow { animation: yc-el-spin-slow 12s linear infinite; will-change: transform; }
 .yc-el-anim-ken-burns { animation: yc-el-ken-burns 14s ease-in-out infinite; will-change: transform; }
 
+@keyframes yc-el-custom {
+  from {
+    opacity: var(--yc-from-op, 1);
+    transform: translate3d(var(--yc-from-x, 0px), var(--yc-from-y, 0px), 0) scale(var(--yc-from-scale, 1)) rotate(var(--yc-from-rot, 0deg));
+    filter: blur(var(--yc-from-blur, 0px));
+  }
+  to {
+    opacity: var(--yc-to-op, 1);
+    transform: translate3d(var(--yc-to-x, 0px), var(--yc-to-y, 0px), 0) scale(var(--yc-to-scale, 1)) rotate(var(--yc-to-rot, 0deg));
+    filter: blur(var(--yc-to-blur, 0px));
+  }
+}
+
+.yc-el-anim-custom {
+  animation-name: yc-el-custom;
+  animation-fill-mode: both;
+  will-change: transform, opacity, filter;
+}
+
 @keyframes yc-card-shimmer {
   0% {
     transform: translate3d(-120%, -15%, 0) rotate(18deg);
@@ -750,6 +769,7 @@
   .yc-el-anim-sway,
   .yc-el-anim-pulse-soft,
   .yc-el-anim-glow-pulse,
+  .yc-el-anim-custom,
   .yc-el-anim-spin-slow,
   .yc-el-anim-ken-burns {
     animation: none !important;

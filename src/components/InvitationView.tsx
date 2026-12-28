@@ -12,14 +12,22 @@ import {
   Instagram,
   MailOpen,
   MapPin,
+  MessageSquare,
   Pause,
   Play,
   QrCode,
   Send,
+  Share2,
   Video,
   X,
 } from 'lucide-react';
 import { audioEngine } from '../lib/audio';
+import {
+  buildShareMessage,
+  getAutoScrollPxPerSecond,
+  getVideoEmbedUrl,
+  resolveInvitationFeatures,
+} from '../lib/invitationFeatures';
 import { resolveThemeStationery } from '../lib/themeStationery';
 import {
   buildGoogleCalendarUrl,
@@ -29,8 +37,9 @@ import {
   formatIndonesianDate,
   formatShortDate,
 } from '../lib/storage';
-import type { AttendanceStatus, CanvasSectionId, Invitation, RsvpEntry, SectionDesignOverride, ThemeTemplate } from '../types';
+import type { AttendanceStatus, CanvasSectionId, Invitation, RsvpEntry, RsvpReply, SectionDesignOverride, ThemeTemplate } from '../types';
 import { BlockAnimInner, CanvasElementsOverlay, getBlockTransformStyle, getBlockTypographyStyle, resolveBodySectionOrder } from './CanvasElementRenderer';
+import { CustomFeaturePageView } from './CustomFeaturePageView';
 import {
   ADAT_CULTURAL_META,
   AdatCardArchCap,
@@ -63,6 +72,7 @@ interface InvitationViewProps {
   guestName: string;
   rsvps: RsvpEntry[];
   onSubmitRsvp: (entry: Omit<RsvpEntry, 'id' | 'createdAt'>) => void;
+  onReplyRsvp?: (rsvpId: string, reply: Omit<RsvpReply, 'id' | 'createdAt'>) => void;
   embedded?: boolean;
   externalCoverOpen?: boolean;
   onCoverOpenChange?: (open: boolean) => void;
@@ -70,7 +80,7 @@ interface InvitationViewProps {
   onPlayingChange?: (playing: boolean) => void;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onNavigateHome?: () => void;
-  focusSectionId?: CanvasSectionId | null;
+  focusSectionId?: CanvasSectionId | string | null;
 }
 
 interface CountdownParts {
@@ -148,6 +158,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   guestName,
   rsvps,
   onSubmitRsvp,
+  onReplyRsvp,
   embedded = false,
   externalCoverOpen,
   onCoverOpenChange,
@@ -159,6 +170,8 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 }) => {
   const [internalCoverOpen, setInternalCoverOpen] = useState(false);
   const [internalPlaying, setInternalPlaying] = useState(false);
+  const [isAutoScrolling, setIsAutoScrolling] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -173,8 +186,18 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   const [rsvpStatus, setRsvpStatus] = useState<AttendanceStatus>('Hadir');
   const [rsvpCount, setRsvpCount] = useState(1);
   const [rsvpMessage, setRsvpMessage] = useState('');
+  const [rsvpSticker, setRsvpSticker] = useState('');
   const [rsvpError, setRsvpError] = useState('');
   const [rsvpSuccess, setRsvpSuccess] = useState(false);
+
+  // Reply state
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyAuthor, setReplyAuthor] = useState(guestName || '');
+  const [replyText, setReplyText] = useState('');
+  const [replySticker, setReplySticker] = useState('');
+  const [localReplies, setLocalReplies] = useState<Record<string, RsvpReply[]>>({});
+
+  const feat = useMemo(() => resolveInvitationFeatures(invitation), [invitation]);
 
   const localScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollProgressRef = useRef(0);
@@ -182,7 +205,12 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   // IntersectionObserver root is only passed in embedded mode (nested scroller)
   const observerRootRef = embedded ? containerRef : undefined;
 
-  const isCoverOpen = externalCoverOpen !== undefined ? externalCoverOpen : internalCoverOpen;
+  const isCoverHidden = Boolean(theme.customDesign?.sections?.cover?.hidden);
+  const isCoverOpen = isCoverHidden
+    ? true
+    : externalCoverOpen !== undefined
+    ? externalCoverOpen
+    : internalCoverOpen;
   const isPlaying = externalPlaying !== undefined ? externalPlaying : internalPlaying;
 
   const setCoverOpen = (open: boolean) => {
@@ -268,6 +296,57 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
       }
     };
   }, [embedded]);
+
+  // Smooth auto-scroll engine driven by Canva Studio feature config
+  useEffect(() => {
+    if (!isAutoScrolling || !isCoverOpen || !feat.enableAutoScroll) {
+      return;
+    }
+    const scroller = embedded ? containerRef.current : null;
+    const speedPxPerSec = getAutoScrollPxPerSecond(feat.autoScrollSpeed);
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.08, (now - lastTime) / 1000);
+      lastTime = now;
+      const delta = speedPxPerSec * dt;
+
+      if (embedded && scroller) {
+        const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        if (scroller.scrollTop >= maxTop - 1) {
+          setIsAutoScrolling(false);
+          return;
+        }
+        scroller.scrollTop = Math.min(maxTop, scroller.scrollTop + delta);
+      } else {
+        const maxTop = Math.max(
+          0,
+          document.documentElement.scrollHeight - window.innerHeight
+        );
+        const current = window.scrollY || document.documentElement.scrollTop;
+        if (current >= maxTop - 1) {
+          setIsAutoScrolling(false);
+          return;
+        }
+        window.scrollTo({ top: Math.min(maxTop, current + delta), behavior: 'auto' });
+      }
+
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const stopOnUserInteraction = () => setIsAutoScrolling(false);
+    const eventTarget: EventTarget = embedded && scroller ? scroller : window;
+    eventTarget.addEventListener('wheel', stopOnUserInteraction, { passive: true });
+    eventTarget.addEventListener('touchstart', stopOnUserInteraction, { passive: true });
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      eventTarget.removeEventListener('wheel', stopOnUserInteraction);
+      eventTarget.removeEventListener('touchstart', stopOnUserInteraction);
+    };
+  }, [isAutoScrolling, isCoverOpen, embedded, containerRef, feat.enableAutoScroll, feat.autoScrollSpeed]);
 
   useEffect(() => {
     if (!focusSectionId || focusSectionId === 'cover' || !isCoverOpen) return;
@@ -378,9 +457,11 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
   const handleOpenInvitation = () => {
     setCoverOpen(true);
-    const started = audioEngine.start(invitation.music.preset, invitation.music.customUrl);
-    if (started) {
-      setPlaying(true);
+    if (feat.showMusic) {
+      const started = audioEngine.start(invitation.music.preset, invitation.music.customUrl);
+      if (started) {
+        setPlaying(true);
+      }
     }
   };
 
@@ -392,6 +473,26 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
       const started = audioEngine.start(invitation.music.preset, invitation.music.customUrl);
       setPlaying(started);
     }
+  };
+
+  const handleQuickShare = async () => {
+    const shareUrl = `${window.location.origin}/${invitation.slug}`;
+    const shareText = buildShareMessage(feat.shareMessageTemplate, invitation, shareUrl);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Undangan ${invitation.groom.nickname} & ${invitation.bride.nickname}`,
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fallback to clipboard copy if dismissed or unavailable
+      }
+    }
+    const ok = await copyTextToClipboard(shareText);
+    setShareFeedback(ok ? 'Tautan disalin!' : 'Gagal menyalin');
+    window.setTimeout(() => setShareFeedback(null), 2200);
   };
 
   const handleCopy = async (id: string, value: string) => {
@@ -422,16 +523,53 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
       status: rsvpStatus,
       guestCount: rsvpStatus === 'Hadir' ? Math.max(1, Math.min(5, rsvpCount)) : 0,
       message: rsvpMessage.trim(),
+      ...(feat.allowWishStickers && rsvpSticker ? { sticker: rsvpSticker } : {}),
     });
 
     setRsvpMessage('');
+    setRsvpSticker('');
     setRsvpSuccess(true);
     window.setTimeout(() => setRsvpSuccess(false), 3500);
   };
 
-  const handleScrollDownFromHero = () => {
-    const targetId = 'inv-sec-quote';
+  const handleReplySubmit = (rsvpId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    const author = replyAuthor.trim() || guestName.trim() || 'Tamu';
+    const message = replyText.trim();
+    if (!message) return;
+
+    const payload: Omit<RsvpReply, 'id' | 'createdAt'> = {
+      authorName: author,
+      message,
+      ...(feat.allowWishStickers && replySticker ? { sticker: replySticker } : {}),
+    };
+
+    if (onReplyRsvp) {
+      onReplyRsvp(rsvpId, payload);
+    } else {
+      const localItem: RsvpReply = {
+        ...payload,
+        id: `local-reply-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+      };
+      setLocalReplies((prev) => ({
+        ...prev,
+        [rsvpId]: [...(prev[rsvpId] ?? []), localItem],
+      }));
+    }
+
+    setReplyText('');
+    setReplySticker('');
+    setReplyingToId(null);
+  };
+
+  const handleScrollToSection = (sectionId: CanvasSectionId) => {
+    const targetId = `inv-sec-${sectionId}`;
     const scroller = embedded ? containerRef.current : null;
+    if (sectionId === 'cover') {
+      setCoverOpen(false);
+      return;
+    }
     if (embedded && scroller) {
       const el = scroller.querySelector(`#${targetId}`);
       if (el instanceof HTMLElement) {
@@ -440,6 +578,20 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
     } else {
       document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
     }
+  };
+
+  const handleScrollDownFromHero = () => handleScrollToSection('quote');
+
+  const widgetOverlayProps = {
+    invitation,
+    theme,
+    guestName: displayGuest,
+    isPlaying,
+    isAutoScrolling,
+    onToggleMusic: handleToggleMusic,
+    onToggleAutoScroll: () => setIsAutoScrolling((prev) => !prev),
+    onQuickShare: () => void handleQuickShare(),
+    onScrollToSection: handleScrollToSection,
   };
 
   const rootHeightClass = embedded
@@ -540,6 +692,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
       </div>
 
       {/* Opening Cover Screen — matched identically to catalog mockup stationery */}
+      {!isCoverHidden && (
       <div
         className={`${embedded ? 'absolute' : 'fixed'} inset-0 z-40 overflow-hidden`}
         style={coverTransitionStyle}
@@ -687,6 +840,24 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                         />
                       </div>
                     </div>
+                  ) : stationery.portraitFrameStyle === 'none' ? (
+                    <div
+                      className={`${embedded ? 'w-36 h-44' : 'w-44 h-52 sm:w-48 sm:h-56'} rounded-2xl overflow-hidden shadow-sm`}
+                      style={{
+                        backgroundColor: pBlk?.bgColor ?? p.surface,
+                        ...coverRadius,
+                      }}
+                    >
+                      <div className="w-full h-full rounded-2xl overflow-hidden" style={coverRadius}>
+                        <ResilientImage
+                          src={coverPortraitSrc}
+                          alt={`Potret ${invitation.groom.nickname} & ${invitation.bride.nickname}`}
+                          className="w-full h-full object-cover"
+                          fallbackBg={p.surfaceAlt}
+                          fallbackText={p.muted}
+                        />
+                      </div>
+                    </div>
                   ) : (
                     <div
                       className={`${embedded ? 'w-36 h-44' : 'w-44 h-52 sm:w-48 sm:h-56'} rounded-t-full p-[2px] shadow-sm`}
@@ -782,12 +953,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 sectionId="cover"
                 textColor={secCover.textColor ?? p.text}
                 accentColor={secCover.accentColor ?? p.accent}
+                {...widgetOverlayProps}
               />
             </div>
           );
         })()}
         </div>
       </div>
+      )}
 
       {/* Main Scrollable Invitation Body */}
       <div
@@ -1033,6 +1206,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             sectionId="hero"
             textColor={secHero.textColor ?? p.text}
             accentColor={secHero.accentColor ?? p.accent}
+            {...widgetOverlayProps}
           />
         </section>
           );
@@ -1197,6 +1371,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="quote"
               textColor={secQuote.textColor ?? p.text}
               accentColor={secQuote.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -1511,6 +1686,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="couple"
               textColor={secCouple.textColor ?? p.text}
               accentColor={secCouple.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -1530,7 +1706,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           countdown: (
           <>
           {/* Section 4: Countdown & Simpan ke Kalender */}
-          {!secCountdown.hidden && (
+          {!secCountdown.hidden && (feat.showCountdown || feat.showSaveCalendar) && (
           <section
             id="inv-sec-countdown"
             className="relative py-18 sm:py-24 text-center border-b overflow-hidden"
@@ -1584,7 +1760,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               </div>
             )}
 
-            {!blkHidden(secCountdown, 'timer') && (() => {
+            {feat.showCountdown && !blkHidden(secCountdown, 'timer') && (() => {
               const customLabels = (blk(secCountdown, 'timer')?.text ?? '')
                 .split(',')
                 .map((s) => s.trim())
@@ -1680,7 +1856,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               );
             })()}
 
-            {!blkHidden(secCountdown, 'actions') && (
+            {feat.showSaveCalendar && !blkHidden(secCountdown, 'actions') && (
             <div style={blkStyle(secCountdown, 'actions')}>
             <BlockAnimInner block={blk(secCountdown, 'actions')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
@@ -1707,7 +1883,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 }}
               >
                 {!blk(secCountdown, 'actions')?.hideIcon && <CalendarPlus className="w-4 h-4" />}
-                {blk(secCountdown, 'actions')?.text?.trim() || 'Simpan ke Google Calendar'}
+                {blk(secCountdown, 'actions')?.text?.trim() || feat.calendarButtonLabel}
               </a>
               <button
                 type="button"
@@ -1721,7 +1897,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 }}
               >
                 {!blk(secCountdown, 'actions')?.hideIcon && <Download className="w-4 h-4" />}
-                {blk(secCountdown, 'actions')?.subtext?.trim() || 'Unduh File .ics'}
+                {blk(secCountdown, 'actions')?.subtext?.trim() || feat.icsButtonLabel}
               </button>
             </ScrollReveal>
             </BlockAnimInner>
@@ -1733,6 +1909,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="countdown"
               textColor={secCountdown.textColor ?? p.text}
               accentColor={secCountdown.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -1869,18 +2046,20 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                         </p>
                       </div>
                     </div>
-                    <div className="pt-2">
-                      <a
-                        href={eventItem.mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs font-medium border w-full transition-colors duration-300 hover:opacity-80 whitespace-nowrap"
-                        style={{ borderColor: evBlk?.borderColor ?? p.border, color: evBlk?.color ?? p.text }}
-                      >
-                        <MapPin className="w-3.5 h-3.5" />
-                        {evBlk?.buttonText?.trim() || 'Buka Google Maps'}
-                      </a>
-                    </div>
+                    {feat.showMapsButton && (
+                      <div className="pt-2">
+                        <a
+                          href={eventItem.mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg text-xs font-medium border w-full transition-colors duration-300 hover:opacity-80 whitespace-nowrap"
+                          style={{ borderColor: evBlk?.borderColor ?? p.border, color: evBlk?.color ?? p.text }}
+                        >
+                          <MapPin className="w-3.5 h-3.5" />
+                          {evBlk?.buttonText?.trim() || feat.mapsButtonLabel}
+                        </a>
+                      </div>
+                    )}
                   </div>
                   </BlockAnimInner>
                   </div>
@@ -1926,8 +2105,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               })}
             </div>
 
-            {/* Live Stream & QR Check-in for Exclusive */}
-            {!blkHidden(secEvents, 'qr') && (invitation.liveStreamUrl || invitation.packageTier === 'Eksklusif') && (() => {
+            {/* Live Stream & QR Check-in controlled by Canva Studio Features */}
+            {!blkHidden(secEvents, 'qr') &&
+              (feat.showQrCheckin || (feat.showLiveStream && invitation.liveStreamUrl.trim())) &&
+              (() => {
               const qrBlk = blk(secEvents, 'qr');
               const showQrOrnaments = secShowOrnaments(secEvents) && !qrBlk?.hideIcon;
               const qrCard = (
@@ -1961,12 +2142,12 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       style={{ color: qrBlk?.color ?? accentTextColor }}
                     >
                       <QrCode className="w-4 h-4" />
-                      {qrBlk?.text?.trim() || `Kartu Akses Tamu — ${displayGuest}`}
+                      {qrBlk?.text?.trim() || (feat.showQrCheckin ? `${feat.qrCheckinLabel} — ${displayGuest}` : feat.liveStreamLabel)}
                     </div>
                     <p className="text-xs leading-relaxed" style={qrBlk?.color ? { color: qrBlk.color } : mutedStyle}>
-                      {qrBlk?.subtext?.trim() || 'Tunjukkan kode QR ini di meja registrasi untuk proses check-in yang cepat dan nyaman.'}
+                      {qrBlk?.subtext?.trim() || feat.qrCheckinNote}
                     </p>
-                    {invitation.liveStreamUrl && (
+                    {feat.showLiveStream && invitation.liveStreamUrl.trim() && (
                       <div className="pt-1">
                         <a
                           href={invitation.liveStreamUrl}
@@ -1976,13 +2157,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                           style={{ color: accentTextColor }}
                         >
                           <Video className="w-3.5 h-3.5" />
-                          {qrBlk?.buttonText?.trim() || 'Tautan Live Streaming Acara'}
+                          {qrBlk?.buttonText?.trim() || feat.liveStreamLabel}
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       </div>
                     )}
                   </div>
 
+                  {feat.showQrCheckin && (
                   <div
                     className="p-3 bg-white rounded-xl border shrink-0 transition-transform duration-500 hover:scale-105 shadow-md"
                     style={{
@@ -2014,6 +2196,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       )}
                     </svg>
                   </div>
+                  )}
                 </div>
                 </BlockAnimInner>
                 </div>
@@ -2050,12 +2233,68 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 </ScrollReveal>
               );
             })()}
+
+            {/* Pre-wedding Video Card controlled by Canva Studio Features */}
+            {feat.showPreweddingVideo && feat.preweddingVideoUrl.trim() && (() => {
+              const embedUrl = getVideoEmbedUrl(feat.preweddingVideoUrl);
+              return (
+                <div
+                  className="mt-6 rounded-2xl border p-4 sm:p-5 space-y-3 shadow-md"
+                  style={{
+                    backgroundColor: secEvents.cardBg ?? p.surface,
+                    borderColor: secEvents.cardBorderColor ?? p.border,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p
+                      className="inline-flex items-center gap-2 text-xs font-semibold"
+                      style={{ color: accentTextColor }}
+                    >
+                      <Video className="w-4 h-4" />
+                      {feat.preweddingVideoLabel}
+                    </p>
+                    <a
+                      href={feat.preweddingVideoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] underline underline-offset-4 hover:opacity-75"
+                      style={{ color: accentTextColor }}
+                    >
+                      Buka Link <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  {embedUrl ? (
+                    <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black/90">
+                      <iframe
+                        src={embedUrl}
+                        title={feat.preweddingVideoLabel}
+                        className="w-full h-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    </div>
+                  ) : (
+                    <a
+                      href={feat.preweddingVideoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium border"
+                      style={{ borderColor: p.border, color: p.text }}
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      Tonton {feat.preweddingVideoLabel}
+                    </a>
+                  )}
+                </div>
+              );
+            })()}
             </div>
             <CanvasElementsOverlay
               elements={customElements}
               sectionId="events"
               textColor={secEvents.textColor ?? p.text}
               accentColor={secEvents.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -2109,7 +2348,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
                 style={blkTypo(secGallery, 'header')}
               >
-                {blk(secGallery, 'header')?.text?.trim() || secGallery.heading?.trim() || 'Love Story & Galeri'}
+                {blk(secGallery, 'header')?.text?.trim() || secGallery.heading?.trim() || feat.loveStoryHeading}
               </h3>
               {(blk(secGallery, 'header')?.extraText?.trim() || secGallery.description?.trim()) && (
                 <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: secGallery.mutedColor ?? p.muted }}>
@@ -2121,7 +2360,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             </div>
             )}
 
-            {!blkHidden(secGallery, 'story') && invitation.loveStory.length > 0 && (() => {
+            {feat.showLoveStory && !blkHidden(secGallery, 'story') && invitation.loveStory.length > 0 && (() => {
               const storyBlk = blk(secGallery, 'story');
               return (
               <div
@@ -2184,9 +2423,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               );
             })()}
 
-            {!blkHidden(secGallery, 'grid') && (() => {
+            {feat.showGallery && !blkHidden(secGallery, 'grid') && (() => {
               const gridBlk = blk(secGallery, 'grid');
-              const photos = gridBlk?.images !== undefined ? gridBlk.images : invitation.galleryPhotos;
+              const rawPhotos = gridBlk?.images !== undefined ? gridBlk.images : invitation.galleryPhotos;
+              const photos = rawPhotos.slice(0, feat.galleryLimit);
               if (photos.length === 0) return null;
               return (
               <div style={blkStyle(secGallery, 'grid')}>
@@ -2262,6 +2502,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="gallery"
               textColor={secGallery.textColor ?? p.text}
               accentColor={secGallery.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -2307,7 +2548,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
                 style={blkTypo(secGift, 'header')}
               >
-                {blk(secGift, 'header')?.text?.trim() || secGift.heading?.trim() || 'Amplop Digital & Kado'}
+                {blk(secGift, 'header')?.text?.trim() || secGift.heading?.trim() || feat.envelopeHeading}
               </h3>
               {adatRegion && secShowOrnaments(secGift) && (
                 <AdatSectionDivider
@@ -2326,7 +2567,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
             )}
 
             <div className="grid gap-4 max-w-xl mx-auto">
-              {!blkHidden(secGift, 'banks') && (
+              {feat.showDigitalEnvelope && !blkHidden(secGift, 'banks') && (
               <div style={blkStyle(secGift, 'banks')}>
               <BlockAnimInner block={blk(secGift, 'banks')} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="grid gap-4">
               {invitation.bankAccounts.map((bank, idx) => {
@@ -2379,7 +2620,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       }}
                     >
                       {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      {isCopied ? 'Tersalin' : (banksBlk?.text?.trim() || 'Salin Rekening')}
+                      {isCopied ? 'Tersalin' : (banksBlk?.text?.trim() || feat.envelopeCopyLabel)}
                     </button>
                   </div>
                 );
@@ -2420,7 +2661,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               </div>
               )}
 
-              {!blkHidden(secGift, 'address') && invitation.giftAddress.address && (() => {
+              {feat.showGiftRegistry && !blkHidden(secGift, 'address') && invitation.giftAddress.address && (() => {
                 const addrBlk = blk(secGift, 'address');
                 const showGiftOrn = secShowOrnaments(secGift);
                 const recipientDisplay = addrBlk?.extraText?.trim() || `${invitation.giftAddress.recipient} · ${invitation.giftAddress.phone}`;
@@ -2453,13 +2694,18 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                         <Gift className="w-4 h-4 mt-0.5 shrink-0" style={{ color: addrBlk?.color ?? p.accent }} />
                       )}
                       <div className="space-y-1">
-                        <p className="text-sm font-medium">{addrBlk?.text?.trim() || 'Kirim Kado Fisik'}</p>
+                        <p className="text-sm font-medium">{addrBlk?.text?.trim() || feat.giftRegistryHeading}</p>
                         <p className="text-xs" style={addrBlk?.color ? { color: addrBlk.color } : mutedStyle}>
                           {recipientDisplay}
                         </p>
                         <p className="text-xs leading-relaxed" style={addrBlk?.color ? { color: addrBlk.color } : mutedStyle}>
                           {addressDisplay}
                         </p>
+                        {feat.giftRegistryNote && (
+                          <p className="text-[11px] italic pt-0.5" style={{ color: p.accent }}>
+                            {feat.giftRegistryNote}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <button
@@ -2482,7 +2728,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      {copiedId === 'gift-address' ? 'Alamat Tersalin' : (addrBlk?.buttonText?.trim() || 'Salin Alamat')}
+                      {copiedId === 'gift-address' ? 'Alamat Tersalin' : (addrBlk?.buttonText?.trim() || feat.giftCopyLabel)}
                     </button>
                   </div>
                   </BlockAnimInner>
@@ -2526,6 +2772,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="gift"
               textColor={secGift.textColor ?? p.text}
               accentColor={secGift.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -2545,7 +2792,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           rsvp: (
           <>
           {/* Section 8: RSVP & Ucapan */}
-          {!secRsvp.hidden && (
+          {feat.showRsvp && !secRsvp.hidden && (
           <section
             id="inv-sec-rsvp"
             className="relative py-18 sm:py-24 overflow-hidden"
@@ -2573,13 +2820,13 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 className="text-xs tracking-[0.22em] uppercase"
                 style={{ color: blk(secRsvp, 'header')?.color ?? secRsvp.accentColor ?? p.accent, fontFamily: blk(secRsvp, 'header')?.fontFamily }}
               >
-                {blk(secRsvp, 'header')?.subtext?.trim() || secRsvp.eyebrow?.trim() || 'Konfirmasi Kehadiran'}
+                {blk(secRsvp, 'header')?.subtext?.trim() || secRsvp.eyebrow?.trim() || feat.rsvpSubtitle}
               </p>
               <h3
                 className={`font-display ${adatStage ? adatStage.headingClass : ''} ${embedded ? 'text-3xl' : 'text-4xl'}`}
                 style={blkTypo(secRsvp, 'header')}
               >
-                {blk(secRsvp, 'header')?.text?.trim() || secRsvp.heading?.trim() || 'RSVP & Ucapan'}
+                {blk(secRsvp, 'header')?.text?.trim() || secRsvp.heading?.trim() || feat.rsvpHeading}
               </h3>
               <p className="text-xs font-mono-data" style={{ color: secRsvp.mutedColor ?? p.muted }}>
                 {blk(secRsvp, 'header')?.extraText?.trim() || `${invitationRsvps.length} ucapan · ${attendingCount} tamu konfirmasi hadir`}
@@ -2693,6 +2940,36 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     />
                   </div>
 
+                  {feat.allowWishStickers && feat.wishStickers.length > 0 && (
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium" style={rsvpLabelStyle}>
+                        Stiker Ucapan (opsional)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {feat.wishStickers.map((stk) => {
+                          const selected = rsvpSticker === stk;
+                          return (
+                            <button
+                              key={stk}
+                              type="button"
+                              onClick={() => setRsvpSticker(selected ? '' : stk)}
+                              className={`px-2.5 py-1 rounded-lg border text-base transition-transform cursor-pointer ${
+                                selected ? 'scale-110 shadow-sm' : 'opacity-80 hover:opacity-100'
+                              }`}
+                              style={{
+                                borderColor: selected ? p.accent : rsvpBorder,
+                                backgroundColor: selected ? `${p.accent}22` : 'transparent',
+                              }}
+                              aria-label={`Pilih stiker ${stk}`}
+                            >
+                              {stk}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {rsvpError && (
                     <p className="text-xs text-rose-600">{rsvpError}</p>
                   )}
@@ -2711,7 +2988,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                     style={{ backgroundColor: p.accent, color: p.accentInk }}
                   >
                     <Send className="w-4 h-4" />
-                    {rsvpBlk?.text?.trim() || 'Kirim RSVP & Ucapan'}
+                    {rsvpBlk?.text?.trim() || feat.rsvpButtonLabel}
                   </button>
                 </form>
                 </BlockAnimInner>
@@ -2774,10 +3051,15 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                 </ScrollReveal>
               ) : (
                 invitationRsvps.map((item, idx) => {
+                  const combinedReplies = [...(item.replies ?? []), ...(localReplies[item.id] ?? [])];
+                  const isReplying = replyingToId === item.id;
                   const wishArticle = (
-                    <article className="py-5 space-y-1.5" style={{ borderColor: wishesBlk?.borderColor ?? p.border }}>
+                    <article className="py-5 space-y-2" style={{ borderColor: wishesBlk?.borderColor ?? p.border }}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-medium" style={blkTypo(secRsvp, 'wishes')}>{item.guestName}</p>
+                        <p className="text-sm font-medium flex items-center gap-1.5" style={blkTypo(secRsvp, 'wishes')}>
+                          {item.sticker && <span className="text-base leading-none">{item.sticker}</span>}
+                          <span>{item.guestName}</span>
+                        </p>
                         <span className="text-xs" style={wishesBlk?.color ? { color: wishesBlk.color } : mutedStyle}>
                           {item.status}
                           {item.status === 'Hadir' ? ` · ${item.guestCount} tamu` : ''}
@@ -2786,6 +3068,98 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
                       <p className="text-xs sm:text-sm leading-relaxed" style={wishesBlk?.color ? { color: wishesBlk.color } : mutedStyle}>
                         {item.message}
                       </p>
+
+                      {combinedReplies.length > 0 && (
+                        <div
+                          className="mt-2 ml-3 pl-3 border-l-2 space-y-2"
+                          style={{ borderColor: `${p.accent}66` }}
+                        >
+                          {combinedReplies.map((rep) => (
+                            <div key={rep.id} className="space-y-0.5">
+                              <p className="text-[11px] font-semibold flex items-center gap-1" style={{ color: accentTextColor }}>
+                                {rep.sticker && <span>{rep.sticker}</span>}
+                                {rep.authorName}
+                              </p>
+                              <p className="text-xs leading-relaxed" style={mutedStyle}>
+                                {rep.message}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {feat.allowWishReply && (
+                        <div className="pt-1">
+                          {!isReplying ? (
+                            <button
+                              type="button"
+                              onClick={() => setReplyingToId(item.id)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline cursor-pointer"
+                              style={{ color: accentTextColor }}
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              {feat.replyButtonLabel}
+                            </button>
+                          ) : (
+                            <form
+                              onSubmit={(e) => handleReplySubmit(item.id, e)}
+                              className="mt-2 p-2.5 rounded-xl border space-y-2"
+                              style={{ borderColor: p.border, backgroundColor: p.surface }}
+                            >
+                              <input
+                                type="text"
+                                value={replyAuthor}
+                                onChange={(e) => setReplyAuthor(e.target.value)}
+                                placeholder="Nama Anda"
+                                className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-transparent"
+                                style={{ borderColor: p.border, color: p.text }}
+                              />
+                              <input
+                                type="text"
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                                placeholder="Tulis balasan ucapan..."
+                                className="w-full px-2.5 py-1.5 rounded-lg border text-xs bg-transparent"
+                                style={{ borderColor: p.border, color: p.text }}
+                              />
+                              {feat.allowWishStickers && feat.wishStickers.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {feat.wishStickers.slice(0, 6).map((stk) => (
+                                    <button
+                                      key={stk}
+                                      type="button"
+                                      onClick={() => setReplySticker(replySticker === stk ? '' : stk)}
+                                      className={`px-1.5 py-0.5 rounded border text-sm cursor-pointer ${
+                                        replySticker === stk ? 'scale-110' : 'opacity-75'
+                                      }`}
+                                      style={{ borderColor: replySticker === stk ? p.accent : p.border }}
+                                    >
+                                      {stk}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="submit"
+                                  className="px-3 py-1 rounded-lg text-[11px] font-medium cursor-pointer"
+                                  style={{ backgroundColor: p.accent, color: p.accentInk }}
+                                >
+                                  Kirim Balasan
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setReplyingToId(null)}
+                                  className="px-2 py-1 text-[11px] cursor-pointer"
+                                  style={mutedStyle}
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+                      )}
                     </article>
                   );
                   if (adatRegion) {
@@ -2827,6 +3201,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="rsvp"
               textColor={secRsvp.textColor ?? p.text}
               accentColor={secRsvp.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </section>
           )}
@@ -2983,15 +3358,52 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
               sectionId="footer"
               textColor={secFooter.textColor ?? p.text}
               accentColor={secFooter.accentColor ?? p.accent}
+              {...widgetOverlayProps}
             />
           </footer>
           )}
           </>
           ),
           };
-          return bodyOrder.map((secId) => (
-            <React.Fragment key={secId}>{bodySections[secId]}</React.Fragment>
-          ));
+          const customPagesNodes = (customDesign.customPages ?? [])
+            .filter((cp) => !cp.hidden)
+            .map((cp) => (
+              <div key={cp.id} className="relative">
+                <CustomFeaturePageView
+                  page={cp}
+                  invitation={invitation}
+                  theme={theme}
+                  guestName={displayGuest}
+                  embedded={embedded}
+                  isPlaying={isPlaying}
+                  isAutoScrolling={isAutoScrolling}
+                  onToggleMusic={handleToggleMusic}
+                  onToggleAutoScroll={() => setIsAutoScrolling((prev) => !prev)}
+                  onQuickShare={() => void handleQuickShare()}
+                  onScrollToSection={handleScrollToSection}
+                  onOpenLightbox={(url) => setLightboxUrl(url)}
+                />
+                <CanvasElementsOverlay
+                  elements={customElements}
+                  sectionId={cp.id}
+                  textColor={cp.textColor ?? p.text}
+                  accentColor={cp.accentColor ?? p.accent}
+                  {...widgetOverlayProps}
+                />
+              </div>
+            ));
+          const orderedNodes = bodyOrder.map((secId) => {
+            if (secId === 'footer') {
+              return (
+                <React.Fragment key={secId}>
+                  {customPagesNodes}
+                  {bodySections[secId]}
+                </React.Fragment>
+              );
+            }
+            return <React.Fragment key={secId}>{bodySections[secId]}</React.Fragment>;
+          });
+          return orderedNodes;
           })()}
           </div>
           {adatRegion && secShowOrnaments(secFooter) && (
@@ -3004,44 +3416,102 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         </div>
       </div>
 
-      {/* Floating Music Control with Acoustic Ripple Rings */}
-      <button
-        type="button"
-        onClick={handleToggleMusic}
+      {/* Floating Controls: Auto Scroll, Quick Share, & Music */}
+      <div
         className={`${
           embedded ? 'absolute bottom-4 right-4' : 'fixed bottom-5 right-5'
-        } z-30 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full border shadow-md ${
-          adatRegion ? '' : 'backdrop-blur-md'
-        } transition-transform duration-300 hover:scale-105 cursor-pointer`}
-        style={{
-          backgroundColor: p.isDark ? 'rgba(20,18,16,0.94)' : 'rgba(255,253,249,0.96)',
-          borderColor: isPlaying ? p.accent : adatRegion ? `${p.accent}80` : p.border,
-          color: p.text,
-        }}
-        aria-label={isPlaying ? 'Jeda musik latar' : 'Putar musik latar'}
-        title={invitation.music.title}
+        } z-30 flex items-center gap-2`}
       >
-        {isPlaying && (
-          <>
-            <span
-              className="music-ripple-ring"
-              style={{ borderColor: p.accent }}
-              aria-hidden="true"
-            />
-            <span
-              className="music-ripple-ring music-ripple-ring-delayed"
-              style={{ borderColor: p.accent }}
-              aria-hidden="true"
-            />
-          </>
+        {feat.enableAutoScroll && isCoverOpen && (
+          <button
+            type="button"
+            onClick={() => setIsAutoScrolling((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-full border shadow-md ${
+              adatRegion ? '' : 'backdrop-blur-md'
+            } transition-transform duration-300 hover:scale-105 cursor-pointer whitespace-nowrap`}
+            style={{
+              backgroundColor: isAutoScrolling
+                ? p.accent
+                : p.isDark
+                  ? 'rgba(20,18,16,0.94)'
+                  : 'rgba(255,253,249,0.96)',
+              borderColor: isAutoScrolling ? p.accent : p.border,
+              color: isAutoScrolling ? p.accentInk : p.text,
+            }}
+            aria-label={isAutoScrolling ? 'Hentikan auto scroll' : feat.autoScrollLabel}
+            title={`${feat.autoScrollLabel} (${feat.autoScrollSpeed})`}
+          >
+            {isAutoScrolling ? <Pause className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {!embedded && (
+              <span className="text-xs font-medium pr-0.5">
+                {isAutoScrolling ? 'Stop' : feat.autoScrollLabel}
+              </span>
+            )}
+          </button>
         )}
-        <span className={isPlaying ? 'animate-spin-slow inline-flex' : 'inline-flex'}>
-          {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-        </span>
-        {!embedded && (
-          <span className="text-xs font-medium pr-0.5">{isPlaying ? 'Jeda' : 'Musik'}</span>
+
+        {feat.showShareButton && isCoverOpen && (
+          <button
+            type="button"
+            onClick={() => void handleQuickShare()}
+            className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-full border shadow-md ${
+              adatRegion ? '' : 'backdrop-blur-md'
+            } transition-transform duration-300 hover:scale-105 cursor-pointer whitespace-nowrap`}
+            style={{
+              backgroundColor: p.isDark ? 'rgba(20,18,16,0.94)' : 'rgba(255,253,249,0.96)',
+              borderColor: shareFeedback ? p.accent : p.border,
+              color: p.text,
+            }}
+            aria-label={feat.shareButtonLabel}
+            title={feat.shareButtonLabel}
+          >
+            {shareFeedback ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+            {!embedded && (
+              <span className="text-xs font-medium pr-0.5">
+                {shareFeedback || feat.shareButtonLabel}
+              </span>
+            )}
+          </button>
         )}
-      </button>
+
+        {feat.showMusic && (
+          <button
+            type="button"
+            onClick={handleToggleMusic}
+            className={`relative inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full border shadow-md ${
+              adatRegion ? '' : 'backdrop-blur-md'
+            } transition-transform duration-300 hover:scale-105 cursor-pointer`}
+            style={{
+              backgroundColor: p.isDark ? 'rgba(20,18,16,0.94)' : 'rgba(255,253,249,0.96)',
+              borderColor: isPlaying ? p.accent : adatRegion ? `${p.accent}80` : p.border,
+              color: p.text,
+            }}
+            aria-label={isPlaying ? 'Jeda musik latar' : 'Putar musik latar'}
+            title={invitation.music.title}
+          >
+            {isPlaying && (
+              <>
+                <span
+                  className="music-ripple-ring"
+                  style={{ borderColor: p.accent }}
+                  aria-hidden="true"
+                />
+                <span
+                  className="music-ripple-ring music-ripple-ring-delayed"
+                  style={{ borderColor: p.accent }}
+                  aria-hidden="true"
+                />
+              </>
+            )}
+            <span className={isPlaying ? 'animate-spin-slow inline-flex' : 'inline-flex'}>
+              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </span>
+            {!embedded && (
+              <span className="text-xs font-medium pr-0.5">{isPlaying ? 'Jeda' : feat.musicLabel}</span>
+            )}
+          </button>
+        )}
+      </div>
 
       {/* Gallery Lightbox */}
       {lightboxUrl && (

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import { createClient } from '@supabase/supabase-js';
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
 
@@ -159,6 +160,131 @@ function verifyBearerToken(authHeader) {
     return { jti: payload.jti, email: payload.email, exp: payload.exp };
   } catch {
     return null;
+  }
+}
+
+function getServerSupabase() {
+  const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!rawUrl || !serviceKey || rawUrl.includes('your-project.supabase.co')) {
+    return null;
+  }
+  return createClient(rawUrl, serviceKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
+function sha256Hex(value) {
+  return crypto.createHash('sha256').update(String(value ?? ''), 'utf8').digest('hex');
+}
+
+function createClientSessionToken(eventId, slug, accessToken) {
+  const jti = crypto.randomBytes(24).toString('hex');
+  const exp = Date.now() + SESSION_TTL_MS;
+  const tokenDigest = sha256Hex(accessToken);
+  const payloadB64 = Buffer.from(
+    JSON.stringify({ type: 'client', jti, eventId: String(eventId), slug: String(slug), tokenDigest, exp }),
+    'utf8'
+  ).toString('base64url');
+  const sigB64 = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return { clientToken: `${payloadB64}.${sigB64}`, expiresAt: exp };
+}
+
+function verifyClientBearerToken(authHeader) {
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+
+  const [payloadB64, sigB64] = parts;
+  if (!payloadB64 || !sigB64) return null;
+
+  const expectedSigB64 = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+
+  if (!verifyStringsTimingSafe(sigB64, expectedSigB64)) return null;
+
+  try {
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (
+      payload.type !== 'client' ||
+      typeof payload.eventId !== 'string' ||
+      typeof payload.slug !== 'string' ||
+      typeof payload.tokenDigest !== 'string' ||
+      typeof payload.exp !== 'number'
+    ) {
+      return null;
+    }
+    if (payload.exp <= Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveAuthorizedClientEvent(req, res) {
+  const supabaseAdmin = getServerSupabase();
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      unconfigured: true,
+      error: 'Konfigurasi server Supabase belum tersedia.',
+    });
+    return null;
+  }
+
+  const session = verifyClientBearerToken(req.headers.authorization);
+  if (!session) {
+    res.status(401).json({ error: 'Sesi Magic Link tidak valid atau telah berakhir.' });
+    return null;
+  }
+
+  const { data: eventRow, error } = await supabaseAdmin
+    .from('events')
+    .select('*')
+    .eq('id', session.eventId)
+    .maybeSingle();
+
+  if (error || !eventRow || eventRow.token_enabled !== true || !eventRow.access_token) {
+    res.status(401).json({ error: 'Tautan akses pribadi telah dinonaktifkan oleh admin.' });
+    return null;
+  }
+
+  if (!verifyStringsTimingSafe(sha256Hex(eventRow.access_token), session.tokenDigest)) {
+    res.status(401).json({ error: 'Token akses telah di-reset. Gunakan tautan terbaru dari admin.' });
+    return null;
+  }
+
+  return { supabaseAdmin, session, eventRow };
+}
+
+function sanitizeEventForClient(eventRow) {
+  if (!eventRow || typeof eventRow !== 'object') return null;
+  const copy = { ...eventRow };
+  delete copy.access_token;
+  return copy;
+}
+
+function isValidRemoteHttpUrl(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
   }
 }
 
@@ -491,6 +617,263 @@ export function createApiApp() {
       email: updated.email || 'admin',
       expiresAt: exp,
     });
+  });
+
+  // Server-side Client Magic Link Verification (?token=...)
+  app.post('/api/client/verify-token', async (req, res) => {
+    const rl = checkRateLimit(req);
+    if (!rl.allowed) {
+      res.status(429).json({
+        error: `Terlalu banyak percobaan. Silakan coba lagi dalam ${Math.ceil(rl.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
+
+    const supabaseAdmin = getServerSupabase();
+    if (!supabaseAdmin) {
+      res.status(503).json({
+        unconfigured: true,
+        error: 'Konfigurasi server Supabase belum aktif.',
+      });
+      return;
+    }
+
+    const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const rawSlug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
+
+    if (!rawToken || rawToken.length < 4 || rawToken.length > 200) {
+      recordFailedAttempt(req);
+      res.status(400).json({ error: 'Token akses tidak valid.' });
+      return;
+    }
+
+    let query = supabaseAdmin
+      .from('events')
+      .select('*')
+      .eq('access_token', rawToken)
+      .eq('token_enabled', true);
+
+    if (rawSlug && rawSlug.length <= 120) {
+      query = query.eq('slug', rawSlug);
+    }
+
+    const { data: eventRow, error } = await query.maybeSingle();
+    if (error || !eventRow || !eventRow.access_token) {
+      recordFailedAttempt(req);
+      res.status(401).json({
+        error: 'Tautan akses pribadi tidak ditemukan atau sudah dinonaktifkan admin.',
+      });
+      return;
+    }
+
+    if (!verifyStringsTimingSafe(String(eventRow.access_token), rawToken)) {
+      recordFailedAttempt(req);
+      res.status(401).json({ error: 'Tautan akses pribadi tidak valid.' });
+      return;
+    }
+
+    clearRateLimit(req);
+
+    const { data: guestRows } = await supabaseAdmin
+      .from('guests')
+      .select('*')
+      .eq('event_id', eventRow.id)
+      .order('created_at', { ascending: false });
+
+    const { clientToken, expiresAt } = createClientSessionToken(
+      eventRow.id,
+      eventRow.slug,
+      eventRow.access_token
+    );
+
+    res.json({
+      clientToken,
+      expiresAt,
+      event: sanitizeEventForClient(eventRow),
+      guests: Array.isArray(guestRows) ? guestRows : [],
+    });
+  });
+
+  // Scoped Client Workspace Read (authenticated via Magic Link Bearer session)
+  app.get('/api/client/event', async (req, res) => {
+    const ctx = await resolveAuthorizedClientEvent(req, res);
+    if (!ctx) return;
+
+    const { data: guestRows } = await ctx.supabaseAdmin
+      .from('guests')
+      .select('*')
+      .eq('event_id', ctx.eventRow.id)
+      .order('created_at', { ascending: false });
+
+    res.json({
+      event: sanitizeEventForClient(ctx.eventRow),
+      guests: Array.isArray(guestRows) ? guestRows : [],
+    });
+  });
+
+  // Save Cloudinary gallery_urls array to events table
+  app.patch('/api/client/event/gallery', async (req, res) => {
+    const ctx = await resolveAuthorizedClientEvent(req, res);
+    if (!ctx) return;
+
+    const rawUrls = req.body?.gallery_urls;
+    if (!Array.isArray(rawUrls) || rawUrls.length > 40) {
+      res.status(400).json({ error: 'Daftar URL galeri tidak valid.' });
+      return;
+    }
+
+    const cleanUrls = rawUrls
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter((u) => u.length > 0);
+
+    if (cleanUrls.some((u) => !isValidRemoteHttpUrl(u))) {
+      res.status(400).json({
+        error: 'Semua foto galeri harus berupa tautan gambar HTTPS/HTTP yang valid (Cloudinary).',
+      });
+      return;
+    }
+
+    const { error } = await ctx.supabaseAdmin
+      .from('events')
+      .update({ gallery_urls: cleanUrls, updated_at: new Date().toISOString() })
+      .eq('id', ctx.eventRow.id);
+
+    if (error) {
+      res.status(500).json({ error: 'Gagal menyimpan daftar foto galeri ke database.' });
+      return;
+    }
+
+    res.json({ ok: true, gallery_urls: cleanUrls });
+  });
+
+  // Scoped Guest Create
+  app.post('/api/client/guests', async (req, res) => {
+    const ctx = await resolveAuthorizedClientEvent(req, res);
+    if (!ctx) return;
+
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 30) : '';
+    const rawGroup = typeof req.body?.group === 'string' ? req.body.group.trim() : 'Teman';
+    const rawStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : 'Belum Konfirmasi';
+    const guestCount = Math.max(0, Math.min(20, Number(req.body?.guestCount) || 1));
+
+    if (!name || name.length > 120) {
+      res.status(400).json({ error: 'Nama tamu wajib diisi (maks 120 karakter).' });
+      return;
+    }
+
+    const allowedGroups = new Set(['Keluarga', 'Teman', 'Rekan Kerja', 'VIP', 'Lainnya']);
+    const allowedStatuses = new Set(['Hadir', 'Tidak Hadir', 'Belum Konfirmasi', 'Masih Ragu']);
+    const guestGroup = allowedGroups.has(rawGroup) ? rawGroup : 'Teman';
+    const status = allowedStatuses.has(rawStatus) ? rawStatus : 'Belum Konfirmasi';
+
+    let insertResult = await ctx.supabaseAdmin
+      .from('guests')
+      .insert([
+        {
+          event_id: ctx.eventRow.id,
+          name,
+          ...(phone ? { phone } : {}),
+          guest_group: guestGroup,
+          status,
+          guest_count: status === 'Tidak Hadir' ? 0 : guestCount,
+          checked_in: false,
+        },
+      ])
+      .select('*')
+      .single();
+
+    if (insertResult.error) {
+      insertResult = await ctx.supabaseAdmin
+        .from('guests')
+        .insert([
+          {
+            event_id: ctx.eventRow.id,
+            guest_name: name,
+            status,
+            guest_count: status === 'Tidak Hadir' ? 0 : guestCount,
+          },
+        ])
+        .select('*')
+        .single();
+    }
+
+    if (insertResult.error || !insertResult.data) {
+      res.status(500).json({ error: 'Gagal menambahkan tamu baru.' });
+      return;
+    }
+
+    res.status(201).json({ guest: insertResult.data });
+  });
+
+  // Scoped Guest Update (RSVP Status / Venue QR Check-in)
+  app.patch('/api/client/guests/:guestId', async (req, res) => {
+    const ctx = await resolveAuthorizedClientEvent(req, res);
+    if (!ctx) return;
+
+    const guestId = String(req.params.guestId || '').trim();
+    if (!guestId || guestId.length > 80) {
+      res.status(400).json({ error: 'ID tamu tidak valid.' });
+      return;
+    }
+
+    const updatePayload = { updated_at: new Date().toISOString() };
+    const allowedStatuses = new Set(['Hadir', 'Tidak Hadir', 'Belum Konfirmasi', 'Masih Ragu']);
+
+    if (typeof req.body?.status === 'string') {
+      if (!allowedStatuses.has(req.body.status)) {
+        res.status(400).json({ error: 'Status kehadiran tidak valid.' });
+        return;
+      }
+      updatePayload.status = req.body.status;
+    }
+    if (req.body?.guestCount !== undefined) {
+      updatePayload.guest_count = Math.max(0, Math.min(20, Number(req.body.guestCount) || 0));
+    }
+    if (typeof req.body?.checkedIn === 'boolean') {
+      updatePayload.checked_in = req.body.checkedIn;
+    }
+    if (typeof req.body?.checkedInAt === 'string' || req.body?.checkedInAt === null) {
+      updatePayload.checked_in_at = req.body.checkedInAt;
+    }
+
+    const { error } = await ctx.supabaseAdmin
+      .from('guests')
+      .update(updatePayload)
+      .eq('id', guestId)
+      .eq('event_id', ctx.eventRow.id);
+
+    if (error) {
+      res.status(500).json({ error: 'Gagal memperbarui status tamu.' });
+      return;
+    }
+
+    res.json({ ok: true });
+  });
+
+  // Scoped Guest Delete
+  app.delete('/api/client/guests/:guestId', async (req, res) => {
+    const ctx = await resolveAuthorizedClientEvent(req, res);
+    if (!ctx) return;
+
+    const guestId = String(req.params.guestId || '').trim();
+    if (!guestId || guestId.length > 80) {
+      res.status(400).json({ error: 'ID tamu tidak valid.' });
+      return;
+    }
+
+    const { error } = await ctx.supabaseAdmin
+      .from('guests')
+      .delete()
+      .eq('id', guestId)
+      .eq('event_id', ctx.eventRow.id);
+
+    if (error) {
+      res.status(500).json({ error: 'Gagal menghapus data tamu.' });
+      return;
+    }
+
+    res.json({ ok: true });
   });
 
   // Unknown API routes return clean JSON 404

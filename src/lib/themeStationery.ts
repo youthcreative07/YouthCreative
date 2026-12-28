@@ -15,7 +15,7 @@ export interface ThemeStationery {
   pavilionAlt?: string;
   coverEyebrow: string;
   coverButtonRounded: string;
-  portraitFrameStyle: 'oval-gold' | 'pavilion' | 'arch-floral' | 'arch-starlight';
+  portraitFrameStyle: 'none' | 'oval-gold' | 'pavilion' | 'arch-floral' | 'arch-starlight';
   backdropOpacity: number;
   rsvpIvoryCard?: boolean;
   rsvpCardTextColor?: string;

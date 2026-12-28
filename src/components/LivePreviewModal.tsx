@@ -20,6 +20,7 @@ interface LivePreviewModalProps {
   rsvps: RsvpEntry[];
   whatsappNumber?: string;
   studioName?: string;
+  initialGuestName?: string;
   onSubmitRsvp: (entry: Omit<RsvpEntry, 'id' | 'createdAt'>) => void;
   onClose: () => void;
   onOpenFullPage: (slug: string, guestName: string) => void;
@@ -32,15 +33,22 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
   rsvps,
   whatsappNumber,
   studioName,
+  initialGuestName,
   onSubmitRsvp,
   onClose,
   onOpenFullPage,
   onSelectThemeForOrder,
 }) => {
-  const [guestName, setGuestName] = useState('Budi Santoso');
+  const [guestName, setGuestName] = useState(() => initialGuestName?.trim() || 'Budi Santoso');
   const [coverOpen, setCoverOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (initialGuestName && initialGuestName.trim()) {
+      setGuestName(initialGuestName.trim());
+    }
+  }, [initialGuestName]);
 
   useEffect(() => {
     if (!theme) return;

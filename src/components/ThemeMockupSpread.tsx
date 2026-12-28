@@ -116,17 +116,17 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
       type="button"
       onClick={onOpenPreview}
       aria-label={`Lihat contoh tema ${theme.name}`}
-      className={`group relative block w-full aspect-[4/3] rounded-[20px] overflow-hidden text-left cursor-pointer select-none transition-all duration-200 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#384A61] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F5F3EE] ${
+      className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition-all duration-200 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#181715] ${
         isActive
-          ? 'ring-2 ring-[#384A61] ring-offset-2 ring-offset-[#F5F3EE] shadow-[0_14px_34px_rgba(24,23,21,0.12)]'
-          : 'border border-[#DDD7CC] shadow-[0_6px_20px_rgba(24,23,21,0.06)] hover:border-[#B9B0A3] hover:shadow-[0_14px_30px_rgba(24,23,21,0.10)] hover:-translate-y-0.5'
+          ? 'border border-[#181715] ring-1 ring-[#181715]'
+          : 'border border-[#DDD7CC] hover:border-[#8F713D] hover:-translate-y-0.5'
       }`}
       style={{ backgroundColor: theme.palette.bg || '#D6CFC7' }}
     >
       {/* Full-bleed studio-photographed mockup showcase */}
-      {!imgFailed ? (
+      {!imgFailed && mockupSrc?.trim() ? (
         <img
-          src={mockupSrc}
+          src={mockupSrc.trim()}
           alt={`Mockup pratinjau undangan digital tema ${theme.name}`}
           referrerPolicy="no-referrer"
           loading="lazy"
@@ -146,29 +146,29 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
         </div>
       )}
 
-      {/* Subtle bottom vignette only on hover/active so floating CTA always pops */}
+      {/* Subtle bottom vignette only on hover/active */}
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/18 via-black/5 to-transparent transition-opacity duration-200 ${
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/15 via-black/5 to-transparent transition-opacity duration-200 ${
           isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
         }`}
       />
 
-      {/* Crisp top-left corner badge matching reference showcase */}
+      {/* Crisp top-left corner badge */}
       {effectiveBadge && (
-        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-3 py-1 rounded-md bg-white/95 backdrop-blur-xs text-[#181715] text-[12px] font-semibold leading-none shadow-[0_2px_8px_rgba(0,0,0,0.08)]">
+        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-white/95 backdrop-blur-xs border border-[#E5DFD5] text-[#181715] text-[11px] font-medium leading-none">
           {effectiveBadge}
         </span>
       )}
 
-      {/* Floating centered "Lihat contoh" button — visible on active card & on hover of any card */}
+      {/* Centered "Lihat contoh" button on hover/active */}
       <span
-        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white text-[#181715] text-xs sm:text-[13px] font-semibold leading-none shadow-[0_8px_22px_rgba(0,0,0,0.16)] border border-black/5 whitespace-nowrap transition-all duration-200 ease-out ${
+        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-[#181715] text-xs font-medium leading-none border border-[#D8D1C6] whitespace-nowrap transition-all duration-200 ease-out ${
           isActive
             ? 'opacity-100 translate-y-0'
             : 'opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0'
         }`}
       >
-        <Eye className="w-4 h-4 text-[#181715] shrink-0" />
+        <Eye className="w-3.5 h-3.5 text-[#181715] shrink-0" />
         <span>Lihat contoh</span>
       </span>
     </button>
@@ -301,9 +301,9 @@ export const HeroLatestMockupShowcase: React.FC<HeroLatestMockupShowcaseProps> =
       }`}
     >
       <div ref={containerRef} className="relative w-full h-full">
-        {usePhotoMockup && !imgFailed ? (
+        {usePhotoMockup && !imgFailed && mockupSrc?.trim() ? (
           <img
-            src={mockupSrc}
+            src={mockupSrc.trim()}
             alt={`Mockup desain terbaru ${theme.name}`}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}

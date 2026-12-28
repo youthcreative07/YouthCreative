@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Loader2, MessageCircle, X } from 'lucide-react';
 import { supabase, type OrderItem } from '../lib/supabase';
 import { buildWhatsAppOrderUrl } from '../lib/storage';
-import { STUDIO_NAME } from '../data/seed';
+import {
+  getDefaultPackageName,
+  resolveActivePackagesFromSiteContent,
+  resolvePackageSlot,
+} from '../lib/packages';
+import { DEFAULT_SITE_CONTENT, STUDIO_NAME } from '../data/seed';
+import type { SiteContent, SiteOrderFormContent } from '../types';
 
 interface OrderModalProps {
   isOpen: boolean;
@@ -11,19 +17,36 @@ interface OrderModalProps {
   defaultPackage?: string;
   whatsappNumber: string;
   studioName?: string;
+  orderForm?: SiteOrderFormContent;
+  pricing?: SiteContent['pricing'];
 }
 
 export const OrderModal: React.FC<OrderModalProps> = ({
   isOpen,
   onClose,
   defaultTheme = 'Modern Minimalis',
-  defaultPackage = 'Eksklusif',
+  defaultPackage = 'Dalkom',
   whatsappNumber,
   studioName = STUDIO_NAME,
+  orderForm,
+  pricing,
 }) => {
+  const effectivePricing = pricing ?? DEFAULT_SITE_CONTENT.pricing;
+  const activePackages = resolveActivePackagesFromSiteContent(effectivePricing);
+  const fallbackPkgName = getDefaultPackageName(effectivePricing);
+
+  const resolveInitialPackage = (raw?: string): string => {
+    if (activePackages.length === 0) return '';
+    const slot = resolvePackageSlot(raw, effectivePricing);
+    const matched = activePackages.find((p) => p.slot === slot);
+    return matched?.name ?? activePackages[0]?.name ?? fallbackPkgName;
+  };
+
   const [namaKlien, setNamaKlien] = useState('');
   const [noWa, setNoWa] = useState('');
-  const [paketPilihan, setPaketPilihan] = useState(defaultPackage || 'Eksklusif');
+  const [paketPilihan, setPaketPilihan] = useState<string>(() =>
+    resolveInitialPackage(defaultPackage)
+  );
   const [temaPilihan, setTemaPilihan] = useState(defaultTheme || 'Modern Minimalis');
   const [tanggalAcara, setTanggalAcara] = useState('');
   const [catatan, setCatatan] = useState('');
@@ -31,6 +54,16 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successOrder, setSuccessOrder] = useState<OrderItem | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setPaketPilihan(resolveInitialPackage(defaultPackage));
+      setTemaPilihan(defaultTheme || 'Modern Minimalis');
+      setErrorMsg('');
+      setSuccessOrder(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, defaultPackage, defaultTheme, pricing]);
 
   if (!isOpen) return null;
 
@@ -98,8 +131,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
   const waConfirmUrl = successOrder
     ? buildWhatsAppOrderUrl(
+        successOrder.tema_pilihan,
+        successOrder.paket_pilihan,
         whatsappNumber,
-        `Halo ${studioName},\n\nSaya ${successOrder.nama_klien} telah mengirim pesanan undangan digital:\n- Tema: ${successOrder.tema_pilihan}\n- Paket: ${successOrder.paket_pilihan}\n- Tanggal Acara: ${successOrder.tanggal_acara}\n- Catatan: ${successOrder.catatan || '-'}\n\nMohon informasi selanjutnya untuk proses pembuatan.`
+        studioName
       )
     : '#';
 
@@ -130,7 +165,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             </div>
             <div className="space-y-2">
               <h3 className="font-display text-2xl sm:text-3xl font-medium text-[#181715]">
-                Pesanan Berhasil Dikirim!
+                {orderForm?.successTitle || 'Pesanan Berhasil Dikirim!'}
               </h3>
               <p className="text-xs text-[#665F55] leading-relaxed max-w-sm mx-auto">
                 Terima kasih, <span className="font-medium text-[#181715]">{successOrder.nama_klien}</span>. Pesanan tema <span className="font-medium text-[#181715]">{successOrder.tema_pilihan}</span> ({successOrder.paket_pilihan}) telah tercatat di sistem kami.
@@ -145,7 +180,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition-colors shadow-sm"
               >
                 <MessageCircle className="w-4 h-4" />
-                Lanjut Konfirmasi via WhatsApp
+                {orderForm?.waConfirmButtonLabel || 'Lanjut Konfirmasi via WhatsApp'}
               </a>
               <button
                 type="button"
@@ -160,16 +195,18 @@ export const OrderModal: React.FC<OrderModalProps> = ({
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-1">
               <h3 className="font-display text-2xl font-medium text-[#181715]">
-                Formulir Pemesanan Undangan
+                {orderForm?.title || 'Formulir Pemesanan Undangan'}
               </h3>
               <p className="text-xs text-[#665F55]">
-                Isi data di bawah untuk memesan undangan digital impian Anda di {studioName}.
+                {orderForm?.subtitle || `Isi data di bawah untuk memesan undangan digital impian Anda di ${studioName}.`}
               </p>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Nama Lengkap</label>
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  {orderForm?.nameLabel || 'Nama Lengkap'}
+                </label>
                 <input
                   type="text"
                   required
@@ -181,7 +218,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Nomor WhatsApp</label>
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  {orderForm?.waLabel || 'Nomor WhatsApp'}
+                </label>
                 <input
                   type="tel"
                   required
@@ -195,7 +234,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Tema Pilihan</label>
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  {orderForm?.themeLabel || 'Tema Pilihan'}
+                </label>
                 <input
                   type="text"
                   required
@@ -207,20 +248,39 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Pilihan Paket</label>
-                <select
-                  value={paketPilihan}
-                  onChange={(e) => setPaketPilihan(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
-                >
-                  <option value="Basic">Paket Basic</option>
-                  <option value="Eksklusif">Paket Eksklusif</option>
-                </select>
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  {orderForm?.packageLabel || 'Pilihan Paket'}
+                </label>
+                {activePackages.length > 0 ? (
+                  <select
+                    value={paketPilihan}
+                    onChange={(e) => setPaketPilihan(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                  >
+                    {activePackages.map((pkg) => (
+                      <option key={pkg.slot} value={pkg.name}>
+                        {pkg.name}
+                        {pkg.priceLabel ? ` (${pkg.priceLabel})` : ''}
+                        {pkg.badge ? ` — ${pkg.badge}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={paketPilihan}
+                    onChange={(e) => setPaketPilihan(e.target.value)}
+                    placeholder="cth: Custom"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                  />
+                )}
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-[#4A463F]">Perkiraan Tanggal Acara</label>
+              <label className="block text-xs font-medium text-[#4A463F]">
+                {orderForm?.dateLabel || 'Perkiraan Tanggal Acara'}
+              </label>
               <input
                 type="date"
                 required
@@ -231,7 +291,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-[#4A463F]">Catatan / Permintaan Khusus (Opsional)</label>
+              <label className="block text-xs font-medium text-[#4A463F]">
+                {orderForm?.notesLabel || 'Catatan / Permintaan Khusus (Opsional)'}
+              </label>
               <textarea
                 rows={2}
                 value={catatan}
@@ -253,7 +315,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               className="w-full py-3 rounded-xl bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              Pesan / Kirim Pesanan
+              {orderForm?.submitButtonLabel || 'Pesan / Kirim Pesanan'}
             </button>
           </form>
         )}

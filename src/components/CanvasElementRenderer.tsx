@@ -3,10 +3,12 @@ import type {
   BlockTransform,
   CanvasSectionId,
   CustomCanvasElement,
+  ElementAnimationLayer,
   ElementAnimationPreset,
   PhotoMotionPreset,
   SectionScrollTransition,
 } from '../types';
+import { FeatureWidgetView, type FeatureWidgetCallbacks } from './FeatureWidgetView';
 
 export interface ElementAnimationOption {
   id: ElementAnimationPreset;
@@ -113,6 +115,158 @@ export function getElementAnimationProps(opts?: {
     isEntrance,
   };
 }
+
+export function resolveAnimationLayers(opts?: {
+  animations?: ElementAnimationLayer[];
+  animation?: string;
+  animationDuration?: number;
+  animationDelay?: number;
+  animationLoop?: 'auto' | 'once' | 'infinite';
+  fallbackAnimation?: string;
+}): ElementAnimationLayer[] {
+  if (Array.isArray(opts?.animations)) {
+    return opts.animations;
+  }
+  const animId = (opts?.animation || opts?.fallbackAnimation || 'none') as ElementAnimationPreset;
+  if (!animId || animId === 'none') return [];
+  const meta = ELEMENT_ANIMATION_OPTIONS.find((o) => o.id === animId);
+  if (!meta) return [];
+  const isInfinite =
+    opts?.animationLoop === 'infinite'
+      ? true
+      : opts?.animationLoop === 'once'
+        ? false
+        : meta.defaultInfinite;
+  return [
+    {
+      id: `legacy-${animId}`,
+      preset: animId,
+      label: meta.label,
+      duration:
+        typeof opts?.animationDuration === 'number' && opts.animationDuration > 0
+          ? opts.animationDuration
+          : meta.defaultDuration,
+      delay:
+        typeof opts?.animationDelay === 'number' && opts.animationDelay > 0
+          ? opts.animationDelay
+          : 0,
+      iterationCount: isInfinite ? 'infinite' : 'once',
+      direction: isInfinite && meta.category === 'masuk' ? 'alternate' : 'normal',
+    },
+  ];
+}
+
+export function getAnimationLayerStyleAndClass(
+  layer: ElementAnimationLayer,
+  active = true
+): { className: string; style: React.CSSProperties; isEntrance: boolean } {
+  const isCustom = layer.preset === 'custom';
+  const meta = isCustom ? null : ELEMENT_ANIMATION_OPTIONS.find((o) => o.id === layer.preset);
+  if (!isCustom && (!meta || layer.preset === 'none')) {
+    return { className: '', style: {}, isEntrance: false };
+  }
+  const isEntrance = isCustom
+    ? (layer.fromOpacity ?? 1) < (layer.toOpacity ?? 1)
+    : meta?.category === 'masuk';
+  const isInfinite = layer.iterationCount === 'infinite';
+
+  if (!active && isEntrance && !isInfinite) {
+    return { className: '', style: { opacity: 0 }, isEntrance };
+  }
+
+  const style: React.CSSProperties = {
+    animationDuration: `${Math.max(0.05, layer.duration || 0.8)}s`,
+    animationDelay: `${Math.max(0, layer.delay || 0)}s`,
+    animationIterationCount:
+      layer.iterationCount === 'infinite'
+        ? 'infinite'
+        : layer.iterationCount === 'once'
+          ? '1'
+          : String(Math.max(1, Number(layer.iterationCount) || 1)),
+    ...(layer.direction ? { animationDirection: layer.direction } : {}),
+    ...(layer.easing ? { animationTimingFunction: layer.easing } : {}),
+  };
+
+  if (isCustom) {
+    const vars = style as Record<string, string>;
+    vars['--yc-from-x'] = `${layer.fromX ?? 0}px`;
+    vars['--yc-to-x'] = `${layer.toX ?? 0}px`;
+    vars['--yc-from-y'] = `${layer.fromY ?? 0}px`;
+    vars['--yc-to-y'] = `${layer.toY ?? 0}px`;
+    vars['--yc-from-scale'] = String(layer.fromScale ?? 1);
+    vars['--yc-to-scale'] = String(layer.toScale ?? 1);
+    vars['--yc-from-rot'] = `${layer.fromRotate ?? 0}deg`;
+    vars['--yc-to-rot'] = `${layer.toRotate ?? 0}deg`;
+    vars['--yc-from-op'] = String(layer.fromOpacity ?? 1);
+    vars['--yc-to-op'] = String(layer.toOpacity ?? 1);
+    vars['--yc-from-blur'] = `${layer.fromBlur ?? 0}px`;
+    vars['--yc-to-blur'] = `${layer.toBlur ?? 0}px`;
+    return {
+      className: 'yc-el-anim-custom',
+      style,
+      isEntrance,
+    };
+  }
+
+  return {
+    className: `yc-el-anim-${layer.preset}`,
+    style,
+    isEntrance,
+  };
+}
+
+export function getAnimationLayersKey(layers: ElementAnimationLayer[]): string {
+  if (layers.length === 0) return 'none';
+  return layers
+    .map((l) =>
+      [
+        l.id,
+        l.preset,
+        l.duration,
+        l.delay,
+        l.iterationCount,
+        l.direction ?? '',
+        l.easing ?? '',
+        l.fromX ?? '',
+        l.toX ?? '',
+        l.fromY ?? '',
+        l.toY ?? '',
+        l.fromScale ?? '',
+        l.toScale ?? '',
+        l.fromRotate ?? '',
+        l.toRotate ?? '',
+        l.fromOpacity ?? '',
+        l.toOpacity ?? '',
+        l.fromBlur ?? '',
+        l.toBlur ?? '',
+      ].join(':')
+    )
+    .join('|');
+}
+
+export const AnimatedLayerStack: React.FC<{
+  layers: ElementAnimationLayer[];
+  active?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ layers, active = true, className = '', children }) => {
+  if (layers.length === 0) {
+    return <>{children}</>;
+  }
+  return layers.reduceRight<React.ReactNode>((inner, layer, idx) => {
+    const info = getAnimationLayerStyleAndClass(layer, active);
+    if (!info.className && Object.keys(info.style).length === 0) return inner;
+    return (
+      <div
+        key={`${layer.id}-${idx}`}
+        className={`${info.className} ${idx === 0 ? className : ''}`.trim()}
+        style={info.style}
+      >
+        {inner}
+      </div>
+    );
+  }, children);
+};
 
 export const DEFAULT_BODY_SECTION_ORDER: CanvasSectionId[] = [
   'quote',
@@ -256,6 +410,9 @@ export function getBlockTypographyStyle(t?: BlockTransform): React.CSSProperties
   if (t.fontWeight) s.fontWeight = t.fontWeight;
   if (t.italic) s.fontStyle = 'italic';
   if (typeof t.letterSpacing === 'number') s.letterSpacing = `${t.letterSpacing}px`;
+  if (typeof t.lineHeight === 'number') s.lineHeight = t.lineHeight;
+  if (typeof t.padding === 'number') s.padding = `${t.padding}px`;
+  if (t.boxShadow) s.boxShadow = t.boxShadow;
   return s;
 }
 
@@ -280,7 +437,11 @@ export function hasBlockTransform(t?: BlockTransform): boolean {
       t.color ||
       t.bgColor ||
       t.borderColor ||
+      typeof t.borderWidth === 'number' ||
       typeof t.borderRadius === 'number' ||
+      typeof t.padding === 'number' ||
+      typeof t.lineHeight === 'number' ||
+      t.boxShadow ||
       t.fontFamily ||
       typeof t.fontSize === 'number' ||
       t.fontWeight ||
@@ -289,7 +450,8 @@ export function hasBlockTransform(t?: BlockTransform): boolean {
       (t.animation && t.animation !== 'none') ||
       typeof t.animationDuration === 'number' ||
       typeof t.animationDelay === 'number' ||
-      t.animationLoop
+      t.animationLoop ||
+      (Array.isArray(t.animations) && t.animations.length > 0)
   );
 }
 
@@ -300,7 +462,7 @@ export const CANVAS_SECTION_META: Array<{
   description: string;
   canHide: boolean;
 }> = [
-  { id: 'cover', label: 'Sampul Awal', shortLabel: 'Sampul', description: 'Halaman pembuka sebelum tamu menekan tombol Buka Undangan.', canHide: false },
+  { id: 'cover', label: 'Sampul Awal', shortLabel: 'Sampul', description: 'Halaman pembuka sebelum tamu menekan tombol Buka Undangan.', canHide: true },
   { id: 'hero', label: 'Hero Utama', shortLabel: 'Hero', description: 'Banner pembuka utama setelah sampul terbuka.', canHide: true },
   { id: 'quote', label: 'Kutipan / Ayat', shortLabel: 'Kutipan', description: 'Bagian doa, ayat, atau kutipan pembuka.', canHide: true },
   { id: 'couple', label: 'Profil Mempelai', shortLabel: 'Mempelai', description: 'Foto dan profil kedua mempelai beserta nama orang tua.', canHide: true },
@@ -326,7 +488,7 @@ export function getShapeBorderRadius(el: CustomCanvasElement): string {
   }
 }
 
-interface CanvasElementNodeProps {
+interface CanvasElementNodeProps extends FeatureWidgetCallbacks {
   el: CustomCanvasElement;
   fallbackTextColor: string;
   fallbackAccentColor: string;
@@ -344,6 +506,15 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   isSelected = false,
   triggerOnView = false,
   onPointerDown,
+  invitation,
+  theme,
+  guestName,
+  isPlaying,
+  isAutoScrolling,
+  onToggleMusic,
+  onToggleAutoScroll,
+  onQuickShare,
+  onScrollToSection,
 }) => {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = useState(!triggerOnView);
@@ -373,12 +544,12 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   const rotation = el.rotation ?? 0;
   const zIndex = el.zIndex ?? 20;
 
-  const anim = getElementAnimationProps({
+  const animLayers = resolveAnimationLayers({
+    animations: el.animations,
     animation: el.animation,
     animationDuration: el.animationDuration,
     animationDelay: el.animationDelay,
     animationLoop: el.animationLoop,
-    active: inView,
   });
 
   const wrapperStyle: React.CSSProperties = {
@@ -417,17 +588,19 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
         }}
         className={`${selectionClass} ${cursorClass}`}
       >
-        <div
-          className={`w-full h-full ${anim.className}`}
-          style={{
-            backgroundColor: isOutline ? 'transparent' : (el.bgColor ?? `${fallbackAccentColor}24`),
-            borderColor: el.borderColor ?? fallbackAccentColor,
-            borderWidth: `${el.borderWidth ?? (isOutline ? 2 : 1)}px`,
-            borderStyle: 'solid',
-            borderRadius: getShapeBorderRadius(el),
-            ...anim.style,
-          }}
-        />
+        <AnimatedLayerStack layers={animLayers} active={inView} className="w-full h-full">
+          <div
+            className="w-full h-full"
+            style={{
+              backgroundColor: isOutline ? 'transparent' : (el.bgColor ?? `${fallbackAccentColor}24`),
+              borderColor: el.borderColor ?? fallbackAccentColor,
+              borderWidth: `${el.borderWidth ?? (isOutline ? 2 : 1)}px`,
+              borderStyle: (el.borderWidth ?? (isOutline ? 2 : 1)) > 0 ? 'solid' : 'none',
+              borderRadius: getShapeBorderRadius(el),
+              boxShadow: el.boxShadow || undefined,
+            }}
+          />
+        </AnimatedLayerStack>
       </div>
     );
   }
@@ -447,10 +620,7 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
         }}
         className={`${selectionClass} ${cursorClass}`}
       >
-        <div
-          className={`w-full h-full ${anim.className}`}
-          style={anim.style}
-        >
+        <AnimatedLayerStack layers={animLayers} active={inView} className="w-full h-full">
           <div
             className="w-full h-full overflow-hidden"
             style={{
@@ -459,17 +629,59 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
               borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
               borderStyle: el.borderWidth ? 'solid' : undefined,
               backgroundColor: el.bgColor || undefined,
+              padding: typeof el.padding === 'number' ? `${el.padding}px` : undefined,
+              boxShadow: el.boxShadow || undefined,
             }}
           >
-            <img
-              src={el.content}
-              alt=""
-              referrerPolicy="no-referrer"
-              draggable={false}
-              className="w-full h-full object-contain pointer-events-none select-none"
-            />
+            {el.content?.trim() ? (
+              <img
+                src={el.content.trim()}
+                alt=""
+                referrerPolicy="no-referrer"
+                draggable={false}
+                className="w-full h-full object-contain pointer-events-none select-none"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-[10px] opacity-60">
+                Gambar
+              </div>
+            )}
           </div>
-        </div>
+        </AnimatedLayerStack>
+      </div>
+    );
+  }
+
+  if (el.type === 'feature') {
+    const w = el.width ?? 220;
+    return (
+      <div
+        ref={nodeRef}
+        onPointerDown={onPointerDown}
+        style={{
+          ...wrapperStyle,
+          width: `${w}px`,
+          maxWidth: '92%',
+        }}
+        className={`${selectionClass} ${cursorClass} rounded-xl`}
+      >
+        <AnimatedLayerStack layers={animLayers} active={inView}>
+          <FeatureWidgetView
+            el={el}
+            fallbackTextColor={fallbackTextColor}
+            fallbackAccentColor={fallbackAccentColor}
+            interactiveCanvas={interactive}
+            invitation={invitation}
+            theme={theme}
+            guestName={guestName}
+            isPlaying={isPlaying}
+            isAutoScrolling={isAutoScrolling}
+            onToggleMusic={onToggleMusic}
+            onToggleAutoScroll={onToggleAutoScroll}
+            onQuickShare={onQuickShare}
+            onScrollToSection={onScrollToSection}
+          />
+        </AnimatedLayerStack>
       </div>
     );
   }
@@ -487,35 +699,42 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
       }}
       className={`${selectionClass} ${cursorClass} rounded-sm`}
     >
-      <div
-        style={{
-          fontSize: `${el.fontSize ?? 16}px`,
-          color: el.color ?? (el.type === 'divider' ? fallbackAccentColor : fallbackTextColor),
-          backgroundColor: el.bgColor || undefined,
-          borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
-          borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
-          borderStyle: el.borderWidth ? 'solid' : undefined,
-          borderRadius: el.bgColor || el.borderWidth ? `${el.borderRadius ?? 8}px` : undefined,
-          padding: el.bgColor || el.borderWidth ? '4px 10px' : '2px 6px',
-          textAlign: el.align ?? 'center',
-          fontFamily: el.fontFamily ?? 'Cormorant Garamond, serif',
-          fontWeight: el.fontWeight ?? '500',
-          fontStyle: el.italic ? 'italic' : 'normal',
-          letterSpacing: typeof el.letterSpacing === 'number' ? `${el.letterSpacing}px` : undefined,
-          lineHeight: typeof el.lineHeight === 'number' ? el.lineHeight : 1.25,
-          ...anim.style,
-        }}
-        className={`${el.type === 'text' ? 'whitespace-pre-wrap break-words' : 'whitespace-nowrap'} ${anim.className} rounded-sm`}
-      >
-        {el.content}
-      </div>
+      <AnimatedLayerStack layers={animLayers} active={inView}>
+        <div
+          style={{
+            fontSize: `${el.fontSize ?? 16}px`,
+            color: el.color ?? (el.type === 'divider' ? fallbackAccentColor : fallbackTextColor),
+            backgroundColor: el.bgColor || undefined,
+            borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
+            borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
+            borderStyle: el.borderWidth ? 'solid' : undefined,
+            borderRadius: el.bgColor || el.borderWidth ? `${el.borderRadius ?? 8}px` : undefined,
+            padding:
+              typeof el.padding === 'number'
+                ? `${el.padding}px`
+                : el.bgColor || el.borderWidth
+                  ? '4px 10px'
+                  : '2px 6px',
+            boxShadow: el.boxShadow || undefined,
+            textAlign: el.align ?? 'center',
+            fontFamily: el.fontFamily ?? 'Cormorant Garamond, serif',
+            fontWeight: el.fontWeight ?? '500',
+            fontStyle: el.italic ? 'italic' : 'normal',
+            letterSpacing: typeof el.letterSpacing === 'number' ? `${el.letterSpacing}px` : undefined,
+            lineHeight: typeof el.lineHeight === 'number' ? el.lineHeight : 1.25,
+          }}
+          className={`${el.type === 'text' ? 'whitespace-pre-wrap break-words' : 'whitespace-nowrap'} rounded-sm`}
+        >
+          {el.content}
+        </div>
+      </AnimatedLayerStack>
     </div>
   );
 };
 
-interface CanvasElementsOverlayProps {
+interface CanvasElementsOverlayProps extends FeatureWidgetCallbacks {
   elements?: CustomCanvasElement[];
-  sectionId: CanvasSectionId;
+  sectionId: CanvasSectionId | string;
   textColor: string;
   accentColor: string;
 }
@@ -525,6 +744,15 @@ export const CanvasElementsOverlay: React.FC<CanvasElementsOverlayProps> = ({
   sectionId,
   textColor,
   accentColor,
+  invitation,
+  theme,
+  guestName,
+  isPlaying,
+  isAutoScrolling,
+  onToggleMusic,
+  onToggleAutoScroll,
+  onQuickShare,
+  onScrollToSection,
 }) => {
   const items = elements.filter((el) => el.sectionId === sectionId && !el.hidden);
   if (items.length === 0) return null;
@@ -538,6 +766,15 @@ export const CanvasElementsOverlay: React.FC<CanvasElementsOverlayProps> = ({
           fallbackTextColor={textColor}
           fallbackAccentColor={accentColor}
           triggerOnView={sectionId !== 'cover'}
+          invitation={invitation}
+          theme={theme}
+          guestName={guestName}
+          isPlaying={isPlaying}
+          isAutoScrolling={isAutoScrolling}
+          onToggleMusic={onToggleMusic}
+          onToggleAutoScroll={onToggleAutoScroll}
+          onQuickShare={onQuickShare}
+          onScrollToSection={onScrollToSection}
         />
       ))}
     </div>
@@ -595,26 +832,24 @@ export const BlockAnimInner: React.FC<BlockAnimInnerProps> = ({
     return <>{children}</>;
   }
 
-  const anim = getElementAnimationProps({
+  const animLayers = resolveAnimationLayers({
+    animations: block?.animations,
     animation: block?.animation,
     animationDuration: block?.animationDuration,
     animationDelay: block?.animationDelay,
     animationLoop: block?.animationLoop,
     fallbackAnimation,
-    active: active && inView,
   });
 
-  if (!anim.className && Object.keys(anim.style).length === 0) {
+  if (animLayers.length === 0) {
     return <>{children}</>;
   }
 
   return (
-    <div
-      ref={nodeRef}
-      className={`${anim.className} ${className}`.trim()}
-      style={anim.style}
-    >
-      {children}
+    <div ref={nodeRef} className={className || undefined}>
+      <AnimatedLayerStack layers={animLayers} active={active && inView}>
+        {children}
+      </AnimatedLayerStack>
     </div>
   );
 };

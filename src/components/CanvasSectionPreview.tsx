@@ -1,9 +1,17 @@
 import React from 'react';
 import { CalendarPlus, Check, ChevronDown, Copy, Gift, Heart, Instagram, MailOpen, MapPin, QrCode, Send } from 'lucide-react';
+import { resolveInvitationFeatures } from '../lib/invitationFeatures';
 import { formatIndonesianDate, formatShortDate } from '../lib/storage';
 import { getDefaultThemeStationery } from '../lib/themeStationery';
 import type { CanvasSectionId, Invitation, ThemeTemplate } from '../types';
-import { getBlockTransformStyle, getBlockTypographyStyle, getElementAnimationProps, SECTION_BLOCKS_META } from './CanvasElementRenderer';
+import {
+  AnimatedLayerStack,
+  getAnimationLayersKey,
+  getBlockTransformStyle,
+  getBlockTypographyStyle,
+  resolveAnimationLayers,
+  SECTION_BLOCKS_META,
+} from './CanvasElementRenderer';
 
 interface CanvasSectionPreviewProps {
   sectionId: CanvasSectionId;
@@ -26,6 +34,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
 }) => {
   const p = theme.palette;
   const custom = theme.customDesign ?? {};
+  const feat = resolveInvitationFeatures(invitation);
   const defaultSt = getDefaultThemeStationery(theme);
   const sec = custom.sections?.[sectionId] ?? {};
   const blocks = sec.blocks ?? {};
@@ -90,14 +99,15 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
     const transformStyle = getBlockTransformStyle(t);
     const label = blockLabels.get(blockId) ?? blockId;
     const isPhotoBlock = blockId === 'portrait' || blockId === 'pavilion' || blockId === 'groom' || blockId === 'bride' || blockId === 'grid';
-    const anim = getElementAnimationProps({
+    const animLayers = resolveAnimationLayers({
+      animations: t?.animations,
       animation: t?.animation,
       animationDuration: t?.animationDuration,
       animationDelay: t?.animationDelay,
       animationLoop: t?.animationLoop,
       fallbackAnimation: isPhotoBlock && custom.photoMotion && custom.photoMotion !== 'none' ? custom.photoMotion : undefined,
-      active: true,
     });
+    const animKey = getAnimationLayersKey(animLayers);
 
     return (
       <div
@@ -132,9 +142,11 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
             {t?.hidden ? ' (terhapus)' : ''}
           </span>
         )}
-        {anim.className ? (
-          <div key={`${blockId}-${anim.className}-${animReplayKey}`} className={anim.className} style={anim.style}>
-            {children}
+        {animLayers.length > 0 ? (
+          <div key={`${blockId}-${animKey}-${animReplayKey}`}>
+            <AnimatedLayerStack layers={animLayers} active>
+              {children}
+            </AnimatedLayerStack>
           </div>
         ) : (
           children
@@ -200,7 +212,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
   };
 
   const renderFramePhoto = (sizeClass: string, overrideImgUrl?: string, t = blk('portrait')) => {
-    const activePhoto = overrideImgUrl?.trim() || heroPhoto;
+    const activePhoto = overrideImgUrl?.trim() || heroPhoto.trim();
     const customBorderStyle = t?.borderColor ? { borderColor: t.borderColor } : undefined;
     const customBgStyle = t?.bgColor ? { backgroundColor: t.bgColor } : undefined;
     const customRadius = typeof t?.borderRadius === 'number' ? { borderRadius: `${t.borderRadius}px` } : undefined;
@@ -256,6 +268,20 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
             className="w-full h-full rounded-t-full overflow-hidden bg-[#0F1D33]"
             style={{ ...customBgStyle, ...customRadius }}
           >
+            {activePhoto && (
+              <img src={activePhoto} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
+            )}
+          </div>
+        </div>
+      );
+    }
+    if (frameStyle === 'none') {
+      return (
+        <div
+          className={`${sizeClass} rounded-2xl overflow-hidden shadow-sm mx-auto`}
+          style={{ backgroundColor: t?.bgColor ?? cardBg, ...customRadius, ...customBorderStyle }}
+        >
+          <div className="w-full h-full rounded-2xl overflow-hidden" style={customRadius}>
             {activePhoto && (
               <img src={activePhoto} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
             )}
@@ -553,8 +579,8 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                 >
                   {renderCardCornerAccents(blk('groom')?.borderColor ?? accent)}
                   <div className="w-14 h-16 rounded-t-full overflow-hidden shrink-0 border" style={{ borderColor: blk('groom')?.borderColor ?? accent }}>
-                    {(blk('groom')?.imageUrl?.trim() || invitation?.groom.photoUrl) && (
-                      <img src={blk('groom')?.imageUrl?.trim() || invitation?.groom.photoUrl} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
+                    {(blk('groom')?.imageUrl?.trim() || invitation?.groom.photoUrl?.trim()) && (
+                      <img src={blk('groom')?.imageUrl?.trim() || invitation?.groom.photoUrl?.trim()} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
                     )}
                   </div>
                   <div className="min-w-0">
@@ -584,8 +610,8 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                 >
                   {renderCardCornerAccents(blk('bride')?.borderColor ?? accent)}
                   <div className="w-14 h-16 rounded-t-full overflow-hidden shrink-0 border" style={{ borderColor: blk('bride')?.borderColor ?? accent }}>
-                    {(blk('bride')?.imageUrl?.trim() || invitation?.bride.photoUrl) && (
-                      <img src={blk('bride')?.imageUrl?.trim() || invitation?.bride.photoUrl} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
+                    {(blk('bride')?.imageUrl?.trim() || invitation?.bride.photoUrl?.trim()) && (
+                      <img src={blk('bride')?.imageUrl?.trim() || invitation?.bride.photoUrl?.trim()} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
                     )}
                   </div>
                   <div className="min-w-0">
@@ -759,12 +785,14 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                     {blk('akad')?.extraText2?.trim() || invitation?.akad.address}
                   </p>
                 )}
+                {feat.showMapsButton && (
                 <span
                   className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded border text-[9.5px]"
                   style={{ borderColor: blk('akad')?.borderColor ?? cardBorder }}
                 >
-                  <MapPin className="w-2.5 h-2.5" /> {blk('akad')?.buttonText?.trim() || 'Google Maps'}
+                  <MapPin className="w-2.5 h-2.5" /> {blk('akad')?.buttonText?.trim() || feat.mapsButtonLabel}
                 </span>
+                )}
               </div>
             )}
             {wrapBlock(
@@ -788,15 +816,17 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                     {blk('resepsi')?.extraText2?.trim() || invitation?.resepsi.address}
                   </p>
                 )}
+                {feat.showMapsButton && (
                 <span
                   className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded border text-[9.5px]"
                   style={{ borderColor: blk('resepsi')?.borderColor ?? cardBorder }}
                 >
-                  <MapPin className="w-2.5 h-2.5" /> {blk('resepsi')?.buttonText?.trim() || 'Google Maps'}
+                  <MapPin className="w-2.5 h-2.5" /> {blk('resepsi')?.buttonText?.trim() || feat.mapsButtonLabel}
                 </span>
+                )}
               </div>
             )}
-            {wrapBlock(
+            {(feat.showQrCheckin || feat.showLiveStream) && wrapBlock(
               'qr',
               <div
                 className="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-left relative overflow-hidden"
@@ -805,20 +835,22 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                 {!blk('qr')?.hideIcon && renderCardCornerAccents(blk('qr')?.borderColor ?? accent)}
                 <div className="space-y-0.5 min-w-0">
                   <p className="text-[10px] font-semibold flex items-center gap-1 truncate" style={{ color: blk('qr')?.color ?? accent }}>
-                    <QrCode className="w-3 h-3 shrink-0" /> {blk('qr')?.text?.trim() || 'Kartu QR Tamu'}
+                    <QrCode className="w-3 h-3 shrink-0" /> {blk('qr')?.text?.trim() || feat.qrCheckinLabel}
                   </p>
                   <p className="text-[9.5px] truncate" style={{ color: blk('qr')?.color ?? muted }}>
-                    {blk('qr')?.subtext?.trim() || 'Check-in meja registrasi'}
+                    {blk('qr')?.subtext?.trim() || feat.qrCheckinNote}
                   </p>
-                  {blk('qr')?.buttonText?.trim() && (
+                  {(blk('qr')?.buttonText?.trim() || (feat.showLiveStream && feat.liveStreamLabel)) && (
                     <p className="text-[9px] underline truncate" style={{ color: blk('qr')?.color ?? accent }}>
-                      {blk('qr')!.buttonText}
+                      {blk('qr')?.buttonText?.trim() || feat.liveStreamLabel}
                     </p>
                   )}
                 </div>
+                {feat.showQrCheckin && (
                 <span className="w-7 h-7 rounded bg-white border flex items-center justify-center shrink-0" style={{ borderColor: blk('qr')?.borderColor ?? cardBorder }}>
                   <QrCode className="w-4 h-4 text-[#181715]" />
                 </span>
+                )}
               </div>
             )}
           </div>
@@ -845,7 +877,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                     {blk('header')?.subtext?.trim() || sec.eyebrow?.trim() || 'Kisah & Momen'}
                   </p>
                   <h3 className="font-display text-2xl font-semibold" style={blkTypo('header')}>
-                    {blk('header')?.text?.trim() || sec.heading?.trim() || 'Love Story & Galeri'}
+                    {blk('header')?.text?.trim() || sec.heading?.trim() || feat.loveStoryHeading}
                   </h3>
                   {(blk('header')?.extraText?.trim() || sec.description?.trim()) && (
                     <p className="text-[9.5px]" style={{ color: muted }}>
@@ -854,7 +886,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                   )}
                 </div>
               )}
-              {wrapBlock(
+              {feat.showLoveStory && wrapBlock(
                 'story',
                 <div
                   className="text-left p-3 rounded-xl border space-y-1"
@@ -871,7 +903,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                   </p>
                 </div>
               )}
-              {wrapBlock(
+              {feat.showGallery && wrapBlock(
                 'grid',
                 <div className="grid grid-cols-2 gap-2">
                   {(displayPhotos.length > 0 ? displayPhotos : ['', '']).map((url, i) => (
@@ -883,8 +915,8 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                         color: blk('grid')?.color ?? muted,
                       }}
                     >
-                      {url ? (
-                        <img src={url} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
+                      {url?.trim() ? (
+                        <img src={url.trim()} alt="" referrerPolicy="no-referrer" draggable={false} className="w-full h-full object-cover pointer-events-none" />
                       ) : (
                         <span>Foto {i + 1}</span>
                       )}
@@ -912,14 +944,14 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                   {blk('header')?.extraText?.trim() || sec.eyebrow?.trim() || 'Tanda Kasih'}
                 </p>
                 <h3 className="font-display text-2xl font-semibold" style={blkTypo('header')}>
-                  {blk('header')?.text?.trim() || sec.heading?.trim() || 'Amplop Digital & Kado'}
+                  {blk('header')?.text?.trim() || sec.heading?.trim() || feat.envelopeHeading}
                 </h3>
                 <p className="text-[10px] leading-relaxed" style={{ color: blk('header')?.color ?? muted, fontFamily: blk('header')?.fontFamily }}>
                   {blk('header')?.subtext?.trim() || sec.description?.trim() || 'Doa restu Anda adalah karunia terbesar bagi kami.'}
                 </p>
               </div>
             )}
-            {wrapBlock(
+            {feat.showDigitalEnvelope && wrapBlock(
               'banks',
               <div className="space-y-2.5">
                 {(invitation?.bankAccounts.slice(0, 2).length
@@ -943,14 +975,14 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                         a.n. {bIdx === 0 && blk('banks')?.extraText2?.trim() ? blk('banks')!.extraText2 : bank.accountHolder}
                       </p>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[9px]" style={{ borderColor: blk('banks')?.borderColor ?? cardBorder }}>
-                        <Copy className="w-2.5 h-2.5" /> {blk('banks')?.text?.trim() || 'Salin'}
+                        <Copy className="w-2.5 h-2.5" /> {blk('banks')?.text?.trim() || feat.envelopeCopyLabel}
                       </span>
                     </div>
                   </div>
                 ))}
               </div>
             )}
-            {wrapBlock(
+            {feat.showGiftRegistry && wrapBlock(
               'address',
               <div
                 className="p-3 rounded-xl border text-left flex items-start gap-2.5 relative overflow-hidden"
@@ -961,7 +993,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                   <Gift className="w-4 h-4 shrink-0 mt-0.5" style={{ color: blk('address')?.color ?? accent }} />
                 )}
                 <div className="min-w-0 space-y-0.5">
-                  <p className="text-[10px] font-semibold truncate">{blk('address')?.text?.trim() || 'Kirim Kado Fisik'}</p>
+                  <p className="text-[10px] font-semibold truncate">{blk('address')?.text?.trim() || feat.giftRegistryHeading}</p>
                   {blk('address')?.extraText?.trim() && (
                     <p className="text-[9.5px] truncate" style={{ color: blk('address')?.color ?? muted }}>
                       {blk('address')!.extraText}
@@ -970,9 +1002,9 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                   <p className="text-[10px] line-clamp-2" style={{ color: blk('address')?.color ?? muted }}>
                     {blk('address')?.subtext?.trim() || invitation?.giftAddress.address || 'Alamat pengiriman kado fisik'}
                   </p>
-                  {blk('address')?.buttonText?.trim() && (
+                  {(blk('address')?.buttonText?.trim() || feat.giftCopyLabel) && (
                     <span className="inline-block mt-1 px-2 py-0.5 rounded border text-[9px]" style={{ borderColor: blk('address')?.borderColor ?? cardBorder }}>
-                      {blk('address')!.buttonText}
+                      {blk('address')?.buttonText?.trim() || feat.giftCopyLabel}
                     </span>
                   )}
                 </div>
@@ -1005,10 +1037,10 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                     className="text-[10px] uppercase tracking-[0.22em]"
                     style={{ color: blk('header')?.color ?? accent, fontFamily: blk('header')?.fontFamily }}
                   >
-                    {blk('header')?.subtext?.trim() || sec.eyebrow?.trim() || 'Konfirmasi Kehadiran'}
+                    {blk('header')?.subtext?.trim() || sec.eyebrow?.trim() || feat.rsvpSubtitle}
                   </p>
                   <h3 className="font-display text-2xl font-semibold" style={blkTypo('header')}>
-                    {blk('header')?.text?.trim() || sec.heading?.trim() || 'RSVP & Ucapan'}
+                    {blk('header')?.text?.trim() || sec.heading?.trim() || feat.rsvpHeading}
                   </h3>
                   {blk('header')?.extraText?.trim() && (
                     <p className="text-[9.5px] font-mono-data" style={{ color: muted }}>
@@ -1050,11 +1082,20 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
                       Selamat menempuh hidup baru...
                     </div>
                   </div>
+                  {feat.allowWishStickers && feat.wishStickers.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {feat.wishStickers.slice(0, 6).map((stk) => (
+                        <span key={stk} className="px-1.5 py-0.5 rounded border text-xs bg-white/60" style={{ borderColor: rBorder }}>
+                          {stk}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div
                     className="py-1.5 rounded-lg text-center text-[11px] font-medium flex items-center justify-center gap-1.5"
                     style={{ backgroundColor: accent, color: p.accentInk }}
                   >
-                    <Send className="w-3 h-3" /> {blk('form')?.text?.trim() || 'Kirim RSVP'}
+                    <Send className="w-3 h-3" /> {blk('form')?.text?.trim() || feat.rsvpButtonLabel}
                   </div>
                 </div>
               )}

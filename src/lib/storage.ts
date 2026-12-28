@@ -1,7 +1,15 @@
-import { BUSINESS_WHATSAPP, DEFAULT_SITE_CONTENT, SEED_DATABASE } from '../data/seed';
-import type { AppDatabase, Invitation, RsvpEntry, SiteContent } from '../types';
+import { BUSINESS_WHATSAPP, DEFAULT_SITE_CONTENT, deriveFeaturesFromComparisonRows, SEED_DATABASE } from '../data/seed';
+import type { AppDatabase, ComparisonFeatureRow, Invitation, PackageTier, RsvpEntry, SiteContent } from '../types';
 
-const STORAGE_KEY = 'youthcreative_db_v1';
+export const STORAGE_KEY = 'youthcreative_db_v1';
+
+export function normalizePackageTier(pkg?: string | null): PackageTier {
+  const clean = String(pkg ?? '').trim().toLowerCase();
+  if (clean.includes('sora') || clean.includes('basic')) return 'Sora';
+  if (clean.includes('kintsugi') || clean.includes('eksklusif')) return 'Kintsugi';
+  if (clean.includes('dalkom')) return 'Dalkom';
+  return 'Dalkom';
+}
 
 /**
  * Centralized client repository.
@@ -43,8 +51,19 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
   if (!raw || typeof raw !== 'object') return base;
   return {
     studioName: raw.studioName?.trim() || base.studioName,
+    navTagline: raw.navTagline ?? base.navTagline,
     studioLogoUrl: raw.studioLogoUrl?.trim() || base.studioLogoUrl || '',
     whatsappNumber: raw.whatsappNumber?.trim() || base.whatsappNumber,
+    featuredInvitationSlug: raw.featuredInvitationSlug?.trim() || base.featuredInvitationSlug,
+    appearance: {
+      bgColor: raw.appearance?.bgColor || base.appearance!.bgColor,
+      altBgColor: raw.appearance?.altBgColor || base.appearance!.altBgColor,
+      surfaceColor: raw.appearance?.surfaceColor || base.appearance!.surfaceColor,
+      textColor: raw.appearance?.textColor || base.appearance!.textColor,
+      mutedColor: raw.appearance?.mutedColor || base.appearance!.mutedColor,
+      accentColor: raw.appearance?.accentColor || base.appearance!.accentColor,
+      highlightColor: raw.appearance?.highlightColor || base.appearance!.highlightColor,
+    },
     nav: {
       catalogLabel: raw.nav?.catalogLabel ?? base.nav.catalogLabel,
       pricingLabel: raw.nav?.pricingLabel ?? base.nav.pricingLabel,
@@ -57,46 +76,101 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
       headline: raw.hero?.headline ?? base.hero.headline,
       subheadline: raw.hero?.subheadline ?? base.hero.subheadline,
       primaryCtaLabel: raw.hero?.primaryCtaLabel ?? base.hero.primaryCtaLabel,
+      primaryCtaAction: raw.hero?.primaryCtaAction ?? base.hero.primaryCtaAction,
       secondaryCtaLabel: raw.hero?.secondaryCtaLabel ?? base.hero.secondaryCtaLabel,
+      secondaryCtaAction: raw.hero?.secondaryCtaAction ?? base.hero.secondaryCtaAction,
       imageUrl: raw.hero?.imageUrl?.trim() || base.hero.imageUrl,
       imageAlt: raw.hero?.imageAlt ?? base.hero.imageAlt,
       visualMode:
-        raw.hero?.visualMode === 'latest-mockup' ? 'latest-mockup' : 'image',
+        raw.hero?.visualMode === 'image' ? 'image' : 'latest-mockup',
       mockupThemeId: raw.hero?.mockupThemeId?.trim() || 'latest',
+      showStats: raw.hero?.showStats ?? base.hero.showStats,
       stats: Array.isArray(raw.hero?.stats) && raw.hero.stats.length > 0 ? raw.hero.stats : base.hero.stats,
     },
     catalog: {
+      visible: raw.catalog?.visible ?? base.catalog.visible,
+      eyebrow: raw.catalog?.eyebrow ?? base.catalog.eyebrow,
       heading: raw.catalog?.heading ?? base.catalog.heading,
       description: raw.catalog?.description ?? base.catalog.description,
+      searchPlaceholder: raw.catalog?.searchPlaceholder ?? base.catalog.searchPlaceholder,
+      allFilterLabel: raw.catalog?.allFilterLabel ?? base.catalog.allFilterLabel,
+      filterCategories:
+        Array.isArray(raw.catalog?.filterCategories) && raw.catalog.filterCategories.length > 0
+          ? raw.catalog.filterCategories
+          : base.catalog.filterCategories,
+      defaultBadgeLabel: raw.catalog?.defaultBadgeLabel ?? base.catalog.defaultBadgeLabel,
+      orderButtonLabel: raw.catalog?.orderButtonLabel ?? base.catalog.orderButtonLabel,
+      emptyMessage: raw.catalog?.emptyMessage ?? base.catalog.emptyMessage,
     },
     pricing: {
+      visible: raw.pricing?.visible ?? base.pricing.visible,
+      eyebrow: raw.pricing?.eyebrow ?? base.pricing.eyebrow,
       heading: raw.pricing?.heading ?? base.pricing.heading,
       description: raw.pricing?.description ?? base.pricing.description,
-      basic: {
-        ...base.pricing.basic,
-        ...(raw.pricing?.basic ?? {}),
-        features: Array.isArray(raw.pricing?.basic?.features)
-          ? raw.pricing.basic.features
-          : base.pricing.basic.features,
+      sora: {
+        ...base.pricing.sora,
+        ...(raw.pricing?.sora ?? {}),
+        enabled: raw.pricing?.sora?.enabled ?? base.pricing.sora.enabled ?? true,
+        features: Array.isArray(raw.pricing?.sora?.features)
+          ? raw.pricing.sora.features
+          : base.pricing.sora.features,
       },
-      exclusive: {
-        ...base.pricing.exclusive,
-        ...(raw.pricing?.exclusive ?? {}),
-        features: Array.isArray(raw.pricing?.exclusive?.features)
-          ? raw.pricing.exclusive.features
-          : base.pricing.exclusive.features,
+      dalkom: {
+        ...base.pricing.dalkom,
+        ...(raw.pricing?.dalkom ?? {}),
+        enabled: raw.pricing?.dalkom?.enabled ?? base.pricing.dalkom.enabled ?? true,
+        features: Array.isArray(raw.pricing?.dalkom?.features)
+          ? raw.pricing.dalkom.features
+          : base.pricing.dalkom.features,
       },
-      comparisonHeadingBasic: raw.pricing?.comparisonHeadingBasic ?? base.pricing.comparisonHeadingBasic,
-      comparisonHeadingExclusive:
-        raw.pricing?.comparisonHeadingExclusive ?? base.pricing.comparisonHeadingExclusive,
-      comparisonRows: Array.isArray(raw.pricing?.comparisonRows)
-        ? raw.pricing.comparisonRows
-        : base.pricing.comparisonRows,
+      kintsugi: {
+        ...base.pricing.kintsugi,
+        ...(raw.pricing?.kintsugi ?? {}),
+        enabled: raw.pricing?.kintsugi?.enabled ?? base.pricing.kintsugi.enabled ?? true,
+        features: Array.isArray(raw.pricing?.kintsugi?.features)
+          ? raw.pricing.kintsugi.features
+          : base.pricing.kintsugi.features,
+      },
+      showComparisonTable: raw.pricing?.showComparisonTable ?? base.pricing.showComparisonTable,
+      comparisonFeatureHeading: raw.pricing?.comparisonFeatureHeading ?? base.pricing.comparisonFeatureHeading,
+      comparisonHeadingSora: raw.pricing?.comparisonHeadingSora ?? base.pricing.comparisonHeadingSora,
+      comparisonHeadingDalkom: raw.pricing?.comparisonHeadingDalkom ?? base.pricing.comparisonHeadingDalkom,
+      comparisonHeadingKintSugi: raw.pricing?.comparisonHeadingKintSugi ?? base.pricing.comparisonHeadingKintSugi,
+      comparisonRows: (() => {
+        const rows = raw.pricing?.comparisonRows;
+        const isValid =
+          Array.isArray(rows) &&
+          rows.every(
+            (row): row is ComparisonFeatureRow =>
+              typeof row === 'object' &&
+              row !== null &&
+              typeof row.sora === 'string' &&
+              typeof row.dalkom === 'string' &&
+              typeof row.kintsugi === 'string'
+          );
+        if (!isValid) return base.pricing.comparisonRows;
+        const isLegacyDefaultSeed =
+          rows.length <= 10 &&
+          !rows.some((r) => r.label === 'Pilihan Tema Standar') &&
+          rows.some(
+            (r) =>
+              r.label === 'Pilihan Tema' ||
+              r.label === 'Masa Aktif' ||
+              r.label === 'QR Code Check-in' ||
+              r.label === 'Live Streaming & Link Unik'
+          );
+        return isLegacyDefaultSeed ? base.pricing.comparisonRows : rows;
+      })(),
+    },
+    orderForm: {
+      ...base.orderForm!,
+      ...(raw.orderForm ?? {}),
     },
     footer: {
       description: raw.footer?.description ?? base.footer.description,
       copyrightText: raw.footer?.copyrightText ?? base.footer.copyrightText,
     },
+    showFloatingWa: raw.showFloatingWa ?? base.showFloatingWa,
     floatingWaLabel: raw.floatingWaLabel ?? base.floatingWaLabel,
   };
 }
@@ -106,6 +180,7 @@ function hydrateSeedDatabase(): AppDatabase {
   fresh.siteContent = mergeSiteContent(fresh.siteContent);
   fresh.invitations = fresh.invitations.map((inv) => ({
     ...inv,
+    packageTier: normalizePackageTier(inv.packageTier),
     clientAccessKey:
       typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
         ? inv.clientAccessKey
@@ -186,12 +261,69 @@ export function loadDatabase(): AppDatabase {
       return true;
     });
 
+    const mergedSiteContent = mergeSiteContent(parsed.siteContent);
+    if (savedSchemaVersion < 9) {
+      mergedSiteContent.pricing = {
+        ...mergedSiteContent.pricing,
+        comparisonRows: structuredClone(DEFAULT_SITE_CONTENT.pricing.comparisonRows),
+      };
+    }
+    if (savedSchemaVersion < 10) {
+      const p = mergedSiteContent.pricing;
+      const hasUntouchedLegacySeedPricing =
+        p.sora.title === 'Paket Sora' &&
+        p.sora.priceLabel === 'Rp 150.000' &&
+        p.dalkom.title === 'Paket Dalkom' &&
+        p.dalkom.priceLabel === 'Rp 249.000' &&
+        (p.kintsugi.title === 'Paket Kintsugi' || p.kintsugi.title === 'Paket KintSugi') &&
+        p.kintsugi.priceLabel === 'Rp 399.000';
+      if (hasUntouchedLegacySeedPricing) {
+        mergedSiteContent.pricing = structuredClone(DEFAULT_SITE_CONTENT.pricing);
+      }
+      if (
+        mergedSiteContent.hero.eyebrow === 'Boutique Digital Wedding Invitation Studio'
+      ) {
+        mergedSiteContent.hero.eyebrow = DEFAULT_SITE_CONTENT.hero.eyebrow;
+      }
+    }
+
+    if (savedSchemaVersion < 11) {
+      mergedSiteContent.pricing.showComparisonTable = false;
+    }
+
+    if (savedSchemaVersion < 13) {
+      const p = mergedSiteContent.pricing;
+      if (p.kintsugi.title === 'KintSugi') {
+        p.kintsugi = {
+          ...p.kintsugi,
+          title: 'Kintsugi',
+          buttonLabel:
+            p.kintsugi.buttonLabel === 'Pilih Paket KintSugi'
+              ? 'Pilih Paket Kintsugi'
+              : p.kintsugi.buttonLabel,
+        };
+      }
+      if (p.comparisonHeadingKintSugi === 'KintSugi') {
+        p.comparisonHeadingKintSugi = p.kintsugi.title || 'Kintsugi';
+      }
+      if (p.description.includes('KintSugi')) {
+        p.description = p.description.replaceAll('KintSugi', 'Kintsugi');
+      }
+      if (p.dalkom.features?.[0]?.includes('Sora') === false) {
+        p.dalkom.features = deriveFeaturesFromComparisonRows(p.comparisonRows, 'dalkom');
+      }
+      if (p.kintsugi.features?.[0]?.includes('Dalkom') === false && p.kintsugi.features?.length) {
+        p.kintsugi.features = deriveFeaturesFromComparisonRows(p.comparisonRows, 'kintsugi');
+      }
+    }
+
     return {
-      schemaVersion: 7,
-      siteContent: mergeSiteContent(parsed.siteContent),
+      schemaVersion: 13,
+      siteContent: mergedSiteContent,
       themes: mergedThemes,
       invitations: parsed.invitations.map((inv) => ({
         ...inv,
+        packageTier: normalizePackageTier(inv.packageTier),
         clientAccessKey:
           typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
             ? inv.clientAccessKey
@@ -205,11 +337,13 @@ export function loadDatabase(): AppDatabase {
   }
 }
 
-export function saveDatabase(db: AppDatabase): void {
+export function saveDatabase(db: AppDatabase): boolean {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-  } catch {
-    // Ignore storage quota issues
+    return true;
+  } catch (err) {
+    console.warn('Gagal menyimpan ke localStorage (kemungkinan kuota penuh):', err);
+    return false;
   }
 }
 
@@ -251,6 +385,7 @@ export function validateImportedDatabase(rawText: string): {
       )
       .map((inv) => ({
         ...inv,
+        packageTier: normalizePackageTier(inv.packageTier),
         clientAccessKey:
           typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
             ? inv.clientAccessKey

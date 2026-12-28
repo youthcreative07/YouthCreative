@@ -47,17 +47,72 @@ export const ASSET_IMAGES = {
   coupleRings: 'https://images.unsplash.com/photo-1520854221256-17451cc331bf?auto=format&fit=crop&w=1000&q=80',
 };
 
+export const DEFAULT_COMPARISON_ROWS = [
+  { id: 'cr-1', label: 'Pilihan Tema Standar', sora: 'Ya', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-2', label: 'Nama Tamu Otomatis (Unlimited)', sora: 'Ya', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-3', label: 'Masa Aktif Selamanya (No Expiration)', sora: 'Ya', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-4', label: 'Navigasi Maps (Tombol ke Google Maps)', sora: 'Ya', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-5', label: 'Countdown & Save to Calendar', sora: 'Ya', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-6', label: 'Musik Latar Custom', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-7', label: 'Tombol Share Cepat', sora: 'Ya', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-8', label: 'Revisi Maks. 2x (Teks/Jadwal)', sora: 'Ya', dalkom: 'Tidak', kintsugi: 'Tidak' },
+  { id: 'cr-9', label: 'RSVP & Buku Ucapan (Real-time)', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-10', label: 'Balas Ucapan & Stiker Ucapan', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-11', label: 'Galeri Foto HD (hingga 10–15 foto)', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Tidak' },
+  { id: 'cr-12', label: 'Love Story (Perjalanan Cinta)', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-13', label: 'Amplop Digital (Cashless / Nomor Rekening + tombol copy)', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-14', label: 'Kado Fisik (Gift Registry)', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-15', label: 'Fitur Auto Scroll', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-16', label: 'Revisi Tanpa Batas (hingga hari H)', sora: 'Tidak', dalkom: 'Ya', kintsugi: 'Ya' },
+  { id: 'cr-17', label: 'Galeri Foto HD (hingga 20+ foto)', sora: 'Tidak', dalkom: 'Tidak', kintsugi: 'Ya' },
+  { id: 'cr-18', label: 'Panel Admin Mandiri (Self-Service) — klien bisa input nama tamu & pantau RSVP sendiri', sora: 'Tidak', dalkom: 'Tidak', kintsugi: 'Ya' },
+  { id: 'cr-19', label: 'QR Check-in Tamu — buat buku tamu digital di lokasi acara', sora: 'Tidak', dalkom: 'Tidak', kintsugi: 'Ya' },
+  { id: 'cr-20', label: 'Live Streaming & Link Video Pre-wedding', sora: 'Tidak', dalkom: 'Tidak', kintsugi: 'Ya' },
+  { id: 'cr-21', label: 'Kustomisasi Gaya Font & Warna Tema', sora: 'Tidak', dalkom: 'Tidak', kintsugi: 'Ya' },
+  { id: 'cr-22', label: 'Prioritas Pengerjaan (Express 1x24 jam)', sora: 'Tidak', dalkom: 'Tidak', kintsugi: 'Ya' },
+];
+
+export function isComparisonCellChecked(value?: string): boolean {
+  const clean = String(value ?? '').trim().toLowerCase();
+  return Boolean(clean && clean !== 'tidak' && clean !== 'no' && clean !== 'false' && clean !== '-');
+}
+
+export function deriveFeaturesFromComparisonRows(
+  rows: Array<{ label: string; sora: string; dalkom: string; kintsugi: string }>,
+  tier: 'sora' | 'dalkom' | 'kintsugi'
+): string[] {
+  return rows
+    .filter((row) => isComparisonCellChecked(row[tier]) && row.label.trim().length > 0)
+    .map((row) => row.label.trim());
+}
+
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   studioName: 'YouthCreative',
+  navTagline: 'Digital Wedding Invitation Studio',
   whatsappNumber: '6281234567890',
+  featuredInvitationSlug: 'dimas-nadia',
+  appearance: {
+    bgColor: '#FAF9F6',
+    altBgColor: '#F5F3EE',
+    surfaceColor: '#FFFFFF',
+    textColor: '#181715',
+    mutedColor: '#57524A',
+    accentColor: '#8F713D',
+    highlightColor: '#C5A880',
+  },
   hero: {
-    eyebrow: 'Boutique Digital Wedding Invitation Studio',
+    eyebrow: 'Seoul Editorial Lookbook · Boutique Digital Wedding Studio',
     headline: 'Undangan Pernikahan Digital Berkelas & Bergaransi',
     subheadline: 'Hadirkan momen sakral pernikahan Anda dengan estetika editorial tinggi, animasi memukau, dan fitur RSVP interaktif real-time.',
     primaryCtaLabel: 'Jelajahi Katalog Tema',
-    secondaryCtaLabel: 'Konsultasi WhatsApp',
+    primaryCtaAction: 'katalog',
+    secondaryCtaLabel: 'Lihat Contoh Undangan',
+    secondaryCtaAction: 'demo',
     imageUrl: ASSET_IMAGES.heroLandscape,
     imageAlt: 'Mempelai pernikahan bahagia dengan undangan digital YouthCreative',
+    visualMode: 'latest-mockup',
+    mockupThemeId: 'latest',
+    showStats: true,
     stats: [
       { id: 'st-1', value: '50+', label: 'Tema Adat Nusantara' },
       { id: 'st-2', value: '12+', label: 'Gaya Modern & Minimalis' },
@@ -66,54 +121,77 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     ],
   },
   catalog: {
+    visible: true,
+    eyebrow: 'Katalog Pilihan',
     heading: 'Katalog Tema Eksklusif',
-    description: 'Pilih dari 62 tema undangan digital yang dirancang khusus dengan detail visual, tipografi, dan animasi yang memukau.',
+    description: 'Pilih dari tema undangan digital yang dirancang khusus dengan detail visual, tipografi, dan animasi yang memukau.',
+    searchPlaceholder: 'Cari tema, gaya, adat...',
+    allFilterLabel: 'Semua',
+    filterCategories: ['Minimalis', 'Adat', 'Animasi'],
+    defaultBadgeLabel: 'Baru',
+    orderButtonLabel: 'Pesan Tema',
+    emptyMessage: 'Tidak ada tema yang cocok dengan pencarian atau kategori ini.',
   },
   pricing: {
+    visible: true,
+    eyebrow: 'Pilihan Paket Undangan',
     heading: 'Investasi Hari Bahagia Anda',
-    description: 'Transparan, tanpa biaya tersembunyi, dengan akses penuh dan revisi sepuasnya.',
-    basic: {
-      eyebrow: 'Untuk Acara Intim & Elegan',
-      title: 'Paket Basic',
-      priceLabel: 'Rp 150.000',
-      description: 'Pilihan sempurna untuk undangan digital siap pakai dengan fitur inti lengkap.',
-      features: [
-        'Akses 1 Pilihan Tema',
-        'Nama Tamu Undangan Tanpa Batas',
-        'Hitung Mundur & Google Calendar',
-        'Buku Tamu & RSVP Real-time',
-        'Musik Latar Otomatis',
-        'Revisi Sepuasnya',
-      ],
-      buttonLabel: 'Pesan Paket Basic',
+    description: 'Tiga tingkatan kurasi studio — Sora, Dalkom, dan Kintsugi — dirancang bersih dan transparan tanpa biaya tersembunyi.',
+    sora: {
+      enabled: true,
+      eyebrow: 'Tier 01 · Clean Starter',
+      title: 'Sora',
+      priceLabel: 'Rp 59.000',
+      normalPriceLabel: 'Rp 99.000',
+      badge: '',
+      hanja: 'Tier 01 · Clean Starter',
+      description: 'Clean, sharp, siap kirim.',
+      features: deriveFeaturesFromComparisonRows(DEFAULT_COMPARISON_ROWS, 'sora'),
+      buttonLabel: 'Pilih Paket Sora',
     },
-    exclusive: {
-      eyebrow: 'Pilihan Terbaik & Paling Diminati',
-      title: 'Paket Eksklusif',
-      priceLabel: 'Rp 299.000',
-      description: 'Solusi lengkap dengan kustomisasi penuh, integrasi QR Check-in, dan galeri premium.',
-      features: [
-        'Akses Seluruh 62 Tema & 3D Adat',
-        'Kustomisasi Warna & Musik Bebas',
-        'QR Code Check-in di Resepsi',
-        'Live Streaming Embed',
-        'Amplop Digital & Kado Fisik',
-        'Prioritas Dukungan 24/7',
-      ],
-      buttonLabel: 'Pesan Paket Eksklusif',
+    dalkom: {
+      enabled: true,
+      eyebrow: 'Tier 02 · Sweet Interaction',
+      title: 'Dalkom',
+      priceLabel: 'Rp 119.000',
+      normalPriceLabel: 'Rp 179.000',
+      badge: 'Best Seller',
+      hanja: 'Tier 02 · Sweet Interaction',
+      description: 'Interaksi penuh, amplop jalan.',
+      features: deriveFeaturesFromComparisonRows(DEFAULT_COMPARISON_ROWS, 'dalkom'),
+      buttonLabel: 'Pilih Paket Dalkom',
     },
-    comparisonHeadingBasic: 'Basic',
-    comparisonHeadingExclusive: 'Eksklusif',
-    comparisonRows: [
-      { id: 'cr-1', label: 'Pilihan Tema', basic: '1 Tema', exclusive: 'Semua 62 Tema' },
-      { id: 'cr-2', label: 'Masa Aktif', basic: '1 Tahun', exclusive: 'Selamanya' },
-      { id: 'cr-3', label: 'Nama Tamu Tanpa Batas', basic: 'Ya', exclusive: 'Ya' },
-      { id: 'cr-4', label: 'RSVP & Ucapan', basic: 'Ya', exclusive: 'Ya' },
-      { id: 'cr-5', label: 'Amplop Digital & Rekening', basic: 'Ya', exclusive: 'Ya' },
-      { id: 'cr-6', label: 'QR Code Check-in', basic: 'Tidak', exclusive: 'Ya' },
-      { id: 'cr-7', label: 'Custom Domain / Link Unik', basic: 'Tidak', exclusive: 'Ya' },
-      { id: 'cr-8', label: 'Live Streaming Link', basic: 'Tidak', exclusive: 'Ya' },
-    ],
+    kintsugi: {
+      enabled: true,
+      eyebrow: 'Tier 03 · Signature Luxury',
+      title: 'Kintsugi',
+      priceLabel: 'Rp 229.000',
+      normalPriceLabel: 'Rp 349.000',
+      badge: 'Signature Luxury',
+      hanja: 'Tier 03 · Signature Luxury',
+      description: 'Editorial, kontrol penuh, siap di venue.',
+      features: deriveFeaturesFromComparisonRows(DEFAULT_COMPARISON_ROWS, 'kintsugi'),
+      buttonLabel: 'Pilih Paket Kintsugi',
+    },
+    showComparisonTable: false,
+    comparisonFeatureHeading: 'Fitur & Layanan',
+    comparisonHeadingSora: 'Sora',
+    comparisonHeadingDalkom: 'Dalkom',
+    comparisonHeadingKintSugi: 'Kintsugi',
+    comparisonRows: DEFAULT_COMPARISON_ROWS,
+  },
+  orderForm: {
+    title: 'Formulir Pemesanan Undangan',
+    subtitle: 'Isi data di bawah untuk memesan undangan digital impian Anda.',
+    nameLabel: 'Nama Lengkap',
+    waLabel: 'Nomor WhatsApp',
+    themeLabel: 'Tema Pilihan',
+    packageLabel: 'Pilihan Paket',
+    dateLabel: 'Perkiraan Tanggal Acara',
+    notesLabel: 'Catatan / Permintaan Khusus (Opsional)',
+    submitButtonLabel: 'Pesan / Kirim Pesanan',
+    successTitle: 'Pesanan Berhasil Dikirim!',
+    waConfirmButtonLabel: 'Lanjut Konfirmasi via WhatsApp',
   },
   nav: {
     catalogLabel: 'Katalog Tema',
@@ -126,6 +204,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     description: 'Studio pembuatan undangan digital pernikahan profesional dengan fokus pada estetika, kecepatan, dan kenyamanan tamu undangan.',
     copyrightText: '© 2027 YouthCreative Studio. Hak Cipta Dilindungi.',
   },
+  showFloatingWa: true,
   floatingWaLabel: 'Pesan Undangan',
 };
 
@@ -259,7 +338,7 @@ const DEFAULT_THEMES: ThemeTemplate[] = [
 ];
 
 export const SEED_DATABASE: AppDatabase = {
-  schemaVersion: 8,
+  schemaVersion: 13,
   siteContent: DEFAULT_SITE_CONTENT,
   themes: DEFAULT_THEMES,
   invitations: [
@@ -267,7 +346,7 @@ export const SEED_DATABASE: AppDatabase = {
       id: 'inv-dimas-nadia',
       slug: 'dimas-nadia',
       themeId: 'theme-jawa-mataram',
-      packageTier: 'Eksklusif',
+      packageTier: 'Kintsugi',
       isPublished: true,
       heroPhoto: ASSET_IMAGES.heroLandscape,
       groom: {

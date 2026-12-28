@@ -120,9 +120,9 @@ const MiniPhotoInput: React.FC<{
         }}
       />
       <div className="flex items-center gap-2">
-        {value && (
+        {value?.trim() && (
           <img
-            src={value}
+            src={value.trim()}
             alt=""
             referrerPolicy="no-referrer"
             className="w-9 h-9 rounded-md object-cover border border-[#3a3f48] shrink-0"
@@ -308,8 +308,9 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                 }
                 className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-xs text-white"
               >
-                <option value="Basic">Basic</option>
-                <option value="Eksklusif">Eksklusif</option>
+                <option value="Sora">Sora</option>
+                <option value="Dalkom">Dalkom</option>
+                <option value="Kintsugi">Kintsugi</option>
               </select>
             </div>
             <label className="flex flex-col justify-between p-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] cursor-pointer">
@@ -405,6 +406,22 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                 className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
               />
             </div>
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] text-[#9ba1a6]">URL Audio Custom (MP3/WAV)</label>
+            <input
+              type="url"
+              value={draft.music.customUrl ?? ''}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  music: { ...draft.music, customUrl: e.target.value },
+                  updatedAt: new Date().toISOString(),
+                })
+              }
+              placeholder="https://example.com/lagu.mp3"
+              className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white placeholder:text-[#6f7680]"
+            />
           </div>
         </div>
       )}
@@ -550,22 +567,34 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
               ref={galleryUploadRef}
               type="file"
               accept="image/*"
+              multiple
               className="hidden"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  readLocalImg(
-                    f,
-                    (url) => {
-                      onChange({
-                        ...draft,
-                        galleryPhotos: [...draft.galleryPhotos, url],
-                        updatedAt: new Date().toISOString(),
-                      });
-                      onNotify('Foto ditambahkan ke galeri.');
-                    },
-                    onNotify
-                  );
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                if (files.length > 0) {
+                  const urls: string[] = [];
+                  let done = 0;
+                  files.forEach((f) => {
+                    readLocalImg(
+                      f,
+                      (url) => {
+                        urls.push(url);
+                        done += 1;
+                        if (done === files.length) {
+                          onChange({
+                            ...draft,
+                            galleryPhotos: [...draft.galleryPhotos, ...urls],
+                            updatedAt: new Date().toISOString(),
+                          });
+                          onNotify(`${urls.length} foto ditambahkan ke galeri.`);
+                        }
+                      },
+                      (err) => {
+                        done += 1;
+                        onNotify(err);
+                      }
+                    );
+                  });
                 }
                 e.target.value = '';
               }}
@@ -597,7 +626,9 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
             <div className="grid grid-cols-3 gap-1.5 pt-1">
               {draft.galleryPhotos.map((url, idx) => (
                 <div key={idx} className="relative aspect-square rounded-lg overflow-hidden border border-[#3a3f48] group">
-                  <img src={url} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  {url?.trim() && (
+                    <img src={url.trim()} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  )}
                   <button
                     type="button"
                     onClick={() =>

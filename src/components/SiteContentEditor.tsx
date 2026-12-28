@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutTemplate,
+  Palette,
   Plus,
   RotateCcw,
   Save,
@@ -19,14 +20,23 @@ import {
   ANIMATION_LABEL_MAP,
   ASSET_IMAGES,
   DEFAULT_SITE_CONTENT,
+  deriveFeaturesFromComparisonRows,
   IMAGE_PRESET_OPTIONS,
+  isComparisonCellChecked,
   LAYOUT_ARCHETYPE_LABELS,
 } from '../data/seed';
 import { slugify } from '../lib/storage';
+import {
+  isPackageSlotActive,
+  updatePricingSlotTitle,
+  type PackageSlotKey,
+} from '../lib/packages';
 import type {
   AdatRegionKey,
   ComparisonFeatureRow,
+  HeroCtaAction,
   Invitation,
+  SiteAppearance,
   SiteContent,
   ThemeAnimationPreset,
   ThemeCategory,
@@ -49,11 +59,12 @@ interface SiteContentEditorProps {
   siteContent: SiteContent;
   themes: ThemeTemplate[];
   invitations: Invitation[];
-  onSaveSiteContent: (content: SiteContent) => void;
+  onSaveSiteContent: (content: SiteContent) => boolean | void;
   onSaveTheme: (theme: ThemeTemplate) => void;
   onDeleteTheme: (themeId: string) => void;
   onPreviewHome: () => void;
-  onNotify: (message: string) => void;
+  onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;
+  mode?: 'full' | 'website-only' | 'themes-only';
 }
 
 type EditorSection = 'brand' | 'hero' | 'catalog' | 'pricing' | 'footer';
@@ -71,6 +82,65 @@ const ORNAMENT_STYLES: ThemeOrnamentStyle[] = [
 const PATTERN_STYLES: ThemePatternStyle[] = [
   'plain', 'linen', 'batik-diamond', 'stripes', 'dots',
   'starfield', 'grid-fine', 'radial-glow', 'diagonal-weave', 'arched-lines',
+];
+
+const HERO_ACTION_OPTIONS: Array<{ value: HeroCtaAction; label: string }> = [
+  { value: 'katalog', label: 'Gulir ke Katalog Tema' },
+  { value: 'harga', label: 'Gulir ke Paket Harga' },
+  { value: 'demo', label: 'Buka Contoh Undangan (Demo)' },
+  { value: 'order', label: 'Buka Formulir Pemesanan' },
+  { value: 'whatsapp', label: 'Chat WhatsApp Langsung' },
+];
+
+const APPEARANCE_PRESETS: Array<{ name: string; palette: SiteAppearance }> = [
+  {
+    name: 'Warm Ivory (Default)',
+    palette: {
+      bgColor: '#FAF9F6',
+      altBgColor: '#F5F3EE',
+      surfaceColor: '#FFFFFF',
+      textColor: '#181715',
+      mutedColor: '#57524A',
+      accentColor: '#8F713D',
+      highlightColor: '#C5A880',
+    },
+  },
+  {
+    name: 'Champagne Blush',
+    palette: {
+      bgColor: '#FDF8F7',
+      altBgColor: '#F7ECEA',
+      surfaceColor: '#FFFFFF',
+      textColor: '#24191B',
+      mutedColor: '#69575B',
+      accentColor: '#A1686B',
+      highlightColor: '#D4A8AA',
+    },
+  },
+  {
+    name: 'Botanical Sage',
+    palette: {
+      bgColor: '#F7F9F6',
+      altBgColor: '#EDF2EC',
+      surfaceColor: '#FFFFFF',
+      textColor: '#162019',
+      mutedColor: '#4E5D52',
+      accentColor: '#4E7058',
+      highlightColor: '#9BB5A2',
+    },
+  },
+  {
+    name: 'Sandstone Classic',
+    palette: {
+      bgColor: '#F9F6F0',
+      altBgColor: '#EFE9DD',
+      surfaceColor: '#FFFDF9',
+      textColor: '#201B14',
+      mutedColor: '#63594A',
+      accentColor: '#9A6B38',
+      highlightColor: '#D4B475',
+    },
+  },
 ];
 
 function readHeroImageFile(
@@ -201,6 +271,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   onDeleteTheme,
   onPreviewHome,
   onNotify,
+  mode = 'full',
 }) => {
   const [section, setSection] = useState<EditorSection>('brand');
   const [draft, setDraft] = useState<SiteContent>(() => structuredClone(siteContent));
@@ -222,40 +293,67 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   const heroMockupTheme = resolveHeroMockupTheme(themes, draft.hero.mockupThemeId);
   const heroMockupInvitation = resolveThemeInvitation(heroMockupTheme, invitations);
 
+  const hasUnsavedChanges =
+    JSON.stringify(draft) !== JSON.stringify(siteContent);
+
   const handleSaveContent = () => {
     const cleaned: SiteContent = {
       ...draft,
       studioName: draft.studioName.trim() || DEFAULT_SITE_CONTENT.studioName,
+      navTagline: draft.navTagline?.trim() ?? DEFAULT_SITE_CONTENT.navTagline,
       studioLogoUrl: (draft.studioLogoUrl ?? '').trim(),
       whatsappNumber: draft.whatsappNumber.trim() || DEFAULT_SITE_CONTENT.whatsappNumber,
+      featuredInvitationSlug: draft.featuredInvitationSlug || invitations[0]?.slug,
       hero: {
         ...draft.hero,
         imageUrl: draft.hero.imageUrl.trim() || ASSET_IMAGES.heroEditorial,
         stats: draft.hero.stats.filter((s) => s.value.trim() || s.label.trim()),
       },
+      catalog: {
+        ...draft.catalog,
+        filterCategories:
+          Array.isArray(draft.catalog.filterCategories) && draft.catalog.filterCategories.length > 0
+            ? draft.catalog.filterCategories
+            : DEFAULT_SITE_CONTENT.catalog.filterCategories,
+      },
       pricing: {
         ...draft.pricing,
-        basic: {
-          ...draft.pricing.basic,
-          features: draft.pricing.basic.features.map((f) => f.trim()).filter(Boolean),
+        sora: {
+          ...draft.pricing.sora,
+          features: draft.pricing.sora.features.map((f) => f.trim()).filter(Boolean),
         },
-        exclusive: {
-          ...draft.pricing.exclusive,
-          features: draft.pricing.exclusive.features.map((f) => f.trim()).filter(Boolean),
+        dalkom: {
+          ...draft.pricing.dalkom,
+          features: draft.pricing.dalkom.features.map((f) => f.trim()).filter(Boolean),
+        },
+        kintsugi: {
+          ...draft.pricing.kintsugi,
+          features: draft.pricing.kintsugi.features.map((f) => f.trim()).filter(Boolean),
         },
         comparisonRows: draft.pricing.comparisonRows.filter((r) => r.label.trim()),
       },
     };
+    const savedOk = onSaveSiteContent(cleaned);
+    if (savedOk === false) {
+      onNotify(
+        'Gagal menyimpan ke penyimpanan browser (kuota penuh). Kurangi ukuran gambar lalu coba lagi.',
+        'error'
+      );
+      return;
+    }
     setDraft(cleaned);
-    onSaveSiteContent(cleaned);
-    onNotify('Perubahan seluruh website berhasil disimpan.');
+    onNotify('Perubahan website publik berhasil disimpan dan langsung aktif.', 'success');
   };
 
   const handleResetDefault = () => {
     const fresh = structuredClone(DEFAULT_SITE_CONTENT);
+    const savedOk = onSaveSiteContent(fresh);
+    if (savedOk === false) {
+      onNotify('Gagal mereset penyimpanan browser.', 'error');
+      return;
+    }
     setDraft(fresh);
-    onSaveSiteContent(fresh);
-    onNotify('Konten website dikembalikan ke bawaan awal.');
+    onNotify('Konten website dikembalikan ke bawaan awal.', 'info');
   };
 
   const handleStartNewTheme = () => {
@@ -332,98 +430,135 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   };
 
   const addComparisonRow = () => {
+    const newLabel = 'Fitur baru';
     const row: ComparisonFeatureRow = {
       id: `cmp-${Date.now()}`,
-      label: 'Fitur baru',
-      basic: 'no',
-      exclusive: 'yes',
+      label: newLabel,
+      sora: 'Tidak',
+      dalkom: 'Ya',
+      kintsugi: 'Ya',
     };
     setDraft((prev) => ({
       ...prev,
       pricing: {
         ...prev.pricing,
         comparisonRows: [...prev.pricing.comparisonRows, row],
+        dalkom: {
+          ...prev.pricing.dalkom,
+          features: prev.pricing.dalkom.features.includes(newLabel)
+            ? prev.pricing.dalkom.features
+            : [...prev.pricing.dalkom.features, newLabel],
+        },
+        kintsugi: {
+          ...prev.pricing.kintsugi,
+          features: prev.pricing.kintsugi.features.includes(newLabel)
+            ? prev.pricing.kintsugi.features
+            : [...prev.pricing.kintsugi.features, newLabel],
+        },
       },
     }));
   };
 
+  const isThemesOnly = mode === 'themes-only';
+  const isWebsiteOnly = mode === 'website-only';
+
   return (
     <div className="space-y-6">
-      {/* Header bar */}
-      <div className="bg-white rounded-xl border border-[#E5DFD5] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h2 className="font-display text-2xl sm:text-3xl font-medium">
-            Edit Seluruh Website (Manual)
-          </h2>
-          <p className="text-xs text-[#665F55]">
-            Ubah nama brand, menu, foto hero, katalog tema, harga paket, tabel fitur, hingga footer
-            secara bebas tanpa menyentuh kode.
-          </p>
-        </div>
+      {!isThemesOnly && (
+        <>
+          {/* Header bar */}
+          <div className="bg-white rounded-xl border border-[#E5DFD5] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="font-display text-2xl sm:text-3xl font-medium">
+                Edit Seluruh Website Publik
+              </h2>
+              <p className="text-xs text-[#665F55]">
+                Ubah nama brand, palet warna, visual hero, teks katalog, harga paket, form pemesanan, hingga footer.
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleResetDefault}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#57524A] hover:bg-[#F5F3EE] cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Default
-          </button>
-          <button
-            type="button"
-            onClick={onPreviewHome}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-medium text-[#181715] hover:bg-[#EFECE5] cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            Lihat Beranda
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveContent}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
-          >
-            <Save className="w-3.5 h-3.5" />
-            Simpan Website
-          </button>
-        </div>
-      </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {hasUnsavedChanges ? (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800">
+                  Belum disimpan
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-700">
+                  <Check className="w-3 h-3" />
+                  Tersimpan
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleResetDefault}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#57524A] hover:bg-[#F5F3EE] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Default
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (hasUnsavedChanges) handleSaveContent();
+                  onPreviewHome();
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-medium text-[#181715] hover:bg-[#EFECE5] cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                {hasUnsavedChanges ? 'Simpan & Lihat Beranda' : 'Lihat Beranda'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveContent}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Simpan Website
+              </button>
+            </div>
+          </div>
 
-      {/* Section tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#EAE6DC] border border-[#DDD7CB] w-fit max-w-full">
-        {(
-          [
-            { id: 'brand', label: 'Brand & Menu', icon: Globe },
-            { id: 'hero', label: 'Hero & Foto Utama', icon: LayoutTemplate },
-            { id: 'catalog', label: `Katalog & Tema (${themes.length})`, icon: Layers },
-            { id: 'pricing', label: 'Harga & Fitur', icon: Tag },
-            { id: 'footer', label: 'Footer & WA', icon: Type },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = section === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSection(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-white text-[#181715] shadow-xs'
-                  : 'text-[#5C574E] hover:text-[#181715]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+          {/* Section tabs */}
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#EAE6DC] border border-[#DDD7CB] w-fit max-w-full">
+            {(
+              [
+                { id: 'brand', label: 'Brand, Menu & Warna', icon: Globe },
+                { id: 'hero', label: 'Hero & Keunggulan', icon: LayoutTemplate },
+                {
+                  id: 'catalog',
+                  label: isWebsiteOnly ? 'Katalog (Teks & Filter)' : `Katalog & Tema (${themes.length})`,
+                  icon: Layers,
+                },
+                { id: 'pricing', label: 'Harga & Fitur', icon: Tag },
+                { id: 'footer', label: 'Form Order & Footer', icon: Type },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = section === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSection(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white text-[#181715] shadow-xs'
+                      : 'text-[#5C574E] hover:text-[#181715]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
 
-      {/* SECTION 1: BRAND & NAVIGATION */}
-      {section === 'brand' && (
+      {/* SECTION 1: BRAND, NAVIGATION & APPEARANCE */}
+      {!isThemesOnly && section === 'brand' && (
         <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-6">
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#4A463F]">
                 Nama Studio / Brand
@@ -438,15 +573,43 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
             </div>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#4A463F]">
-                Nomor WhatsApp Bisnis (Pemesanan)
+                Tagline Navbar (bawah Logo)
+              </label>
+              <input
+                type="text"
+                value={draft.navTagline ?? ''}
+                onChange={(e) => setDraft({ ...draft, navTagline: e.target.value })}
+                placeholder="Digital Wedding Invitation Studio"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm focus:outline-none focus:border-[#181715]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#4A463F]">
+                Nomor WhatsApp Bisnis
               </label>
               <input
                 type="tel"
                 value={draft.whatsappNumber}
                 onChange={(e) => setDraft({ ...draft, whatsappNumber: e.target.value })}
-                placeholder="6281234567890 atau 0812..."
+                placeholder="6281234567890"
                 className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm font-mono-data focus:outline-none focus:border-[#181715]"
               />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-[#4A463F]">
+                Undangan untuk Tombol Demo
+              </label>
+              <select
+                value={draft.featuredInvitationSlug || invitations[0]?.slug || ''}
+                onChange={(e) => setDraft({ ...draft, featuredInvitationSlug: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-lg border border-[#D8D1C6] text-sm bg-white focus:outline-none focus:border-[#181715]"
+              >
+                {invitations.map((inv) => (
+                  <option key={inv.id} value={inv.slug}>
+                    /{inv.slug} ({inv.groom.nickname} &amp; {inv.bride.nickname})
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -476,9 +639,9 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               <div className="md:col-span-5 rounded-xl border border-[#E5DFD5] bg-[#FAF9F6] p-4 space-y-2">
                 <p className="text-[11px] text-[#665F55]">Pratinjau Navbar Atas</p>
                 <div className="h-12 px-3.5 rounded-lg bg-white border border-[#E5DFD5] flex items-center gap-2.5 overflow-hidden">
-                  {draft.studioLogoUrl && !logoPreviewFailed ? (
+                  {draft.studioLogoUrl?.trim() && !logoPreviewFailed ? (
                     <img
-                      src={draft.studioLogoUrl}
+                      src={draft.studioLogoUrl.trim()}
                       alt={`Logo ${draft.studioName}`}
                       referrerPolicy="no-referrer"
                       onError={() => setLogoPreviewFailed(true)}
@@ -558,13 +721,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
           <div className="pt-5 border-t border-[#EFECE5] space-y-3">
             <h3 className="text-sm font-semibold">Label Menu Navigasi Atas</h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {(
                 [
                   { key: 'catalogLabel', label: 'Menu Katalog' },
                   { key: 'pricingLabel', label: 'Menu Harga' },
                   { key: 'demoLabel', label: 'Menu Contoh' },
-                  { key: 'adminLabel', label: 'Menu Admin' },
                   { key: 'ctaLabel', label: 'Tombol CTA Header' },
                 ] as const
               ).map((field) => (
@@ -585,11 +747,104 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               ))}
             </div>
           </div>
+
+          <div className="pt-5 border-t border-[#EFECE5] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-[#8F713D]" />
+                <div>
+                  <h3 className="text-sm font-semibold">Tema Warna Website Publik</h3>
+                  <p className="text-xs text-[#665F55]">
+                    Ubah warna latar, permukaan kartu, teks, dan aksen halaman depan secara langsung.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {APPEARANCE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        appearance: { ...preset.palette },
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-[11px] font-medium hover:bg-[#EFECE5] cursor-pointer"
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full border border-black/15"
+                      style={{ backgroundColor: preset.palette.accentColor }}
+                    />
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              {(
+                [
+                  { key: 'bgColor', label: 'Latar Utama' },
+                  { key: 'altBgColor', label: 'Latar Katalog' },
+                  { key: 'surfaceColor', label: 'Warna Kartu' },
+                  { key: 'textColor', label: 'Teks Utama' },
+                  { key: 'mutedColor', label: 'Teks Sekunder' },
+                  { key: 'accentColor', label: 'Aksen Emas' },
+                  { key: 'highlightColor', label: 'Sorotan Luxury' },
+                ] as const
+              ).map((colorField) => {
+                const currentVal =
+                  draft.appearance?.[colorField.key] ??
+                  DEFAULT_SITE_CONTENT.appearance![colorField.key];
+                return (
+                  <div
+                    key={colorField.key}
+                    className="p-2.5 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6] space-y-1.5"
+                  >
+                    <label className="block text-[11px] font-medium text-[#4A463F] truncate">
+                      {colorField.label}
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="color"
+                        value={currentVal}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            appearance: {
+                              ...(draft.appearance ?? DEFAULT_SITE_CONTENT.appearance!),
+                              [colorField.key]: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-8 h-8 rounded border border-[#D8D1C6] cursor-pointer bg-white p-0.5 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={currentVal}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            appearance: {
+                              ...(draft.appearance ?? DEFAULT_SITE_CONTENT.appearance!),
+                              [colorField.key]: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full min-w-0 px-1.5 py-1 rounded border border-[#D8D1C6] bg-white text-[11px] font-mono-data"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </section>
       )}
 
       {/* SECTION 2: HERO & STATS */}
-      {section === 'hero' && (
+      {!isThemesOnly && section === 'hero' && (
         <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-6">
           <div className="grid lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 space-y-4">
@@ -636,7 +891,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
+                <div className="space-y-1.5 p-3 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6]">
                   <label className="block text-xs font-medium text-[#4A463F]">
                     Teks Tombol Utama
                   </label>
@@ -649,12 +904,28 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, primaryCtaLabel: e.target.value },
                       })
                     }
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
                   />
+                  <select
+                    value={draft.hero.primaryCtaAction ?? 'katalog'}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        hero: { ...draft.hero, primaryCtaAction: e.target.value as HeroCtaAction },
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-md border border-[#D8D1C6] bg-white text-xs text-[#57524A]"
+                  >
+                    {HERO_ACTION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        Aksi: {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5 p-3 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6]">
                   <label className="block text-xs font-medium text-[#4A463F]">
-                    Teks Tombol Kedua (WA)
+                    Teks Tombol Kedua
                   </label>
                   <input
                     type="text"
@@ -665,8 +936,24 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, secondaryCtaLabel: e.target.value },
                       })
                     }
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
                   />
+                  <select
+                    value={draft.hero.secondaryCtaAction ?? 'demo'}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        hero: { ...draft.hero, secondaryCtaAction: e.target.value as HeroCtaAction },
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded-md border border-[#D8D1C6] bg-white text-xs text-[#57524A]"
+                  >
+                    {HERO_ACTION_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        Aksi: {opt.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
             </div>
@@ -885,8 +1172,24 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
           {/* Proof Stats */}
           <div className="pt-5 border-t border-[#EFECE5] space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Baris Poin Keunggulan (di bawah Hero)</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h3 className="text-sm font-semibold">Baris Poin Keunggulan (di bawah Hero)</h3>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#57524A] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draft.hero.showStats !== false}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        hero: { ...draft.hero, showStats: e.target.checked },
+                      })
+                    }
+                    className="accent-[#181715]"
+                  />
+                  Tampilkan
+                </label>
+              </div>
               <button
                 type="button"
                 onClick={addStat}
@@ -948,12 +1251,41 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       )}
 
       {/* SECTION 3: CATALOG & THEME MANAGEMENT */}
-      {section === 'catalog' && (
+      {(isThemesOnly || section === 'catalog') && (
         <div className="space-y-6">
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
-            <h3 className="text-sm font-semibold">Judul &amp; Deskripsi Katalog</h3>
-            <div className="grid sm:grid-cols-2 gap-4">
+          {!isThemesOnly && (
+          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold">Pengaturan Tampilan Seksi Katalog</h3>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.catalog.visible !== false}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      catalog: { ...draft.catalog, visible: e.target.checked },
+                    })
+                  }
+                  className="accent-[#181715]"
+                />
+                Tampilkan Seksi Katalog di Beranda
+              </label>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-1">
+                <label className="block text-xs text-[#665F55]">Label Kecil Atas (Eyebrow)</label>
+                <input
+                  type="text"
+                  value={draft.catalog.eyebrow ?? 'Katalog Pilihan'}
+                  onChange={(e) =>
+                    setDraft({ ...draft, catalog: { ...draft.catalog, eyebrow: e.target.value } })
+                  }
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
                 <label className="block text-xs text-[#665F55]">Judul Bagian Katalog</label>
                 <input
                   type="text"
@@ -961,26 +1293,139 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, catalog: { ...draft.catalog, heading: e.target.value } })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
                 />
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs text-[#665F55]">Deskripsi Katalog</label>
+              <textarea
+                rows={2}
+                value={draft.catalog.description}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    catalog: { ...draft.catalog, description: e.target.value },
+                  })
+                }
+                className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+              />
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#EFECE5]">
               <div className="space-y-1">
-                <label className="block text-xs text-[#665F55]">Deskripsi Katalog</label>
-                <textarea
-                  rows={2}
-                  value={draft.catalog.description}
+                <label className="block text-[11px] text-[#665F55]">Placeholder Pencarian</label>
+                <input
+                  type="text"
+                  value={draft.catalog.searchPlaceholder ?? 'Cari tema, gaya, adat...'}
                   onChange={(e) =>
                     setDraft({
                       ...draft,
-                      catalog: { ...draft.catalog, description: e.target.value },
+                      catalog: { ...draft.catalog, searchPlaceholder: e.target.value },
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Label Tab &ldquo;Semua&rdquo;</label>
+                <input
+                  type="text"
+                  value={draft.catalog.allFilterLabel ?? 'Semua'}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      catalog: { ...draft.catalog, allFilterLabel: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Label Badge Kartu Bawaan</label>
+                <input
+                  type="text"
+                  value={draft.catalog.defaultBadgeLabel ?? 'Baru'}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      catalog: { ...draft.catalog, defaultBadgeLabel: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Teks Tombol di Kartu Tema</label>
+                <input
+                  type="text"
+                  value={draft.catalog.orderButtonLabel ?? 'Pesan Tema'}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      catalog: { ...draft.catalog, orderButtonLabel: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#EFECE5] items-start">
+              <div className="space-y-1.5">
+                <label className="block text-xs text-[#665F55]">Kategori Filter yang Ditampilkan</label>
+                <div className="flex flex-wrap gap-2">
+                  {THEME_CATEGORIES.map((cat) => {
+                    const currentCats = draft.catalog.filterCategories ?? ['Minimalis', 'Adat', 'Animasi'];
+                    const checked = currentCats.includes(cat);
+                    return (
+                      <label
+                        key={cat}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...currentCats, cat]
+                              : currentCats.filter((c) => c !== cat);
+                            setDraft({
+                              ...draft,
+                              catalog: { ...draft.catalog, filterCategories: next },
+                            });
+                          }}
+                          className="accent-[#181715]"
+                        />
+                        {cat}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs text-[#665F55]">Pesan Jika Pencarian Kosong</label>
+                <input
+                  type="text"
+                  value={
+                    draft.catalog.emptyMessage ??
+                    'Tidak ada tema yang cocok dengan pencarian atau kategori ini.'
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      catalog: { ...draft.catalog, emptyMessage: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
                 />
               </div>
             </div>
           </section>
+          )}
 
+          {!isWebsiteOnly && (
           <section className="bg-white rounded-xl border border-[#E5DFD5] overflow-hidden">
             <div className="p-5 border-b border-[#E5DFD5] flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1017,8 +1462,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     <div className="min-w-0">
                       <p className="font-medium text-sm text-[#181715] truncate">{theme.name}</p>
                       <p className="text-xs text-[#665F55] font-mono-data">
-                        {theme.category} · Basic Rp{theme.priceBasic.toLocaleString('id-ID')} ·
-                        Eksklusif Rp{theme.priceExclusive.toLocaleString('id-ID')}
+                        {theme.category} · Mulai Rp{theme.priceBasic.toLocaleString('id-ID')} ·
+                        Kintsugi Rp{theme.priceExclusive.toLocaleString('id-ID')}
                       </p>
                       <p className="text-xs text-[#736C62] line-clamp-1">{theme.description}</p>
                     </div>
@@ -1054,9 +1499,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               ))}
             </div>
           </section>
+          )}
 
           {/* Theme editor inline form */}
-          {editingTheme && (
+          {!isWebsiteOnly && editingTheme && (
             <form
               onSubmit={handleSaveThemeForm}
               className="bg-white rounded-xl border border-[#B5945B] p-6 space-y-5 animate-fade-in"
@@ -1124,10 +1570,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-4">
+              <div className="grid sm:grid-cols-3 gap-4">
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-[#4A463F]">
-                    Harga Basic (Rupiah)
+                    Harga Mulai / Sora (Rupiah)
                   </label>
                   <input
                     type="number"
@@ -1144,7 +1590,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-[#4A463F]">
-                    Harga Eksklusif (Rupiah)
+                    Harga Tertinggi / Kintsugi (Rupiah)
                   </label>
                   <input
                     type="number"
@@ -1157,6 +1603,26 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       })
                     }
                     className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-[#4A463F]">
+                    Badge Kartu (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={editingTheme.customDesign?.badgeLabel ?? ''}
+                    onChange={(e) =>
+                      setEditingTheme({
+                        ...editingTheme,
+                        customDesign: {
+                          ...(editingTheme.customDesign ?? {}),
+                          badgeLabel: e.target.value || undefined,
+                        },
+                      })
+                    }
+                    placeholder="cth: Baru / Terlaris"
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
                   />
                 </div>
               </div>
@@ -1444,11 +1910,36 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       )}
 
       {/* SECTION 4: PRICING & COMPARISON TABLE */}
-      {section === 'pricing' && (
+      {!isThemesOnly && section === 'pricing' && (
         <div className="space-y-6">
           <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
-            <h3 className="text-sm font-semibold">Judul &amp; Deskripsi Paket Harga</h3>
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold">Judul &amp; Deskripsi Paket Harga</h3>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.pricing.visible !== false}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      pricing: { ...draft.pricing, visible: e.target.checked },
+                    })
+                  }
+                  className="accent-[#181715]"
+                />
+                Tampilkan Seksi Harga di Beranda
+              </label>
+            </div>
+            <div className="grid sm:grid-cols-3 gap-4">
+              <input
+                type="text"
+                value={draft.pricing.eyebrow ?? ''}
+                onChange={(e) =>
+                  setDraft({ ...draft, pricing: { ...draft.pricing, eyebrow: e.target.value } })
+                }
+                placeholder="Label kecil atas (Eyebrow)"
+                className="px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+              />
               <input
                 type="text"
                 value={draft.pricing.heading}
@@ -1473,216 +1964,619 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
             </div>
           </section>
 
-          <div className="grid lg:grid-cols-2 gap-6">
-            {(['basic', 'exclusive'] as const).map((tier) => {
+          <div className="grid lg:grid-cols-3 gap-5">
+            {(['sora', 'dalkom', 'kintsugi'] as const).map((tier, idx) => {
               const pkg = draft.pricing[tier];
+              const isEnabled = pkg.enabled !== false;
               const updatePkg = (patch: Partial<typeof pkg>) =>
                 setDraft({
                   ...draft,
                   pricing: { ...draft.pricing, [tier]: { ...pkg, ...patch } },
                 });
+              const displayCardName = pkg.title.trim() || `Slot ${idx + 1} (Kosong)`;
+              const cardTitle =
+                tier === 'dalkom' && pkg.badge?.trim()
+                  ? `Paket ${idx + 1} · ${displayCardName} (${pkg.badge.trim()})`
+                  : `Paket ${idx + 1} · ${displayCardName}`;
               return (
                 <section
                   key={tier}
-                  className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4"
+                  className={`rounded-xl border p-6 space-y-4 ${
+                    isEnabled
+                      ? 'bg-white border-[#E5DFD5]'
+                      : 'bg-[#FAF9F6] border-dashed border-[#D8D1C6] opacity-80'
+                  }`}
                 >
-                  <h3 className="font-display text-2xl font-medium">
-                    {tier === 'basic' ? 'Kartu Paket 1 (Basic)' : 'Kartu Paket 2 (Eksklusif)'}
-                  </h3>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      value={pkg.eyebrow}
-                      onChange={(e) => updatePkg({ eyebrow: e.target.value })}
-                      placeholder="Subjudul kecil"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={pkg.title}
-                      onChange={(e) => updatePkg({ title: e.target.value })}
-                      placeholder="Nama paket"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-medium"
-                    />
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-display text-2xl font-medium">{cardTitle}</h3>
+                    <button
+                      type="button"
+                      onClick={() => updatePkg({ enabled: !isEnabled })}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border cursor-pointer shrink-0 ${
+                        isEnabled
+                          ? 'border-rose-200 text-rose-700 hover:bg-rose-50'
+                          : 'border-emerald-200 text-emerald-700 bg-white hover:bg-emerald-50'
+                      }`}
+                    >
+                      {isEnabled ? (
+                        <>
+                          <Trash2 className="w-3 h-3" />
+                          Hapus Paket
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className="w-3 h-3" />
+                          Pulihkan
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      value={pkg.priceLabel}
-                      onChange={(e) => updatePkg({ priceLabel: e.target.value })}
-                      placeholder="Rp75.000 – Rp99.000"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
-                    />
-                    <input
-                      type="text"
-                      value={pkg.buttonLabel}
-                      onChange={(e) => updatePkg({ buttonLabel: e.target.value })}
-                      placeholder="Teks tombol"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
-                    />
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={pkg.description}
-                    onChange={(e) => updatePkg({ description: e.target.value })}
-                    placeholder="Deskripsi paket"
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs resize-none"
-                  />
-                  <div className="space-y-1">
-                    <label className="block text-xs text-[#665F55]">
-                      Daftar Fitur (satu fitur per baris)
-                    </label>
-                    <textarea
-                      rows={6}
-                      value={pkg.features.join('\n')}
-                      onChange={(e) => updatePkg({ features: e.target.value.split('\n') })}
-                      className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs leading-relaxed"
-                    />
-                  </div>
+
+                  {isEnabled ? (
+                    <>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={pkg.eyebrow}
+                          onChange={(e) => updatePkg({ eyebrow: e.target.value })}
+                          placeholder="Label atas / Sub-tag"
+                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                        />
+                        <input
+                          type="text"
+                          value={pkg.badge ?? ''}
+                          onChange={(e) => updatePkg({ badge: e.target.value })}
+                          placeholder="Badge (cth: Best Seller)"
+                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                        />
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={pkg.title}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              pricing: updatePricingSlotTitle(prev.pricing, tier, e.target.value),
+                            }))
+                          }
+                          placeholder="Nama paket (kosong = disembunyikan)"
+                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-medium"
+                        />
+                        <input
+                          type="text"
+                          value={pkg.buttonLabel}
+                          onChange={(e) => updatePkg({ buttonLabel: e.target.value })}
+                          placeholder="Teks tombol"
+                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                        />
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={pkg.priceLabel}
+                          onChange={(e) => updatePkg({ priceLabel: e.target.value })}
+                          placeholder="Harga promo (Rp 59.000)"
+                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
+                        />
+                        <input
+                          type="text"
+                          value={pkg.normalPriceLabel ?? ''}
+                          onChange={(e) => updatePkg({ normalPriceLabel: e.target.value })}
+                          placeholder="Harga normal coret (Rp 99.000)"
+                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={pkg.description}
+                        onChange={(e) => updatePkg({ description: e.target.value })}
+                        placeholder="Tagline / deskripsi singkat paket"
+                        className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs resize-none"
+                      />
+                      <div className="space-y-1.5">
+                        <label className="block text-[11px] font-medium text-[#57524A]">
+                          Daftar Fitur Kartu (1 baris = 1 poin)
+                        </label>
+                        <textarea
+                          rows={5}
+                          value={(pkg.features ?? []).join('\n')}
+                          onChange={(e) => {
+                            const nextFeatures = e.target.value.split('\n');
+                            const activeSet = new Set(
+                              nextFeatures.map((line) => line.trim()).filter(Boolean)
+                            );
+                            setDraft((prev) => ({
+                              ...prev,
+                              pricing: {
+                                ...prev.pricing,
+                                [tier]: { ...prev.pricing[tier], features: nextFeatures },
+                                comparisonRows: prev.pricing.comparisonRows.map((row) => ({
+                                  ...row,
+                                  [tier]: activeSet.has(row.label.trim()) ? 'Ya' : 'Tidak',
+                                })),
+                              },
+                            }));
+                          }}
+                          placeholder="Satu fitur per baris..."
+                          className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs leading-relaxed"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="py-8 text-center space-y-2 text-xs text-[#665F55]">
+                      <p>Paket ini dihapus sementara dan tidak tampil di website maupun formulir order.</p>
+                      <p>Klik &ldquo;Pulihkan&rdquo; di atas jika ingin menampilkannya lagi.</p>
+                    </div>
+                  )}
                 </section>
               );
             })}
           </div>
 
-          {/* Comparison Table Editor */}
+          {/* Checklist Fitur Paket (Terhubung ke Daftar Fitur Kartu) */}
           <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold">Tabel Perbandingan Fitur</h3>
+                <h3 className="text-sm font-semibold">
+                  Checklist Fitur Paket (
+                  {(['sora', 'dalkom', 'kintsugi'] as PackageSlotKey[])
+                    .filter((slot) => isPackageSlotActive(draft.pricing[slot]))
+                    .map((slot) => draft.pricing[slot].title.trim())
+                    .join(' · ') || 'Belum ada paket aktif'}
+                  )
+                </h3>
                 <p className="text-xs text-[#665F55]">
-                  Ketik <code className="font-mono-data bg-[#EFECE5] px-1 rounded">yes</code> untuk
-                  centang, <code className="font-mono-data bg-[#EFECE5] px-1 rounded">no</code>{' '}
-                  untuk strip, atau teks bebas (misal: &ldquo;Unlimited&rdquo;).
+                  Centang atau hapus centang fitur di sini untuk langsung menambah atau menghapus poin di &ldquo;Daftar Fitur Kartu (1 baris = 1 poin)&rdquo; masing-masing paket.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={addComparisonRow}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium hover:bg-[#F5F3EE] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Tambah Baris
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const defaultRows = structuredClone(DEFAULT_SITE_CONTENT.pricing.comparisonRows);
+                    setDraft({
+                      ...draft,
+                      pricing: {
+                        ...draft.pricing,
+                        comparisonRows: defaultRows,
+                        sora: {
+                          ...draft.pricing.sora,
+                          features: deriveFeaturesFromComparisonRows(defaultRows, 'sora'),
+                        },
+                        dalkom: {
+                          ...draft.pricing.dalkom,
+                          features: deriveFeaturesFromComparisonRows(defaultRows, 'dalkom'),
+                        },
+                        kintsugi: {
+                          ...draft.pricing.kintsugi,
+                          features: deriveFeaturesFromComparisonRows(defaultRows, 'kintsugi'),
+                        },
+                      },
+                    });
+                    onNotify('22 fitur standar dimuat ke checklist dan daftar fitur kartu. Klik "Simpan Website" untuk menerapkan.');
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#57524A] hover:bg-[#F5F3EE] cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Muat 22 Fitur Standar
+                </button>
+                <button
+                  type="button"
+                  onClick={addComparisonRow}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium hover:bg-[#F5F3EE] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tambah Baris
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-2">
-              {draft.pricing.comparisonRows.map((row, idx) => (
-                <div
-                  key={row.id}
-                  className="grid sm:grid-cols-[1fr_140px_140px_auto] gap-2 items-center"
-                >
-                  <input
-                    type="text"
-                    value={row.label}
-                    onChange={(e) => {
-                      const next = [...draft.pricing.comparisonRows];
-                      next[idx] = { ...row, label: e.target.value };
-                      setDraft({
-                        ...draft,
-                        pricing: { ...draft.pricing, comparisonRows: next },
-                      });
-                    }}
-                    className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={row.basic}
-                    onChange={(e) => {
-                      const next = [...draft.pricing.comparisonRows];
-                      next[idx] = { ...row, basic: e.target.value };
-                      setDraft({
-                        ...draft,
-                        pricing: { ...draft.pricing, comparisonRows: next },
-                      });
-                    }}
-                    placeholder="yes / no / teks"
-                    className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
-                  />
-                  <input
-                    type="text"
-                    value={row.exclusive}
-                    onChange={(e) => {
-                      const next = [...draft.pricing.comparisonRows];
-                      next[idx] = { ...row, exclusive: e.target.value };
-                      setDraft({
-                        ...draft,
-                        pricing: { ...draft.pricing, comparisonRows: next },
-                      });
-                    }}
-                    placeholder="yes / no / teks"
-                    className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
+            {/* Checkbox Checklist Table */}
+            <div className="overflow-x-auto border border-[#EFECE5] rounded-xl">
+              <table className="w-full text-left border-collapse min-w-[600px]">
+                <thead>
+                  <tr className="border-b border-[#EFECE5] bg-[#FAF9F6] text-[11px] font-semibold uppercase tracking-wider text-[#665F55]">
+                    <th className="py-2.5 px-3.5">
+                      Fitur &amp; Layanan
+                    </th>
+                    <th className="py-2.5 px-3 text-center w-24">
+                      {draft.pricing.sora.enabled === false
+                        ? 'Dihapus'
+                        : draft.pricing.sora.title || 'Paket 1'}
+                    </th>
+                    <th className="py-2.5 px-3 text-center w-24">
+                      {draft.pricing.dalkom.enabled === false
+                        ? 'Dihapus'
+                        : draft.pricing.dalkom.title || 'Paket 2'}
+                    </th>
+                    <th className="py-2.5 px-3 text-center w-24">
+                      {draft.pricing.kintsugi.enabled === false
+                        ? 'Dihapus'
+                        : draft.pricing.kintsugi.title || 'Paket 3'}
+                    </th>
+                    <th className="py-2.5 px-3 text-right w-14">Hapus</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFECE5]">
+                  {draft.pricing.comparisonRows.map((row, idx) => {
+                    const syncRowToggleToFeatures = (
+                      currentFeatures: string[],
+                      nextRows: ComparisonFeatureRow[],
+                      tier: 'sora' | 'dalkom' | 'kintsugi',
+                      toggledLabel: string,
+                      checked: boolean
+                    ): string[] => {
+                      const cleanTarget = toggledLabel.trim();
+                      const cleanExisting = currentFeatures.map((f) => f.trim()).filter(Boolean);
+                      if (!cleanTarget) return cleanExisting;
+                      if (!checked) {
+                        return cleanExisting.filter((f) => f !== cleanTarget);
+                      }
+                      if (cleanExisting.includes(cleanTarget)) {
+                        return cleanExisting;
+                      }
+                      const rowLabelSet = new Set(nextRows.map((r) => r.label.trim()).filter(Boolean));
+                      const customLines = cleanExisting.filter((f) => !rowLabelSet.has(f));
+                      const orderedChecked = deriveFeaturesFromComparisonRows(nextRows, tier);
+                      return [...orderedChecked, ...customLines];
+                    };
+
+                    const toggleTier = (tier: 'sora' | 'dalkom' | 'kintsugi', checked: boolean) => {
+                      const nextRows = [...draft.pricing.comparisonRows];
+                      nextRows[idx] = { ...row, [tier]: checked ? 'Ya' : 'Tidak' };
+                      const nextFeatures = syncRowToggleToFeatures(
+                        draft.pricing[tier].features ?? [],
+                        nextRows,
+                        tier,
+                        row.label,
+                        checked
+                      );
                       setDraft({
                         ...draft,
                         pricing: {
                           ...draft.pricing,
-                          comparisonRows: draft.pricing.comparisonRows.filter(
-                            (r) => r.id !== row.id
-                          ),
+                          comparisonRows: nextRows,
+                          [tier]: {
+                            ...draft.pricing[tier],
+                            features: nextFeatures,
+                          },
                         },
-                      })
-                    }
-                    className="p-2 rounded-lg border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer"
-                    aria-label="Hapus baris fitur"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+                      });
+                    };
+
+                    const renameRowLabel = (newLabel: string) => {
+                      const oldClean = row.label.trim();
+                      const newClean = newLabel.trim();
+                      const nextRows = [...draft.pricing.comparisonRows];
+                      nextRows[idx] = { ...row, label: newLabel };
+
+                      const updateTierFeatures = (tier: 'sora' | 'dalkom' | 'kintsugi') => {
+                        const existing = (draft.pricing[tier].features ?? []).map((f) => f.trim()).filter(Boolean);
+                        if (!isComparisonCellChecked(row[tier])) return existing;
+                        if (oldClean && existing.includes(oldClean)) {
+                          return newClean
+                            ? existing.map((f) => (f === oldClean ? newClean : f))
+                            : existing.filter((f) => f !== oldClean);
+                        }
+                        if (newClean && !existing.includes(newClean)) {
+                          return [...existing, newClean];
+                        }
+                        return existing;
+                      };
+
+                      setDraft({
+                        ...draft,
+                        pricing: {
+                          ...draft.pricing,
+                          comparisonRows: nextRows,
+                          sora: { ...draft.pricing.sora, features: updateTierFeatures('sora') },
+                          dalkom: { ...draft.pricing.dalkom, features: updateTierFeatures('dalkom') },
+                          kintsugi: { ...draft.pricing.kintsugi, features: updateTierFeatures('kintsugi') },
+                        },
+                      });
+                    };
+
+                    const deleteRow = () => {
+                      const cleanTarget = row.label.trim();
+                      const filterFeatures = (list: string[]) =>
+                        cleanTarget ? list.filter((f) => f.trim() !== cleanTarget) : list;
+                      setDraft({
+                        ...draft,
+                        pricing: {
+                          ...draft.pricing,
+                          comparisonRows: draft.pricing.comparisonRows.filter((r) => r.id !== row.id),
+                          sora: {
+                            ...draft.pricing.sora,
+                            features: filterFeatures(draft.pricing.sora.features ?? []),
+                          },
+                          dalkom: {
+                            ...draft.pricing.dalkom,
+                            features: filterFeatures(draft.pricing.dalkom.features ?? []),
+                          },
+                          kintsugi: {
+                            ...draft.pricing.kintsugi,
+                            features: filterFeatures(draft.pricing.kintsugi.features ?? []),
+                          },
+                        },
+                      });
+                    };
+
+                    return (
+                      <tr key={row.id} className="hover:bg-[#FAF9F6]/80">
+                        <td className="py-2 px-3">
+                          <input
+                            type="text"
+                            value={row.label}
+                            onChange={(e) => renameRowLabel(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5DFD5] bg-white text-xs text-[#181715]"
+                          />
+                        </td>
+                        {(['sora', 'dalkom', 'kintsugi'] as const).map((tier) => (
+                          <td key={tier} className="py-2 px-3 text-center">
+                            <label className="inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-[#EFECE5]/60 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={isComparisonCellChecked(row[tier])}
+                                onChange={(e) => toggleTier(tier, e.target.checked)}
+                                aria-label={`${row.label} — ${tier}`}
+                                className="w-4 h-4 accent-[#181715] rounded cursor-pointer"
+                              />
+                            </label>
+                          </td>
+                        ))}
+                        <td className="py-2 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={deleteRow}
+                            className="p-1.5 rounded-lg border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer inline-flex"
+                            aria-label="Hapus baris fitur"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </section>
         </div>
       )}
 
-      {/* SECTION 5: FOOTER & FLOATING WA */}
-      {section === 'footer' && (
-        <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-[#4A463F]">
-              Deskripsi Singkat di Footer
-            </label>
-            <textarea
-              rows={2}
-              value={draft.footer.description}
-              onChange={(e) =>
-                setDraft({ ...draft, footer: { ...draft.footer, description: e.target.value } })
-              }
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm resize-none"
-            />
-          </div>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#4A463F]">Teks Copyright</label>
-              <input
-                type="text"
-                value={draft.footer.copyrightText}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    footer: { ...draft.footer, copyrightText: e.target.value },
-                  })
-                }
-                placeholder="© 2026 YouthCreative"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
-              />
+      {/* SECTION 5: ORDER FORM, FOOTER & FLOATING WA */}
+      {!isThemesOnly && section === 'footer' && (
+        <div className="space-y-6">
+          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+            <div>
+              <h3 className="text-sm font-semibold">Formulir Pemesanan Publik (Modal Order)</h3>
+              <p className="text-xs text-[#665F55] mt-0.5">
+                Sesuaikan judul, label kolom input, teks tombol kirim, dan pesan sukses saat calon klien memesan.
+              </p>
             </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#4A463F]">Judul Formulir</label>
+                <input
+                  type="text"
+                  value={draft.orderForm?.title ?? DEFAULT_SITE_CONTENT.orderForm!.title}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      orderForm: {
+                        ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                        title: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#4A463F]">Subjudul Formulir</label>
+                <input
+                  type="text"
+                  value={draft.orderForm?.subtitle ?? DEFAULT_SITE_CONTENT.orderForm!.subtitle}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      orderForm: {
+                        ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                        subtitle: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              {(
+                [
+                  { key: 'nameLabel', label: 'Label Kolom Nama' },
+                  { key: 'waLabel', label: 'Label Kolom WhatsApp' },
+                  { key: 'themeLabel', label: 'Label Kolom Tema' },
+                  { key: 'packageLabel', label: 'Label Kolom Paket' },
+                  { key: 'dateLabel', label: 'Label Kolom Tanggal' },
+                  { key: 'notesLabel', label: 'Label Kolom Catatan' },
+                ] as const
+              ).map((field) => (
+                <div key={field.key} className="space-y-1">
+                  <label className="block text-[11px] text-[#665F55]">{field.label}</label>
+                  <input
+                    type="text"
+                    value={draft.orderForm?.[field.key] ?? DEFAULT_SITE_CONTENT.orderForm![field.key]}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        orderForm: {
+                          ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                          [field.key]: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-[#EFECE5]">
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Teks Tombol Kirim</label>
+                <input
+                  type="text"
+                  value={
+                    draft.orderForm?.submitButtonLabel ??
+                    DEFAULT_SITE_CONTENT.orderForm!.submitButtonLabel
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      orderForm: {
+                        ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                        submitButtonLabel: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Judul Pesan Sukses</label>
+                <input
+                  type="text"
+                  value={draft.orderForm?.successTitle ?? DEFAULT_SITE_CONTENT.orderForm!.successTitle}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      orderForm: {
+                        ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                        successTitle: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Teks Tombol Konfirmasi WA</label>
+                <input
+                  type="text"
+                  value={
+                    draft.orderForm?.waConfirmButtonLabel ??
+                    DEFAULT_SITE_CONTENT.orderForm!.waConfirmButtonLabel
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      orderForm: {
+                        ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                        waConfirmButtonLabel: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+            <h3 className="text-sm font-semibold">Footer &amp; Tombol Mengambang</h3>
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#4A463F]">
-                Label Tombol WhatsApp Mengambang
+                Deskripsi Singkat di Footer
               </label>
-              <input
-                type="text"
-                value={draft.floatingWaLabel}
-                onChange={(e) => setDraft({ ...draft, floatingWaLabel: e.target.value })}
-                placeholder="Pesan via WhatsApp"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+              <textarea
+                rows={2}
+                value={draft.footer.description}
+                onChange={(e) =>
+                  setDraft({ ...draft, footer: { ...draft.footer, description: e.target.value } })
+                }
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm resize-none"
               />
             </div>
+            <div className="grid sm:grid-cols-2 gap-4 items-end">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#4A463F]">Teks Copyright</label>
+                <input
+                  type="text"
+                  value={draft.footer.copyrightText}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      footer: { ...draft.footer, copyrightText: e.target.value },
+                    })
+                  }
+                  placeholder="© 2027 YouthCreative Studio"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-[#4A463F]">
+                    Label Tombol Pesan Mengambang
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[#57524A] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.showFloatingWa !== false}
+                      onChange={(e) => setDraft({ ...draft, showFloatingWa: e.target.checked })}
+                      className="accent-[#181715]"
+                    />
+                    Tampilkan
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={draft.floatingWaLabel}
+                  onChange={(e) => setDraft({ ...draft, floatingWaLabel: e.target.value })}
+                  placeholder="Pesan Undangan"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {!isThemesOnly && (
+        <div className="bg-white rounded-xl border border-[#E5DFD5] p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-[#665F55]">
+            {hasUnsavedChanges ? (
+              <span className="font-medium text-amber-800">
+                Ada perubahan yang belum disimpan ke website publik.
+              </span>
+            ) : (
+              <span>Semua perubahan website publik sudah tersimpan.</span>
+            )}
           </div>
-        </section>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (hasUnsavedChanges) handleSaveContent();
+                onPreviewHome();
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-medium text-[#181715] hover:bg-[#EFECE5] cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {hasUnsavedChanges ? 'Simpan & Lihat Beranda' : 'Lihat Beranda'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveContent}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              Simpan Website
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
