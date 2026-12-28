@@ -6,10 +6,15 @@ import {
   FileText,
   MessageCircle,
   Package,
+  PlusCircle,
   Sparkles,
   User,
   X,
 } from 'lucide-react';
+import {
+  parseOrderDraftFromCatatan,
+  type OrderInvitationDraftData,
+} from '../../lib/orderPayload';
 import type { OrderItem } from '../../lib/supabase';
 
 interface OrderDetailModalProps {
@@ -17,6 +22,7 @@ interface OrderDetailModalProps {
   onClose: () => void;
   onUpdateStatus: (id: string, status: OrderItem['status']) => void;
   getWhatsAppUrl: (order: OrderItem) => string;
+  onUseForNewInvitation?: (order: OrderItem, draft: OrderInvitationDraftData) => void;
 }
 
 function formatDateShortIndo(dateStr?: string | null): string {
@@ -35,6 +41,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   onClose,
   onUpdateStatus,
   getWhatsAppUrl,
+  onUseForNewInvitation,
 }) => {
   useEffect(() => {
     if (!order) return;
@@ -46,6 +53,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   }, [order, onClose]);
 
   if (!order) return null;
+
+  const { summaryText, draft } = parseOrderDraftFromCatatan(order.catatan);
 
   const formattedDate = order.created_at
     ? new Date(order.created_at).toLocaleString('id-ID', {
@@ -161,10 +170,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           {/* Notes */}
           <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] space-y-1.5">
             <span className="text-[11px] text-[#8C8375] flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-[#D4B475]" /> Catatan Klien
+              <FileText className="w-3.5 h-3.5 text-[#D4B475]" />
+              {draft ? 'Data Undangan & Catatan Klien' : 'Catatan Klien'}
             </span>
             <p className="text-xs text-[#D6CFC3] leading-relaxed whitespace-pre-line bg-[#110F0D] p-3 rounded-lg border border-[#221F1B]">
-              {order.catatan || 'Tidak ada catatan khusus dari klien.'}
+              {summaryText || 'Tidak ada catatan khusus dari klien.'}
             </p>
           </div>
 
@@ -172,7 +182,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2 pt-4 border-t border-[#24211D]">
+        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-center justify-end gap-2 pt-4 border-t border-[#24211D]">
           <button
             type="button"
             onClick={onClose}
@@ -180,6 +190,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           >
             Tutup
           </button>
+          {draft && onUseForNewInvitation && (
+            <button
+              type="button"
+              onClick={() => onUseForNewInvitation(order, draft)}
+              className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#D4B475] hover:bg-[#E0C38A] text-[#0D0C0B] text-xs font-semibold transition-colors cursor-pointer shadow-sm"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              Isi Form Tambah Undangan
+            </button>
+          )}
           <a
             href={getWhatsAppUrl(order)}
             target="_blank"

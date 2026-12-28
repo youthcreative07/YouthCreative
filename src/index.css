@@ -9,14 +9,27 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    scroll-behavior: smooth;
     background-color: #FAF9F6;
     color: #181715;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   h1, h2, .font-editorial {
     text-wrap: balance;
   }
+}
+
+.modal-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .font-display {
@@ -483,7 +496,6 @@
 .yc-el-anim-custom {
   animation-name: yc-el-custom;
   animation-fill-mode: both;
-  will-change: transform, opacity, filter;
 }
 
 @keyframes yc-card-shimmer {

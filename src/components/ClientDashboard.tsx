@@ -298,7 +298,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F3EE] text-[#181715]">
+    <div className="min-h-[100dvh] overflow-x-clip bg-[#F5F3EE] text-[#181715]">
       {/* Header */}
       <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-md border-b border-[#E5DFD5]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
@@ -479,7 +479,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto overscroll-x-contain">
                 <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
                     <tr className="border-b border-[#E5DFD5] bg-[#F5F3EE] text-[11px] uppercase tracking-[0.12em] text-[#665F55]">
@@ -731,7 +731,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto overscroll-x-contain">
                   <table className="w-full text-left border-collapse min-w-[780px]">
                     <thead>
                       <tr className="border-b border-[#E5DFD5] bg-[#F5F3EE] text-[11px] uppercase tracking-[0.12em] text-[#665F55]">

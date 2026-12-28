@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { audioEngine } from '../lib/audio';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { buildWhatsAppOrderUrl, formatRupiah } from '../lib/storage';
 import type { Invitation, RsvpEntry, ThemeTemplate } from '../types';
 import { InvitationView } from './InvitationView';
@@ -43,6 +44,8 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
   const [coverOpen, setCoverOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useBodyScrollLock(Boolean(theme && invitation));
 
   useEffect(() => {
     if (initialGuestName && initialGuestName.trim()) {
@@ -107,11 +110,11 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
       aria-label={`Live Preview tema ${theme.name}`}
     >
       <div
-        className="w-full max-w-5xl max-h-[94vh] bg-[#FAF9F6] text-[#181715] rounded-2xl border border-[#E5DFD5] overflow-hidden flex flex-col lg:flex-row animate-scale-in"
+        className="w-full max-w-5xl max-h-[94dvh] bg-[#FAF9F6] text-[#181715] rounded-2xl border border-[#E5DFD5] overflow-y-auto lg:overflow-hidden modal-scroll flex flex-col lg:flex-row animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left: Controls Panel */}
-        <div className="w-full lg:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#E5DFD5] p-6 sm:p-7 flex flex-col justify-between gap-6 overflow-y-auto">
+        <div className="w-full lg:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#E5DFD5] p-5 sm:p-7 flex flex-col justify-between gap-6 lg:overflow-y-auto lg:modal-scroll">
           <div className="space-y-6">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
@@ -263,8 +266,8 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
         </div>
 
         {/* Right: Realistic White Mobile Phone Mockup matching catalog cards */}
-        <div className="flex-1 bg-[#E5DFD6] flex items-center justify-center p-5 sm:p-8 min-h-[540px] lg:min-h-[680px]">
-          <div className="relative w-[312px] sm:w-[344px] h-[612px] sm:h-[664px] rounded-[42px] bg-[#FAF9F7] p-[9px] shadow-[0_24px_60px_rgba(24,23,21,0.18)] border border-white ring-1 ring-black/10">
+        <div className="flex-1 shrink-0 lg:shrink bg-[#E5DFD6] flex items-center justify-center p-4 sm:p-8 min-h-[560px] lg:min-h-[680px]">
+          <div className="relative w-[304px] sm:w-[344px] h-[548px] sm:h-[640px] lg:h-[664px] rounded-[42px] bg-[#FAF9F7] p-[9px] shadow-[0_24px_60px_rgba(24,23,21,0.18)] border border-white ring-1 ring-black/10">
             {/* Subtle top earpiece speaker & camera notch */}
             <div className="absolute top-[15px] left-1/2 -translate-x-1/2 w-24 h-4 bg-[#FAF9F7] border border-black/5 rounded-b-xl z-50 pointer-events-none flex items-center justify-center gap-2">
               <span className="w-8 h-1 rounded-full bg-black/15" />

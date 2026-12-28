@@ -8,6 +8,7 @@ import {
   type MockClientGuest,
 } from '../data/mockData';
 import { normalizePhoneForWhatsApp } from '../lib/storage';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   fetchClientEventForAuthUser,
@@ -71,6 +72,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [magicError, setMagicError] = useState('');
   const [helpGuideOpen, setHelpGuideOpen] = useState(false);
+  useBodyScrollLock(helpGuideOpen);
 
   useEffect(() => {
     if (!helpGuideOpen) return;
@@ -209,7 +211,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   // Mode Magic Link Darurat (?token=...)
   if (magicToken?.trim()) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 animate-fade-in">
+      <div className="min-h-[100dvh] overflow-x-clip bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 animate-fade-in">
         <div className="w-full max-w-sm rounded-2xl border border-[#E5DFD5] bg-white px-7 py-10 text-center space-y-5">
           <p className="font-display text-2xl font-medium tracking-tight text-[#181715]">
             {studioName}
@@ -261,7 +263,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF9F6] text-[#181715] grid grid-cols-1 lg:grid-cols-2 selection:bg-[#C5A880]/30">
+    <div className="min-h-[100dvh] overflow-x-clip bg-[#FAF9F6] text-[#181715] grid grid-cols-1 lg:grid-cols-2 selection:bg-[#C5A880]/30">
       {/* Left Side — Visual / Editorial (Desktop Only) */}
       <aside className="hidden lg:flex flex-col justify-between bg-[#F4F2EC] border-r border-[#E5DFD5] p-12 xl:p-16">
         <div className="flex items-center justify-between">
@@ -308,7 +310,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
       </aside>
 
       {/* Right Side — Clean Form Login */}
-      <main className="min-h-screen bg-[#FAF9F6] flex flex-col justify-between px-6 py-7 sm:px-12 lg:px-16 xl:px-24">
+      <main className="min-h-[100dvh] bg-[#FAF9F6] flex flex-col justify-between px-5 py-7 sm:px-12 lg:px-16 xl:px-24">
         {/* Mobile Minimal Header */}
         <div className="flex lg:hidden items-center justify-between pb-5 border-b border-[#E5DFD5]">
           <span className="font-display text-xl font-medium tracking-tight text-[#181715]">
@@ -461,7 +463,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
           onClick={() => setHelpGuideOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[#DED7CB] bg-[#FAF9F6] text-[#181715] p-6 sm:p-7 space-y-5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto modal-scroll rounded-2xl border border-[#DED7CB] bg-[#FAF9F6] text-[#181715] p-6 sm:p-7 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[#E5DFD5] pb-4">

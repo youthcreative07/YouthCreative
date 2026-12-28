@@ -16,7 +16,6 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  MessageSquare,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -30,6 +29,11 @@ import {
 } from 'lucide-react';
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, STUDIO_NAME } from '../data/seed';
 import { MUSIC_PRESETS } from '../lib/audio';
+import {
+  DEMO_ORDERS_STORAGE_KEY,
+  getOrderCatatanDisplayText,
+  type OrderInvitationDraftData,
+} from '../lib/orderPayload';
 import { supabase, type OrderItem } from '../lib/supabase';
 import {
   buildClientDashboardUrl,
@@ -50,7 +54,6 @@ import type {
   LoveStoryItem,
   MusicPresetId,
   PackageTier,
-  RsvpEntry,
   SiteContent,
   ThemeTemplate,
 } from '../types';
@@ -121,7 +124,8 @@ export function formatWhatsAppNumber(phone?: string | null): string {
 
 export function buildOrderWhatsAppUrl(order: OrderItem, studioName = STUDIO_NAME): string {
   const phone = formatWhatsAppNumber(order.no_wa);
-  const text = `Halo Kak ${order.nama_klien || ''},\n\nTerima kasih telah memesan undangan digital di ${studioName}.\n\nDetail Pesanan Anda:\n• Paket: ${order.paket_pilihan || '-'}\n• Tema: ${order.tema_pilihan || '-'}\n• Tanggal Acara: ${order.tanggal_acara || '-'}\n• Catatan: ${order.catatan || '-'}\n• Status Saat Ini: ${order.status || 'Pesanan Baru'}\n\nKami siap membantu pembuatan dan penyesuaian undangan digital terbaik untuk hari bahagia Anda. Silakan kabari kami jika ada detail tambahan yang ingin disampaikan. Terima kasih!`;
+  const cleanNote = getOrderCatatanDisplayText(order.catatan);
+  const text = `Halo Kak ${order.nama_klien || ''},\n\nTerima kasih telah memesan undangan digital di ${studioName}.\n\nDetail Pesanan Anda:\n• Paket: ${order.paket_pilihan || '-'}\n• Tema: ${order.tema_pilihan || '-'}\n• Tanggal Acara: ${order.tanggal_acara || '-'}\n• Catatan: ${cleanNote || '-'}\n• Status Saat Ini: ${order.status || 'Pesanan Baru'}\n\nKami siap membantu pembuatan dan penyesuaian undangan digital terbaik untuk hari bahagia Anda. Silakan kabari kami jika ada detail tambahan yang ingin disampaikan. Terima kasih!`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
 
@@ -132,7 +136,6 @@ interface AdminPanelProps {
   onSaveTheme: (theme: ThemeTemplate) => void;
   onDeleteTheme: (themeId: string) => void;
   onDeleteInvitation: (slug: string) => void;
-  onDeleteRsvp: (id: string) => void;
   onReplaceDatabase: (nextDb: AppDatabase) => void;
   onResetDatabase: () => void;
   onNavigateHome: () => void;
@@ -150,25 +153,21 @@ export type AdminSection =
   | 'themes'
   | 'invitations'
   | 'designer'
-  | 'generator'
-  | 'rsvps'
   | 'backup'
   | 'account';
 
-const DEFAULT_WA_TEMPLATE = `Kepada Yth.
-Bapak/Ibu/Saudara/i {nama_tamu}
-
-Tanpa mengurangi rasa hormat, perkenankan kami mengundang Anda untuk menghadiri acara pernikahan kami:
-
-{mempelai}
-Tanggal: {tanggal}
-
-Berikut tautan undangan digital kami:
-{link}
-
-Merupakan suatu kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.
-
-Terima kasih.`;
+function buildClientDeliveryMessage(params: {
+  studioName: string;
+  groomNickname: string;
+  brideNickname: string;
+  invitationUrl: string;
+  dashboardUrl: string;
+}): string {
+  const couple = [params.groomNickname.trim(), params.brideNickname.trim()]
+    .filter(Boolean)
+    .join(' & ');
+  return `Halo Kak ${couple || 'Mempelai'},\n\nUndangan digital Anda dari ${params.studioName} sudah selesai dan aktif! Berikut 2 link penting untuk Anda:\n\n1. Link Undangan (untuk dibagikan ke tamu):\n${params.invitationUrl}\n\n2. Link Dashboard Klien (atur nama tamu, kirim WA, galeri & pantau RSVP):\n${params.dashboardUrl}\n\nMohon simpan Link Dashboard dengan aman karena bersifat privat khusus mempelai.`;
+}
 
 function createBlankInvitation(defaultThemeId: string): Invitation {
   const uid = `inv-${Date.now()}`;
@@ -251,7 +250,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onSaveTheme,
   onDeleteTheme,
   onDeleteInvitation,
-  onDeleteRsvp,
   onReplaceDatabase,
   onResetDatabase,
   onNavigateHome,
@@ -313,7 +311,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setOrdersError('');
     try {
       if (!adminSession.configuredViaEnv) {
-        setOrders(DEMO_PREVIEW_ORDERS);
+        let localDemoOrders: OrderItem[] = [];
+        try {
+          const raw = window.localStorage.getItem(DEMO_ORDERS_STORAGE_KEY);
+          const parsed = raw ? (JSON.parse(raw) as OrderItem[]) : [];
+          if (Array.isArray(parsed)) localDemoOrders = parsed;
+        } catch {
+          localDemoOrders = [];
+        }
+        setOrders([...localDemoOrders, ...DEMO_PREVIEW_ORDERS]);
         return;
       }
       if (!supabase) {
@@ -448,17 +454,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     };
   }, [orders]);
 
-  // Guest link generator state
-  const [genSlug, setGenSlug] = useState<string>(db.invitations[0]?.slug ?? '');
-  const [guestLines, setGuestLines] = useState<string>(
-    'Budi Santoso\nSiti Rahma & Partner\nKeluarga Besar Bapak Hendra'
-  );
-  const [waTemplate, setWaTemplate] = useState<string>(DEFAULT_WA_TEMPLATE);
-
-  // RSVP filters
-  const [rsvpSlugFilter, setRsvpSlugFilter] = useState<string>('all');
-  const [rsvpStatusFilter, setRsvpStatusFilter] = useState<string>('all');
-
   // Backup import state
   const [importError, setImportError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -478,58 +473,98 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     return map;
   }, [db.themes]);
 
-  const activeGenInvitation = useMemo(
-    () => db.invitations.find((inv) => inv.slug === genSlug) ?? db.invitations[0] ?? null,
-    [db.invitations, genSlug]
-  );
-
-  const generatedGuests = useMemo(() => {
-    if (!activeGenInvitation) return [];
-    const names = guestLines
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const couple = `${activeGenInvitation.groom.nickname} & ${activeGenInvitation.bride.nickname}`;
-    const tanggal = formatShortDate(activeGenInvitation.akad.date);
-    return names.map((name, idx) => {
-      const link = buildInvitationUrl(activeGenInvitation.slug, name);
-      const waText = waTemplate
-        .replace(/\{nama_tamu\}/g, name)
-        .replace(/\{mempelai\}/g, couple)
-        .replace(/\{tanggal\}/g, tanggal)
-        .replace(/\{link\}/g, link);
-      return {
-        id: `${idx}-${name}`,
-        name,
-        link,
-        waText,
-        waUrl: buildGuestWhatsAppUrl(waText),
-      };
-    });
-  }, [activeGenInvitation, guestLines, waTemplate]);
-
-  const filteredRsvps = useMemo(() => {
-    return db.rsvps
-      .filter((r) => (rsvpSlugFilter === 'all' ? true : r.invitationSlug === rsvpSlugFilter))
-      .filter((r) => (rsvpStatusFilter === 'all' ? true : r.status === rsvpStatusFilter))
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [db.rsvps, rsvpSlugFilter, rsvpStatusFilter]);
-
-  const rsvpStats = useMemo(() => {
-    const attending = filteredRsvps.filter((r) => r.status === 'Hadir');
-    return {
-      totalEntries: filteredRsvps.length,
-      hadir: attending.length,
-      totalPeople: attending.reduce((acc, item) => acc + (Number(item.guestCount) || 0), 0),
-      tidakHadir: filteredRsvps.filter((r) => r.status === 'Tidak Hadir').length,
-      ragu: filteredRsvps.filter((r) => r.status === 'Masih Ragu').length,
-    };
-  }, [filteredRsvps]);
-
   const handleStartCreate = () => {
     setFormError('');
     setOriginalSlug(null);
     setEditing(createBlankInvitation(db.themes[0]?.id ?? 'modern-minimalis'));
+  };
+
+  const handleCreateInvitationFromOrder = (
+    order: OrderItem,
+    draft: OrderInvitationDraftData
+  ) => {
+    const matchedTheme =
+      db.themes.find((t) => t.id === draft.themeId) ??
+      db.themes.find(
+        (t) => t.name.toLowerCase() === String(draft.temaPilihan || order.tema_pilihan || '').toLowerCase()
+      ) ??
+      db.themes[0];
+
+    const blank = createBlankInvitation(matchedTheme?.id ?? 'modern-minimalis');
+    const resolvedSlug = slugify(
+      draft.slug || `${draft.groom.nickname}-${draft.bride.nickname}`
+    );
+
+    const prefilled: Invitation = {
+      ...blank,
+      slug: resolvedSlug,
+      themeId: matchedTheme?.id ?? blank.themeId,
+      packageTier: draft.packageTier || blank.packageTier,
+      heroPhoto: draft.heroPhoto?.trim() || blank.heroPhoto,
+      galleryPhotos:
+        Array.isArray(draft.galleryPhotos) && draft.galleryPhotos.length > 0
+          ? draft.galleryPhotos
+          : blank.galleryPhotos,
+      quote: {
+        text: draft.quote?.text?.trim() || blank.quote.text,
+        source: draft.quote?.source?.trim() || blank.quote.source,
+      },
+      groom: {
+        ...blank.groom,
+        nickname: draft.groom.nickname || blank.groom.nickname,
+        fullName: draft.groom.fullName || blank.groom.fullName,
+        parentsLabel: draft.groom.parentsLabel || blank.groom.parentsLabel,
+        instagram: draft.groom.instagram || blank.groom.instagram,
+      },
+      bride: {
+        ...blank.bride,
+        nickname: draft.bride.nickname || blank.bride.nickname,
+        fullName: draft.bride.fullName || blank.bride.fullName,
+        parentsLabel: draft.bride.parentsLabel || blank.bride.parentsLabel,
+        instagram: draft.bride.instagram || blank.bride.instagram,
+      },
+      akad: {
+        label: draft.akad.label || blank.akad.label,
+        date: draft.akad.date || order.tanggal_acara || blank.akad.date,
+        startTime: draft.akad.startTime || blank.akad.startTime,
+        endTime: draft.akad.endTime || blank.akad.endTime,
+        venue: draft.akad.venue || blank.akad.venue,
+        address: draft.akad.address || blank.akad.address,
+        mapsUrl: draft.akad.mapsUrl || blank.akad.mapsUrl,
+      },
+      resepsi: {
+        label: draft.resepsi.label || blank.resepsi.label,
+        date: draft.resepsi.date || draft.akad.date || order.tanggal_acara || blank.resepsi.date,
+        startTime: draft.resepsi.startTime || blank.resepsi.startTime,
+        endTime: draft.resepsi.endTime || blank.resepsi.endTime,
+        venue: draft.resepsi.venue || draft.akad.venue || blank.resepsi.venue,
+        address: draft.resepsi.address || draft.akad.address || blank.resepsi.address,
+        mapsUrl: draft.resepsi.mapsUrl || draft.akad.mapsUrl || blank.resepsi.mapsUrl,
+      },
+      liveStreamUrl: draft.liveStreamUrl || '',
+      loveStory: Array.isArray(draft.loveStory) ? draft.loveStory : [],
+      bankAccounts:
+        Array.isArray(draft.bankAccounts) && draft.bankAccounts.length > 0
+          ? draft.bankAccounts
+          : blank.bankAccounts,
+      giftAddress: {
+        recipient: draft.giftAddress?.recipient || '',
+        phone: draft.giftAddress?.phone || '',
+        address: draft.giftAddress?.address || '',
+      },
+      music: {
+        preset: draft.music?.preset || blank.music.preset,
+        title: draft.music?.title || blank.music.title,
+        customUrl: draft.music?.customUrl || '',
+      },
+    };
+
+    setSelectedOrderDetail(null);
+    setFormError('');
+    setOriginalSlug(null);
+    setActiveSection('invitations');
+    setEditing(prefilled);
+    showToast('Data pesanan dimuat ke form Tambah Undangan Klien!');
   };
 
   const handleStartEdit = (inv: Invitation) => {
@@ -598,7 +633,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     };
 
     onSaveInvitation(finalInvitation, originalSlug ?? undefined);
-    setGenSlug(finalInvitation.slug);
     setEditing(null);
     setOriginalSlug(null);
     showToast(`Undangan "/${cleanSlug}" berhasil disimpan.`);
@@ -617,9 +651,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         return;
       }
       onReplaceDatabase(result.data);
-      if (result.data.invitations[0]) {
-        setGenSlug(result.data.invitations[0].slug);
-      }
       showToast('Backup JSON berhasil diimpor.');
     };
     reader.readAsText(file);
@@ -733,8 +764,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   items: [
                     { id: 'invitations', label: 'Undangan Klien', icon: Link2, count: db.invitations.length },
                     { id: 'designer', label: 'Studio Desain', icon: Sparkles },
-                    { id: 'generator', label: 'Generator Link Tamu', icon: MessageCircle },
-                    { id: 'rsvps', label: 'Daftar RSVP', icon: MessageSquare, count: db.rsvps.length },
                   ],
                 },
                 {
@@ -897,8 +926,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     { id: 'themes', label: 'Katalog Tema', icon: Layers, count: db.themes.length },
                     { id: 'invitations', label: 'Undangan Klien', icon: Link2, count: db.invitations.length },
                     { id: 'designer', label: 'Studio Desain', icon: Sparkles },
-                    { id: 'generator', label: 'Generator Link Tamu', icon: MessageCircle },
-                    { id: 'rsvps', label: 'Daftar RSVP', icon: MessageSquare, count: db.rsvps.length },
                     { id: 'backup', label: 'Backup & Restore', icon: Database },
                     { id: 'account', label: 'Akun & Keamanan', icon: KeyRound },
                   ] as Array<{
@@ -973,10 +1000,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 ? 'Utama'
                 : activeSection === 'website' || activeSection === 'themes'
                   ? 'Website Publik'
-                  : activeSection === 'invitations' ||
-                      activeSection === 'designer' ||
-                      activeSection === 'generator' ||
-                      activeSection === 'rsvps'
+                  : activeSection === 'invitations' || activeSection === 'designer'
                     ? 'Klien & Undangan'
                     : 'Sistem & Akun'}
             </span>
@@ -994,13 +1018,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         ? 'Undangan Klien'
                         : activeSection === 'designer'
                           ? 'Studio Desain'
-                          : activeSection === 'generator'
-                            ? 'Generator Link Tamu'
-                            : activeSection === 'rsvps'
-                              ? 'Daftar RSVP'
-                              : activeSection === 'backup'
-                                ? 'Backup & Restore'
-                                : 'Akun & Keamanan'}
+                          : activeSection === 'backup'
+                            ? 'Backup & Restore'
+                            : 'Akun & Keamanan'}
             </span>
           </div>
 
@@ -1157,7 +1177,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         Daftar Undangan Klien
                       </h2>
                       <p className="text-xs text-[#8C8375]">
-                        Kelola slug URL, tema, detail acara, rekening bank, dan musik setiap klien.
+                        Kelola undangan klien, lalu salin atau kirim Link Undangan dan Link Dashboard Klien saat undangan sudah jadi.
                       </p>
                     </div>
                     <button
@@ -1184,14 +1204,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse min-w-[680px]">
+                      <table className="w-full text-left border-collapse min-w-[740px]">
                         <thead>
                           <tr className="border-b border-[#221F1B] text-[11px] uppercase tracking-wider font-semibold text-[#7D7568] bg-[#110F0D]">
                             <th className="py-3 px-5">Mempelai &amp; Slug</th>
                             <th className="py-3 px-5">Tema</th>
                             <th className="py-3 px-5">Paket</th>
                             <th className="py-3 px-5">Tanggal Acara</th>
-                            <th className="py-3 px-5 text-right">Aksi</th>
+                            <th className="py-3 px-5 text-right">Kirim Link &amp; Aksi</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#1E1C18] text-sm">
@@ -1202,10 +1222,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             const clientDashUrl = accessKey
                               ? buildClientDashboardUrl(inv.slug, accessKey)
                               : '';
-                            const waShareToClient = clientDashUrl
-                              ? buildGuestWhatsAppUrl(
-                                  `Halo Kak ${inv.groom.nickname} & ${inv.bride.nickname},\n\nBerikut 2 link undangan digital dari ${siteContent.studioName || STUDIO_NAME}:\n\n1. Link Tamu (untuk disebarkan):\n${fullLink}\n\n2. Link Dashboard Mempelai (cek hadir/RSVP, tambah nama tamu, kirim WA):\n${clientDashUrl}\n\nMohon simpan link dashboard dengan aman karena bersifat privat khusus mempelai.`
-                                )
+                            const waMessageText = clientDashUrl
+                              ? buildClientDeliveryMessage({
+                                  studioName: siteContent.studioName || STUDIO_NAME,
+                                  groomNickname: inv.groom.nickname,
+                                  brideNickname: inv.bride.nickname,
+                                  invitationUrl: fullLink,
+                                  dashboardUrl: clientDashUrl,
+                                })
+                              : '';
+                            const waShareToClient = waMessageText
+                              ? buildGuestWhatsAppUrl(waMessageText)
                               : '';
                             return (
                               <tr key={inv.id} className="hover:bg-[#181614] transition-colors">
@@ -1214,10 +1241,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     {inv.groom.nickname} &amp; {inv.bride.nickname}
                                   </p>
                                   <p className="font-mono-data text-xs text-[#8C8375]">/{inv.slug}</p>
-                                  <p className="text-[11px] text-[#D4B475] mt-0.5 font-mono-data">
-                                    {(inv.guestList ?? []).length} tamu ·{' '}
-                                    {db.rsvps.filter((r) => r.invitationSlug === inv.slug).length} RSVP
-                                  </p>
                                 </td>
                                 <td className="py-3.5 px-5 text-xs text-[#C4BCB0]">
                                   {theme?.name ?? inv.themeId}
@@ -1236,10 +1259,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                       type="button"
                                       onClick={() => onNavigateInvitation(inv.slug)}
                                       className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2C2822] bg-[#181614] text-xs text-[#E5DEC9] hover:bg-[#221F1B] cursor-pointer whitespace-nowrap"
-                                      title="Buka Link Tamu (publik)"
+                                      title="Buka Link Undangan Klien"
                                     >
                                       <ExternalLink className="w-3.5 h-3.5 text-[#D4B475]" />
-                                      Tamu
+                                      Undangan
                                     </button>
                                     <button
                                       type="button"
@@ -1247,11 +1270,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         void handleCopy(
                                           `inv-${inv.id}`,
                                           fullLink,
-                                          `Link tamu /${inv.slug} tersalin.`
+                                          `Link undangan /${inv.slug} tersalin.`
                                         )
                                       }
                                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2C2822] bg-[#181614] text-[#C4BCB0] hover:bg-[#221F1B] cursor-pointer"
-                                      title="Salin Link Tamu"
+                                      title="Salin Link Undangan"
                                     >
                                       {copiedKey === `inv-${inv.id}` ? (
                                         <Check className="w-3.5 h-3.5 text-[#D4B475]" />
@@ -1266,10 +1289,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                           type="button"
                                           onClick={() => onNavigateClientDashboard(inv.slug, accessKey)}
                                           className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#D4B475]/35 bg-[#D4B475]/10 text-[#D4B475] text-xs font-medium hover:bg-[#D4B475]/20 cursor-pointer whitespace-nowrap"
-                                          title="Buka Dashboard Mempelai (RSVP & Daftar Tamu)"
+                                          title="Buka Link Dashboard Klien"
                                         >
                                           <LayoutDashboard className="w-3.5 h-3.5" />
-                                          Klien
+                                          Dashboard
                                         </button>
                                         <button
                                           type="button"
@@ -1289,14 +1312,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                             <Link2 className="w-3.5 h-3.5" />
                                           )}
                                         </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            void handleCopy(
+                                              `bundle-${inv.id}`,
+                                              waMessageText,
+                                              `2 Link (Undangan & Dashboard) untuk /${inv.slug} tersalin.`
+                                            )
+                                          }
+                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2C2822] bg-[#181614] text-xs text-[#E5DEC9] hover:bg-[#221F1B] cursor-pointer whitespace-nowrap"
+                                          title="Salin teks 2 link (Link Undangan + Link Dashboard Klien)"
+                                        >
+                                          {copiedKey === `bundle-${inv.id}` ? (
+                                            <Check className="w-3.5 h-3.5 text-[#D4B475]" />
+                                          ) : (
+                                            <Copy className="w-3.5 h-3.5 text-[#D4B475]" />
+                                          )}
+                                          2 Link
+                                        </button>
                                         <a
                                           href={waShareToClient}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
-                                          title="Kirim 2 link ke WhatsApp klien"
+                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-medium hover:bg-emerald-500/20 whitespace-nowrap"
+                                          title="Kirim Link Undangan & Link Dashboard Klien ke WhatsApp"
                                         >
                                           <MessageCircle className="w-3.5 h-3.5" />
+                                          Kirim WA
                                         </a>
                                       </>
                                     )}
@@ -1865,69 +1908,143 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
-            {/* 2-Link & Kode Akses Dashboard Klien */}
-            <div className="space-y-3 pt-5 border-t border-[#EFECE5]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#7D6540]" />
-                  <h3 className="text-sm font-semibold">
-                    Link Dashboard Klien &amp; Kode Akses Privat
-                  </h3>
+            {/* 2-Link Serah Terima Klien (Link Undangan + Link Dashboard) */}
+            {(() => {
+              const resolvedSlug = slugify(
+                editing.slug ||
+                  `${editing.groom.nickname}-${editing.bride.nickname}` ||
+                  'slug-undangan'
+              );
+              const invPublicUrl = buildInvitationUrl(resolvedSlug);
+              const dashUrl = buildClientDashboardUrl(
+                resolvedSlug,
+                editing.clientAccessKey ?? ''
+              );
+              const bundleMessage = buildClientDeliveryMessage({
+                studioName: siteContent.studioName || STUDIO_NAME,
+                groomNickname: editing.groom.nickname,
+                brideNickname: editing.bride.nickname,
+                invitationUrl: invPublicUrl,
+                dashboardUrl: dashUrl,
+              });
+              const waUrl = buildGuestWhatsAppUrl(bundleMessage);
+
+              return (
+                <div className="space-y-4 pt-5 border-t border-[#EFECE5]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-[#7D6540]" />
+                      <h3 className="text-sm font-semibold">
+                        Link Undangan &amp; Link Dashboard Klien (Siap Kirim)
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateEditing({ clientAccessKey: generateClientAccessKey() });
+                        showToast('Kode akses baru dibuat. Simpan undangan agar berlaku.');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#4A463F] hover:bg-[#F5F3EE] cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Reset Kode Akses
+                    </button>
+                  </div>
+                  <p className="text-xs text-[#665F55]">
+                    Setelah undangan selesai dibuat, kirimkan kedua link di bawah ke klien agar
+                    mempelai bisa mengecek undangan sekaligus mengatur tamu &amp; RSVP secara mandiri.
+                  </p>
+
+                  <div className="space-y-2.5">
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-medium text-[#4A463F]">
+                        1. Link Undangan Klien (Publik)
+                      </label>
+                      <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-center">
+                        <input
+                          type="text"
+                          readOnly
+                          value={invPublicUrl}
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-mono-data text-[#4A463F]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy('editor-inv-url', invPublicUrl, 'Link Undangan tersalin.')
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#D8D1C6] bg-white text-[#4A463F] text-xs font-medium hover:bg-[#F5F3EE] cursor-pointer whitespace-nowrap"
+                        >
+                          {copiedKey === 'editor-inv-url' ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          Salin Undangan
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-[11px] font-medium text-[#4A463F]">
+                        2. Link Dashboard Klien (Privat)
+                      </label>
+                      <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-center">
+                        <input
+                          type="text"
+                          readOnly
+                          value={dashUrl}
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-mono-data text-[#4A463F]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopy('editor-dash-url', dashUrl, 'Link Dashboard Klien tersalin.')
+                          }
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#7D6540]/40 bg-[#7D6540]/10 text-[#5E4A2C] text-xs font-medium hover:bg-[#7D6540]/20 cursor-pointer whitespace-nowrap"
+                        >
+                          {copiedKey === 'editor-dash-url' ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          Salin Dashboard
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopy(
+                          'editor-bundle-wa',
+                          bundleMessage,
+                          'Format pesan 2 link (Undangan + Dashboard) tersalin.'
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-medium text-[#181715] hover:bg-[#F5F3EE] cursor-pointer"
+                    >
+                      {copiedKey === 'editor-bundle-wa' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-700" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-[#7D6540]" />
+                      )}
+                      Salin Format 2 Link
+                    </button>
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800 transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Kirim 2 Link ke WhatsApp
+                    </a>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    updateEditing({ clientAccessKey: generateClientAccessKey() });
-                    showToast('Kode akses baru dibuat. Simpan undangan agar berlaku.');
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#4A463F] hover:bg-[#F5F3EE] cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Reset Kode Akses
-                </button>
-              </div>
-              <p className="text-xs text-[#665F55]">
-                Link ini hanya untuk mempelai melihat daftar hadir/RSVP, menambahkan nama tamu,
-                dan mengirim link WhatsApp personal tanpa akses ke panel admin.
-              </p>
-              <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-center">
-                <input
-                  type="text"
-                  readOnly
-                  value={buildClientDashboardUrl(
-                    slugify(
-                      editing.slug ||
-                        `${editing.groom.nickname}-${editing.bride.nickname}` ||
-                        'slug-undangan'
-                    ),
-                    editing.clientAccessKey ?? ''
-                  )}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-mono-data text-[#4A463F]"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = buildClientDashboardUrl(
-                      slugify(
-                        editing.slug ||
-                          `${editing.groom.nickname}-${editing.bride.nickname}` ||
-                          'slug-undangan'
-                      ),
-                      editing.clientAccessKey ?? ''
-                    );
-                    void handleCopy('editor-dash-url', url, 'Link Dashboard Klien tersalin.');
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#7D6540]/40 bg-[#7D6540]/10 text-[#5E4A2C] text-xs font-medium hover:bg-[#7D6540]/20 cursor-pointer whitespace-nowrap"
-                >
-                  {copiedKey === 'editor-dash-url' ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  Salin Link Klien
-                </button>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="flex flex-wrap items-center justify-end gap-3 pt-5 border-t border-[#EFECE5]">
               <button
@@ -1948,259 +2065,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           </form>
         )}
 
-              {/* 7. BULK GUEST LINK GENERATOR (STAND-ALONE) */}
-              {activeSection === 'generator' && (
-                <section className="grid lg:grid-cols-12 gap-5 items-start text-[#F5F2EB]">
-                  <div className="lg:col-span-5 bg-[#141210] rounded-2xl border border-[#24211D] p-5 sm:p-6 space-y-4">
-                    <div className="space-y-1">
-                      <h2 className="font-display text-2xl font-medium">Generator Link Tamu</h2>
-                      <p className="text-xs text-[#8C8375] leading-relaxed">
-                        Masukkan banyak nama tamu (satu per baris) untuk membuat link personal dan teks
-                        pengantar WhatsApp otomatis.
-                      </p>
-                    </div>
 
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-[#C4BCB0]">Pilih Undangan</label>
-                      <select
-                        value={genSlug}
-                        onChange={(e) => setGenSlug(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl border border-[#2C2822] text-xs bg-[#1A1815] text-[#F5F2EB] focus:outline-none focus:border-[#D4B475]"
-                      >
-                        {db.invitations.map((inv) => (
-                          <option key={inv.id} value={inv.slug}>
-                            {inv.groom.nickname} &amp; {inv.bride.nickname} (/{inv.slug})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-[#C4BCB0]">
-                        Daftar Nama Tamu (pisahkan dengan baris baru)
-                      </label>
-                      <textarea
-                        rows={5}
-                        value={guestLines}
-                        onChange={(e) => setGuestLines(e.target.value)}
-                        placeholder={'Budi Santoso\nRani Prameswari\nKeluarga Besar Bapak Adi'}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#2C2822] bg-[#1A1815] text-xs text-[#F5F2EB] placeholder:text-[#635E54] leading-relaxed focus:outline-none focus:border-[#D4B475]"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-[#C4BCB0]">
-                        Template Pesan WhatsApp
-                      </label>
-                      <textarea
-                        rows={7}
-                        value={waTemplate}
-                        onChange={(e) => setWaTemplate(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#2C2822] bg-[#1A1815] text-xs text-[#F5F2EB] leading-relaxed focus:outline-none focus:border-[#D4B475]"
-                      />
-                      <p className="text-[11px] text-[#7D7568] font-mono-data">
-                        Variabel: {'{nama_tamu}'} · {'{mempelai}'} · {'{tanggal}'} · {'{link}'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="lg:col-span-7 bg-[#141210] rounded-2xl border border-[#24211D] overflow-hidden">
-                    <div className="p-5 border-b border-[#221F1B] flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <h3 className="font-display text-2xl font-medium text-[#F5F2EB]">
-                          Hasil Link ({generatedGuests.length} Tamu)
-                        </h3>
-                        <p className="text-xs text-[#8C8375]">
-                          Siap disalin atau langsung dikirim ke WhatsApp tamu.
-                        </p>
-                      </div>
-
-                      {generatedGuests.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleCopy(
-                              'all-links',
-                              generatedGuests.map((g) => `${g.name}: ${g.link}`).join('\n'),
-                              'Semua link tamu tersalin.'
-                            )
-                          }
-                          className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#2C2822] bg-[#181614] text-xs font-medium text-[#D4B475] hover:bg-[#221F1B] cursor-pointer"
-                        >
-                          {copiedKey === 'all-links' ? (
-                            <Check className="w-3.5 h-3.5 text-[#D4B475]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          Salin Semua Link
-                        </button>
-                      )}
-                    </div>
-
-                    {generatedGuests.length === 0 ? (
-                      <div className="p-10 text-center text-xs text-[#8C8375]">
-                        Ketik minimal satu nama tamu di sebelah kiri untuk menghasilkan tautan.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-[#1E1C18]">
-                        {generatedGuests.map((g) => (
-                          <div
-                            key={g.id}
-                            className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#181614] transition-colors"
-                          >
-                            <div className="min-w-0 space-y-1">
-                              <p className="text-sm font-medium text-[#F5F2EB]">{g.name}</p>
-                              <p className="text-xs font-mono-data text-[#8C8375] truncate">{g.link}</p>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleCopy(`link-${g.id}`, g.link, `Link untuk ${g.name} tersalin.`)
-                                }
-                                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-[#2C2822] bg-[#181614] text-xs text-[#E5DEC9] hover:bg-[#221F1B] cursor-pointer whitespace-nowrap"
-                              >
-                                {copiedKey === `link-${g.id}` ? (
-                                  <Check className="w-3.5 h-3.5 text-[#D4B475]" />
-                                ) : (
-                                  <Link2 className="w-3.5 h-3.5 text-[#D4B475]" />
-                                )}
-                                Salin Link
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleCopy(
-                                    `wa-${g.id}`,
-                                    g.waText,
-                                    `Teks WhatsApp untuk ${g.name} tersalin.`
-                                  )
-                                }
-                                className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-[#2C2822] bg-[#181614] text-xs text-[#E5DEC9] hover:bg-[#221F1B] cursor-pointer whitespace-nowrap"
-                              >
-                                {copiedKey === `wa-${g.id}` ? (
-                                  <Check className="w-3.5 h-3.5 text-[#D4B475]" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                                Teks WA
-                              </button>
-
-                              <a
-                                href={g.waUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-medium hover:bg-emerald-500/20 whitespace-nowrap"
-                              >
-                                <MessageCircle className="w-3.5 h-3.5" />
-                                Kirim WA
-                              </a>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-
-          {/* 8. RSVP LIST (STAND-ALONE) */}
-          {activeSection === 'rsvps' && (
-                <section className="space-y-5 text-[#F5F2EB]">
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-                    {[
-                      { label: 'Total Ucapan', value: rsvpStats.totalEntries },
-                      { label: 'Konfirmasi Hadir', value: rsvpStats.hadir },
-                      { label: 'Estimasi Jumlah Tamu', value: rsvpStats.totalPeople },
-                      { label: 'Tidak Hadir / Ragu', value: rsvpStats.tidakHadir + rsvpStats.ragu },
-                    ].map((stat) => (
-                      <div
-                        key={stat.label}
-                        className="bg-[#141210] rounded-2xl border border-[#24211D] p-4 sm:p-5 space-y-1"
-                      >
-                        <p className="text-xs text-[#8C8375]">{stat.label}</p>
-                        <p className="font-sans text-2xl font-semibold tabular-nums text-[#F5F2EB]">
-                          {stat.value}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="bg-[#141210] rounded-2xl border border-[#24211D] overflow-hidden">
-                    <div className="p-5 border-b border-[#221F1B] flex flex-wrap items-center justify-between gap-3">
-                      <h2 className="font-display text-2xl font-medium text-[#F5F2EB]">
-                        Daftar RSVP &amp; Ucapan
-                      </h2>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          value={rsvpSlugFilter}
-                          onChange={(e) => setRsvpSlugFilter(e.target.value)}
-                          className="h-8 px-3 rounded-lg border border-[#2C2822] text-xs bg-[#1A1815] text-[#F5F2EB]"
-                        >
-                          <option value="all">Semua Undangan</option>
-                          {db.invitations.map((inv) => (
-                            <option key={inv.slug} value={inv.slug}>
-                              /{inv.slug}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={rsvpStatusFilter}
-                          onChange={(e) => setRsvpStatusFilter(e.target.value)}
-                          className="h-8 px-3 rounded-lg border border-[#2C2822] text-xs bg-[#1A1815] text-[#F5F2EB]"
-                        >
-                          <option value="all">Semua Status</option>
-                          <option value="Hadir">Hadir</option>
-                          <option value="Tidak Hadir">Tidak Hadir</option>
-                          <option value="Masih Ragu">Masih Ragu</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {filteredRsvps.length === 0 ? (
-                      <div className="p-10 text-center text-xs text-[#8C8375]">
-                        Belum ada data RSVP yang cocok dengan filter ini.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-[#1E1C18]">
-                        {filteredRsvps.map((r: RsvpEntry) => (
-                          <div
-                            key={r.id}
-                            className="p-4 sm:p-5 flex items-start justify-between gap-4 hover:bg-[#181614] transition-colors"
-                          >
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-sm font-medium text-[#F5F2EB]">{r.guestName}</p>
-                                <span className="text-xs text-[#8C8375]">
-                                  · <span className="font-mono-data">/{r.invitationSlug}</span> ·{' '}
-                                  <span className="text-[#D4B475]">{r.status}</span>
-                                  {r.status === 'Hadir' ? ` (${r.guestCount} orang)` : ''}
-                                </span>
-                              </div>
-                              <p className="text-xs sm:text-sm text-[#C4BCB0] leading-relaxed">
-                                {r.message}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onDeleteRsvp(r.id);
-                                showToast('Ucapan dihapus.');
-                              }}
-                              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2C2822] bg-[#181614] text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 cursor-pointer shrink-0"
-                              aria-label="Hapus ucapan"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
 
         {/* 9. BACKUP / IMPORT JSON (STAND-ALONE) */}
         {activeSection === 'backup' && (
@@ -2385,6 +2250,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         onClose={() => setSelectedOrderDetail(null)}
         onUpdateStatus={handleUpdateOrderStatus}
         getWhatsAppUrl={getWhatsAppUrl}
+        onUseForNewInvitation={handleCreateInvitationFromOrder}
       />
 
       {/* Order Delete Confirmation Modal */}

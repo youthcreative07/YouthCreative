@@ -31,8 +31,6 @@ interface AdminOverviewTabProps {
       | 'themes'
       | 'invitations'
       | 'designer'
-      | 'generator'
-      | 'rsvps'
       | 'backup'
       | 'account'
   ) => void;
@@ -228,17 +226,17 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 
         <div className="px-5 py-3.5 flex items-center justify-between gap-3">
           <div>
-            <span className="text-[11px] text-[#8C8375]">Konfirmasi RSVP</span>
-            <p className="text-sm font-semibold tabular-nums text-[#F5F2EB]">
-              {db.rsvps.length} Ucapan
+            <span className="text-[11px] text-[#8C8375]">Website Publik</span>
+            <p className="text-sm font-semibold text-[#F5F2EB]">
+              Konten &amp; Paket
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab('rsvps')}
+            onClick={() => onNavigateTab('website')}
             className="text-xs font-medium text-[#D4B475] hover:text-[#E6CA8E] inline-flex items-center gap-1 cursor-pointer"
           >
-            Lihat <ArrowRight className="w-3 h-3" />
+            Edit <ArrowRight className="w-3 h-3" />
           </button>
         </div>
       </div>

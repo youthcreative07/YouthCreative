@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   INITIAL_CLIENT_EVENT,
   INITIAL_MOCK_GUESTS,
@@ -196,6 +197,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
   // Gallery Uploader state
   const [showAddPhotoModal, setShowAddPhotoModal] = useState(false);
+  useBodyScrollLock(showAddGuestModal || showAddPhotoModal);
   const [newPhotoUrl, setNewPhotoUrl] = useState('');
 
   // QR Check-in state
@@ -492,7 +494,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
   }, [genGuestName, event, genStyle]);
 
   return (
-    <div className="min-h-screen bg-[#FBFBFA] text-[#191919] font-sans antialiased selection:bg-amber-200 pb-24">
+    <div className="min-h-[100dvh] overflow-x-clip bg-[#FBFBFA] text-[#191919] font-sans antialiased selection:bg-amber-200 pb-24">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#191919] text-white px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg flex items-center gap-2 animate-fade-in pointer-events-none">
@@ -646,7 +648,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
         </section>
 
         {/* Tab Navigation Menu */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none border-b border-[#EBEBEA]">
+        <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-2 scrollbar-none border-b border-[#EBEBEA]">
           <button
             type="button"
             onClick={() => setActiveTab('guests')}
@@ -705,7 +707,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           <div className="space-y-4">
             {/* Filter & Action Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-[#ECECEB]">
-              <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+              <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain pb-1 sm:pb-0 scrollbar-none">
                 {(
                   [
                     { key: 'all', label: `Semua (${metrics.total})` },
@@ -1205,7 +1207,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           onClick={() => setShowAddGuestModal(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-[#ECECEB] p-6 space-y-5 shadow-xl animate-scale-in"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto modal-scroll bg-white rounded-2xl border border-[#ECECEB] p-6 space-y-5 shadow-xl animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1290,7 +1292,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           onClick={() => setShowAddPhotoModal(false)}
         >
           <div
-            className="w-full max-w-md bg-white rounded-2xl border border-[#ECECEB] p-6 space-y-4 shadow-xl animate-scale-in"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto modal-scroll bg-white rounded-2xl border border-[#ECECEB] p-6 space-y-4 shadow-xl animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

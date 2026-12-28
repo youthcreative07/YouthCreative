@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -54,10 +54,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activeCategory, setActiveCategory] = useState<'Semua' | ThemeCategory>('Semua');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [scrollY, setScrollY] = useState(0);
-  const [scrollProgress, setScrollProgress] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const heroEyebrowRef = useRef<HTMLParagraphElement | null>(null);
+  const heroTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const heroVisualRef = useRef<HTMLDivElement | null>(null);
 
   const activePackages = useMemo(
     () => resolveActivePackagesFromSiteContent(siteContent.pricing),
@@ -97,25 +100,50 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   useEffect(() => {
     let rafId: number | null = null;
+    let lastScrolled = false;
+
     const updateMetrics = () => {
       rafId = null;
       const top = window.scrollY || document.documentElement.scrollTop;
       const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      setScrollY(top);
-      setScrollProgress(Math.min(1, Math.max(0, top / maxScroll)));
+      const progress = Math.min(1, Math.max(0, top / maxScroll));
+
+      const isScrolled = top > 24;
+      if (isScrolled !== lastScrolled && headerRef.current) {
+        lastScrolled = isScrolled;
+        headerRef.current.dataset.scrolled = isScrolled ? 'true' : 'false';
+      }
+
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+        progressBarRef.current.style.opacity = progress > 0.008 ? '0.9' : '0';
+      }
+
+      const depth = prefersReducedMotion ? 0 : Math.min(1, top / 600);
+      if (heroEyebrowRef.current) {
+        heroEyebrowRef.current.style.transform = `translate3d(0, ${(-depth * 16).toFixed(2)}px, 0)`;
+      }
+      if (heroTitleRef.current) {
+        heroTitleRef.current.style.transform = `translate3d(0, ${(-depth * 8).toFixed(2)}px, 0)`;
+      }
+      if (heroVisualRef.current) {
+        heroVisualRef.current.style.transform = `translate3d(0, ${(depth * 14).toFixed(2)}px, 0) scale(${(1 - depth * 0.015).toFixed(4)})`;
+      }
     };
+
     const handleScroll = () => {
       if (rafId === null) {
         rafId = window.requestAnimationFrame(updateMetrics);
       }
     };
+
     window.addEventListener('scroll', handleScroll, { passive: true });
     updateMetrics();
     return () => {
       window.removeEventListener('scroll', handleScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [prefersReducedMotion]);
 
   const scrollToSection = (id: string) => {
     setMobileMenuOpen(false);
@@ -157,8 +185,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       return matchCat && matchSearch;
     });
   }, [themes, hiddenThemeNames, activeCategory, catalogSearch]);
-
-  const heroDepth = prefersReducedMotion ? 0 : Math.min(1, scrollY / 600);
 
   const colors = siteContent.appearance;
   const themeStyle = {
@@ -207,13 +233,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   return (
     <div
       style={themeStyle}
-      className="min-h-screen bg-[var(--yc-bg)] text-[var(--yc-text)] flex flex-col selection:bg-[var(--yc-highlight)]/30 relative overflow-x-hidden"
+      className="min-h-[100dvh] bg-[var(--yc-bg)] text-[var(--yc-text)] flex flex-col selection:bg-[var(--yc-highlight)]/30 relative overflow-x-clip"
     >
       {/* Navbar — Seoul Lookbook Editorial (3 zones, 1px hairline border) */}
       <header
-        className={`sticky top-0 z-40 backdrop-blur-md border-b border-[#E5DFD5] transition-colors duration-300 ${
-          scrollY > 24 ? 'bg-[var(--yc-bg)]/95' : 'bg-[var(--yc-bg)]/85'
-        }`}
+        ref={headerRef}
+        data-scrolled="false"
+        className="sticky top-0 z-40 backdrop-blur-md border-b border-[#E5DFD5] transition-colors duration-300 bg-[var(--yc-bg)]/85 data-[scrolled=true]:bg-[var(--yc-bg)]/95"
       >
         <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 h-20 flex items-center justify-between gap-8">
           {/* Zone 1: Single text wordmark */}
@@ -358,12 +384,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Scroll reading progress hairline */}
         <div
+          ref={progressBarRef}
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left will-change-transform"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left"
           style={{
             background: 'linear-gradient(90deg, #7D6540 0%, #C5A880 65%, #181715 100%)',
-            transform: `scaleX(${scrollProgress.toFixed(4)})`,
-            opacity: scrollProgress > 0.008 ? 0.9 : 0,
+            transform: 'scaleX(0)',
+            opacity: 0,
             transition: 'opacity 220ms ease',
           }}
         />
@@ -373,17 +400,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <section className="relative overflow-hidden bg-[var(--yc-bg)] border-b border-[#E5DFD5]">
         <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 pt-12 pb-20 lg:pt-24 lg:pb-32">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-            <div className="lg:col-span-5 flex flex-col justify-center space-y-6 animate-fade-up will-change-transform">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-6 animate-fade-up">
               <p
+                ref={heroEyebrowRef}
                 className="text-xs font-mono-data tracking-[0.22em] uppercase text-[var(--yc-accent)]"
-                style={{ transform: `translate3d(0, ${(-heroDepth * 16).toFixed(2)}px, 0)` }}
               >
                 {siteContent.hero.eyebrow}
               </p>
 
               <h1
+                ref={heroTitleRef}
                 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-normal leading-[1.06] tracking-tight text-[var(--yc-text)]"
-                style={{ transform: `translate3d(0, ${(-heroDepth * 8).toFixed(2)}px, 0)`, textWrap: 'balance' }}
+                style={{ textWrap: 'balance' }}
               >
                 {siteContent.hero.headline}
               </h1>
@@ -435,18 +463,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 animate-fade-in will-change-transform">
+            <div className="lg:col-span-7 animate-fade-in">
               <div
+                ref={heroVisualRef}
                 className="w-full"
-                style={{
-                  transform: `translate3d(0, ${(heroDepth * 14).toFixed(2)}px, 0) scale(${(1 - heroDepth * 0.015).toFixed(4)})`,
-                }}
               >
                 <div className="w-full h-[300px] sm:h-[400px] lg:h-[480px] rounded-2xl overflow-hidden border border-[#E5DFD5] bg-[#EFECE5]">
                   {siteContent.hero.visualMode === 'image' ? (
                     <ResilientImage
                       src={siteContent.hero.imageUrl}
                       alt={siteContent.hero.imageAlt}
+                      loading="eager"
                       className="w-full h-full object-cover"
                       fallbackLabel={siteContent.studioName}
                     />
@@ -524,7 +551,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
 
                 <div
-                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#EAE6DC] border border-[#DDD7CB] self-start sm:self-auto overflow-x-auto max-w-full"
+                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#EAE6DC] border border-[#DDD7CB] self-start sm:self-auto overflow-x-auto overscroll-x-contain max-w-full"
                   role="tablist"
                 >
                   {activeFilterOptions.map((cat) => {
@@ -991,6 +1018,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         studioName={siteContent.studioName}
         orderForm={siteContent.orderForm}
         pricing={siteContent.pricing}
+        themes={themes}
       />
     </div>
   );

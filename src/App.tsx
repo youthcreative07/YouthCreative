@@ -167,7 +167,7 @@ export default function App() {
       accessKey: params.get('key')?.trim() ?? '',
       token: params.get('token')?.trim() ?? '',
     });
-    window.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
   // Silent keyboard shortcuts to switch views (Cmd/Ctrl + Shift + 1 / 2 / 3)
@@ -419,13 +419,6 @@ export default function App() {
       ...prev,
       invitations: prev.invitations.filter((i) => i.slug !== slug),
       rsvps: prev.rsvps.filter((r) => r.invitationSlug !== slug),
-    }));
-  }, []);
-
-  const handleDeleteRsvp = useCallback((id: string) => {
-    setDb((prev) => ({
-      ...prev,
-      rsvps: prev.rsvps.filter((r) => r.id !== id),
     }));
   }, []);
 
@@ -704,7 +697,6 @@ export default function App() {
         onSaveTheme={handleSaveTheme}
         onDeleteTheme={handleDeleteTheme}
         onDeleteInvitation={handleDeleteInvitation}
-        onDeleteRsvp={handleDeleteRsvp}
         onReplaceDatabase={handleReplaceDatabase}
         onResetDatabase={handleResetDatabase}
         onNavigateHome={() => navigate('/')}

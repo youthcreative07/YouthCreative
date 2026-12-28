@@ -10,6 +10,7 @@ interface ResilientImageProps {
   fallbackLabel?: string;
   fallbackBg?: string;
   fallbackText?: string;
+  loading?: 'lazy' | 'eager';
   onClick?: () => void;
 }
 
@@ -22,6 +23,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
   fallbackLabel,
   fallbackBg = '#ECE9E1',
   fallbackText = '#5E584E',
+  loading = 'lazy',
   onClick,
 }) => {
   const [failed, setFailed] = useState(false);
@@ -53,6 +55,8 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
     <img
       src={trimmedSrc}
       alt={alt}
+      loading={loading}
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       onClick={onClick}

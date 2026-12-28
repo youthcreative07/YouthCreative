@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { OrderItem } from '../../lib/supabase';
+import { getOrderCatatanDisplayText } from '../../lib/orderPayload';
 
 interface AdminOrdersTabProps {
   orders: OrderItem[];
@@ -268,9 +269,14 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                       </td>
 
                       <td className="hidden xl:table-cell py-3.5 px-5 text-[#8C8375] max-w-[200px]">
-                        <p className="truncate" title={ord.catatan || 'Tidak ada catatan'}>
-                          {ord.catatan || '-'}
-                        </p>
+                        {(() => {
+                          const displayNote = getOrderCatatanDisplayText(ord.catatan);
+                          return (
+                            <p className="truncate" title={displayNote || 'Tidak ada catatan'}>
+                              {displayNote || '-'}
+                            </p>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-3.5 px-5 whitespace-nowrap">
@@ -367,11 +373,15 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                     <span className="text-[#C4BCB0]">{ord.tema_pilihan || '-'}</span>
                   </div>
 
-                  {ord.catatan && (
-                    <p className="text-[11px] text-[#8C8375] line-clamp-2 bg-[#110F0D] px-3 py-2 rounded-lg border border-[#221F1B]">
-                      {ord.catatan}
-                    </p>
-                  )}
+                  {(() => {
+                    const displayNote = getOrderCatatanDisplayText(ord.catatan);
+                    if (!displayNote) return null;
+                    return (
+                      <p className="text-[11px] text-[#8C8375] line-clamp-2 bg-[#110F0D] px-3 py-2 rounded-lg border border-[#221F1B]">
+                        {displayNote}
+                      </p>
+                    );
+                  })()}
 
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <div className="relative">

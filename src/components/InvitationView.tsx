@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { audioEngine } from '../lib/audio';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   buildShareMessage,
   getAutoScrollPxPerSecond,
@@ -174,8 +175,6 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [heroScrollY, setHeroScrollY] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [countdown, setCountdown] = useState<CountdownParts>(() =>
     getCountdown(invitation.akad.date, invitation.akad.startTime)
@@ -201,6 +200,10 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
   const localScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollProgressRef = useRef(0);
+  const progressTrackRef = useRef<HTMLDivElement | null>(null);
+  const progressFillRef = useRef<HTMLDivElement | null>(null);
+  const progressDiamondRef = useRef<HTMLSpanElement | null>(null);
+  const heroContentRef = useRef<HTMLDivElement | null>(null);
   const containerRef = scrollContainerRef ?? localScrollRef;
   // IntersectionObserver root is only passed in embedded mode (nested scroller)
   const observerRootRef = embedded ? containerRef : undefined;
@@ -212,6 +215,9 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
     ? externalCoverOpen
     : internalCoverOpen;
   const isPlaying = externalPlaying !== undefined ? externalPlaying : internalPlaying;
+
+  // Lock background page scroll only while full-page cover gate is closed
+  useBodyScrollLock(!embedded && !isCoverHidden && !isCoverOpen);
 
   const setCoverOpen = (open: boolean) => {
     setInternalCoverOpen(open);
@@ -232,30 +238,48 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
     return () => media.removeEventListener?.('change', handler);
   }, []);
 
-  // Scroll-linked reading progress & hero parallax (throttled via requestAnimationFrame)
+  // Scroll-linked reading progress & hero parallax via direct DOM writes (zero React re-renders during scroll)
   useEffect(() => {
     let rafId: number | null = null;
     const scroller = embedded ? containerRef.current : null;
+    const isAdat = Boolean(resolveAdatRegion(theme));
 
     const updateScrollMetrics = () => {
       rafId = null;
-      if (embedded && scroller) {
-        const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
-        const top = scroller.scrollTop;
-        const nextProgress = Math.min(1, Math.max(0, top / maxScroll));
-        scrollProgressRef.current = nextProgress;
-        setScrollProgress(nextProgress);
-        setHeroScrollY(Math.min(top, 600));
-      } else {
-        const maxScroll = Math.max(
-          1,
-          document.documentElement.scrollHeight - window.innerHeight
-        );
-        const top = window.scrollY || document.documentElement.scrollTop;
-        const nextProgress = Math.min(1, Math.max(0, top / maxScroll));
-        scrollProgressRef.current = nextProgress;
-        setScrollProgress(nextProgress);
-        setHeroScrollY(Math.min(top, 900));
+      const top =
+        embedded && scroller
+          ? scroller.scrollTop
+          : window.scrollY || document.documentElement.scrollTop;
+      const maxScroll =
+        embedded && scroller
+          ? Math.max(1, scroller.scrollHeight - scroller.clientHeight)
+          : Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const nextProgress = Math.min(1, Math.max(0, top / maxScroll));
+      scrollProgressRef.current = nextProgress;
+
+      if (progressFillRef.current) {
+        progressFillRef.current.style.transform = `scaleX(${nextProgress.toFixed(4)})`;
+      }
+      if (progressDiamondRef.current && progressTrackRef.current) {
+        const trackWidth = progressTrackRef.current.clientWidth || 0;
+        const offsetPx = nextProgress * trackWidth;
+        progressDiamondRef.current.style.transform = `translate3d(${offsetPx.toFixed(1)}px, -50%, 0) translateX(-50%) rotate(45deg)`;
+        progressDiamondRef.current.style.opacity = nextProgress > 0.01 ? '1' : '0';
+      }
+
+      if (heroContentRef.current) {
+        if (prefersReducedMotion) {
+          heroContentRef.current.style.transform = '';
+          heroContentRef.current.style.opacity = '1';
+        } else {
+          const heroY = Math.min(top, embedded ? 600 : 900);
+          heroContentRef.current.style.transform = isAdat
+            ? `perspective(1200px) translate3d(0, ${(heroY * -0.16).toFixed(1)}px, ${Math.max(0, 32 - heroY * 0.06).toFixed(1)}px) rotateX(${Math.max(-7, -heroY * 0.014).toFixed(2)}deg)`
+            : `translate3d(0, ${(heroY * -0.14).toFixed(1)}px, 0)`;
+          heroContentRef.current.style.opacity = String(
+            Math.max(0.2, 1 - heroY / (embedded ? 440 : 620)).toFixed(3)
+          );
+        }
       }
     };
 
@@ -273,7 +297,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
       target.removeEventListener('scroll', handleScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
-  }, [embedded, containerRef, isCoverOpen, invitation.slug]);
+  }, [embedded, containerRef, isCoverOpen, invitation.slug, prefersReducedMotion, theme.name, theme.regionLabel]);
 
   useEffect(() => {
     if (guestName && guestName !== 'Tamu Undangan') {
@@ -596,49 +620,21 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
   const rootHeightClass = embedded
     ? 'h-full relative overflow-hidden'
-    : 'min-h-screen relative overflow-x-clip';
+    : 'min-h-[100dvh] relative overflow-x-clip';
   const accentTextColor = p.isDark ? p.accent : p.text;
   const mutedStyle = { color: p.muted };
   const borderStyle = { borderColor: p.border };
 
   const googleCalendarUrl = buildGoogleCalendarUrl(invitation);
 
-  // Smooth GPU 3D parallax transform for hero photo & text as user scrolls down/up
-  const heroImageTransform = prefersReducedMotion
-    ? undefined
-    : adatRegion
-      ? `perspective(1200px) translate3d(0, ${(heroScrollY * 0.3).toFixed(1)}px, -${Math.min(90, heroScrollY * 0.14).toFixed(1)}px) rotateX(${Math.min(6, heroScrollY * 0.012).toFixed(2)}deg) scale(${(
-          1.02 +
-          Math.min(heroScrollY, 800) * 0.00024
-        ).toFixed(4)})`
-      : `translate3d(0, ${(heroScrollY * 0.28).toFixed(1)}px, 0) scale(${(
-          1 +
-          Math.min(heroScrollY, 800) * 0.00022
-        ).toFixed(4)})`;
-
-  const heroContentTransform = prefersReducedMotion
-    ? undefined
-    : adatRegion
-      ? `perspective(1200px) translate3d(0, ${(heroScrollY * -0.18).toFixed(1)}px, ${Math.max(0, 38 - heroScrollY * 0.08).toFixed(1)}px) rotateX(${Math.max(-9, -heroScrollY * 0.018).toFixed(2)}deg)`
-      : `translate3d(0, ${(heroScrollY * -0.16).toFixed(1)}px, 0)`;
-
-  const heroContentOpacity = prefersReducedMotion
-    ? 1
-    : Math.max(0.18, 1 - heroScrollY / (embedded ? 420 : 580));
-
-  const heroContentBlur = prefersReducedMotion
-    ? undefined
-    : `blur(${Math.min(6, (heroScrollY / (embedded ? 460 : 620)) * 6).toFixed(2)}px)`;
-
   const coverTransitionStyle: React.CSSProperties = prefersReducedMotion
     ? { opacity: isCoverOpen ? 0 : 1, pointerEvents: isCoverOpen ? 'none' : 'auto' }
     : {
         opacity: isCoverOpen ? 0 : 1,
-        transform: isCoverOpen ? 'scale(1.05) translate3d(0, -14px, 0)' : 'scale(1) translate3d(0, 0, 0)',
-        filter: isCoverOpen ? 'blur(8px)' : 'blur(0px)',
+        transform: isCoverOpen ? 'scale(1.04) translate3d(0, -14px, 0)' : 'scale(1) translate3d(0, 0, 0)',
         pointerEvents: isCoverOpen ? 'none' : 'auto',
         transition:
-          'opacity 750ms cubic-bezier(0.22, 1, 0.36, 1), transform 850ms cubic-bezier(0.22, 1, 0.36, 1), filter 750ms cubic-bezier(0.22, 1, 0.36, 1)',
+          'opacity 560ms cubic-bezier(0.22, 1, 0.36, 1), transform 620ms cubic-bezier(0.22, 1, 0.36, 1)',
       };
 
   const coupleInitials = `${(invitation.groom.nickname[0] ?? 'A').toUpperCase()} & ${(
@@ -667,26 +663,28 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
 
       {/* Top Reading Progress Hairline with Traveling Diamond Node */}
       <div
+        ref={progressTrackRef}
         className={`${embedded ? 'absolute' : 'fixed'} top-0 left-0 right-0 h-[2.5px] z-30 pointer-events-none transition-opacity duration-500 ${
           isCoverOpen ? 'opacity-100' : 'opacity-0'
         }`}
         aria-hidden="true"
       >
         <div
+          ref={progressFillRef}
           className="h-full w-full origin-left"
           style={{
             background: `linear-gradient(to right, ${p.accent}66, ${p.accent})`,
-            transform: `scaleX(${scrollProgress})`,
-            transition: 'transform 85ms linear',
+            transform: 'scaleX(0)',
           }}
         />
         <span
-          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2 rotate-45 block shadow-sm"
+          ref={progressDiamondRef}
+          className="absolute top-1/2 left-0 w-2 h-2 block shadow-sm"
           style={{
-            left: `${(scrollProgress * 100).toFixed(2)}%`,
+            transform: 'translate3d(0px, -50%, 0) translateX(-50%) rotate(45deg)',
             backgroundColor: p.accent,
-            opacity: scrollProgress > 0.01 ? 1 : 0,
-            transition: 'left 85ms linear, opacity 200ms ease',
+            opacity: 0,
+            transition: 'opacity 200ms ease',
           }}
         />
       </div>
@@ -967,9 +965,9 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         ref={containerRef}
         className={`${
           embedded
-            ? 'h-full overflow-y-auto overflow-x-hidden preview-scroll'
-            : 'min-h-screen overflow-x-clip'
-        } relative z-10 transition-opacity duration-700 ${isCoverOpen ? 'opacity-100' : 'opacity-0'}`}
+            ? 'h-full overflow-y-auto overflow-x-hidden preview-scroll modal-scroll'
+            : 'min-h-[100dvh] overflow-x-clip'
+        } relative z-10 transition-opacity duration-500 ${isCoverOpen ? 'opacity-100' : 'opacity-0'}`}
       >
         {/* Subtle Back Button (Only full-page mode) */}
         {!embedded && onNavigateHome && (
@@ -1001,7 +999,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         <section
           id="inv-sec-hero"
           className={`relative w-full flex flex-col items-center justify-center text-center overflow-hidden ${
-            embedded ? 'min-h-[560px]' : 'min-h-[92vh]'
+            embedded ? 'min-h-[560px]' : 'min-h-[92dvh]'
           }`}
           style={{
             backgroundColor: secHero.bgColor ?? p.bg,
@@ -1031,15 +1029,11 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           )}
 
           <div
+            ref={heroContentRef}
             className={`relative z-10 max-w-2xl mx-auto px-6 ${
               embedded ? 'py-14' : 'py-24'
-            } space-y-4 will-change-transform flex flex-col items-center`}
-            style={{
-              transform: heroContentTransform,
-              opacity: heroContentOpacity,
-              filter: heroContentBlur,
-              color: p.text,
-            }}
+            } space-y-4 flex flex-col items-center`}
+            style={{ color: p.text }}
           >
             {!blkHidden(secHero, 'portrait') && (() => {
               const hpBlk = blk(secHero, 'portrait');
@@ -1213,12 +1207,14 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
         })()}
 
         {/* Inner Container for Sections 2 - 8 */}
-        <div className="relative overflow-hidden" style={{ backgroundColor: p.bg }}>
+        <div className="relative overflow-x-clip" style={{ backgroundColor: p.bg }}>
           {stationery.backdropImg && (
             <img
               src={stationery.backdropImg}
               alt=""
               aria-hidden="true"
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               className="pointer-events-none absolute inset-0 w-full h-full object-cover object-top select-none"
               style={{ opacity: stationery.backdropOpacity }}

@@ -75,15 +75,28 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   const [isVisible, setIsVisible] = useState(false);
   const [exitDirection, setExitDirection] = useState<'below' | 'above'>('below');
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [isCompactOrTouch, setIsCompactOrTouch] = useState(false);
   const isVisibleRef = useRef(false);
 
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (!media) return;
-    setPrefersReducedMotion(media.matches);
-    const handler = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
-    media.addEventListener?.('change', handler);
-    return () => media.removeEventListener?.('change', handler);
+    if (media) {
+      setPrefersReducedMotion(media.matches);
+      const handler = (event: MediaQueryListEvent) => setPrefersReducedMotion(event.matches);
+      media.addEventListener?.('change', handler);
+      const compactMedia = window.matchMedia?.('(max-width: 768px), (hover: none) and (pointer: coarse)');
+      if (compactMedia) {
+        setIsCompactOrTouch(compactMedia.matches);
+        const compactHandler = (event: MediaQueryListEvent) => setIsCompactOrTouch(event.matches);
+        compactMedia.addEventListener?.('change', compactHandler);
+        return () => {
+          media.removeEventListener?.('change', handler);
+          compactMedia.removeEventListener?.('change', compactHandler);
+        };
+      }
+      return () => media.removeEventListener?.('change', handler);
+    }
+    return undefined;
   }, []);
 
   useEffect(() => {
@@ -103,8 +116,18 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
     if (!node) return;
     const rootEl = rootRef?.current ?? null;
 
-    const enterThreshold = Math.min(0.18, Math.max(0.02, threshold));
-    const thresholds = Array.from(new Set([0, enterThreshold, 0.14]));
+    // Immediately show elements already within (or right next to) the viewport so initial scroll never stalls
+    const rect = node.getBoundingClientRect();
+    const rootTopInitial = rootEl ? rootEl.getBoundingClientRect().top : 0;
+    const rootBottomInitial = rootEl ? rootEl.getBoundingClientRect().bottom : window.innerHeight;
+    if (rect.top <= rootBottomInitial + 100 && rect.bottom >= rootTopInitial - 40) {
+      isVisibleRef.current = true;
+      setIsVisible(true);
+      if (isCompactOrTouch || !bidirectional) return;
+    }
+
+    const allowBidirectional = bidirectional && !isCompactOrTouch;
+    const enterThreshold = Math.min(0.08, Math.max(0.01, threshold));
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -113,20 +136,16 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
 
         const rootTop = entry.rootBounds ? entry.rootBounds.top : 0;
         const rootBottom = entry.rootBounds ? entry.rootBounds.bottom : window.innerHeight;
-        const viewportH = Math.max(1, rootBottom - rootTop);
-        const isTallBlock = entry.boundingClientRect.height > viewportH * 0.65;
 
         if (entry.isIntersecting) {
-          const enoughInView =
-            entry.intersectionRatio >= enterThreshold ||
-            (isTallBlock && entry.intersectionRect.height >= 40);
-
-          if (enoughInView && !isVisibleRef.current) {
+          if (!isVisibleRef.current) {
             isVisibleRef.current = true;
             setIsVisible(true);
           }
-        } else if (bidirectional && isVisibleRef.current) {
-          // Only reset after the element is 100% outside the viewport so it never flickers
+          if (!allowBidirectional) {
+            observer.disconnect();
+          }
+        } else if (allowBidirectional && isVisibleRef.current) {
           const mid = (rootTop + rootBottom) / 2;
           const elementMid = entry.boundingClientRect.top + entry.boundingClientRect.height / 2;
           setExitDirection(elementMid < mid ? 'above' : 'below');
@@ -136,62 +155,71 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
       },
       {
         root: rootEl,
-        threshold: thresholds,
-        rootMargin: '12px 0px -12px 0px',
+        threshold: [0, enterThreshold],
+        rootMargin: isCompactOrTouch ? '120px 0px 120px 0px' : '64px 0px 64px 0px',
       }
     );
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [rootRef, bidirectional, active, threshold, prefersReducedMotion, disableTransition]);
+  }, [rootRef, bidirectional, active, threshold, prefersReducedMotion, disableTransition, isCompactOrTouch]);
 
+  const effectiveDistance = isCompactOrTouch ? Math.min(18, distance) : distance;
   const fromAbove = exitDirection === 'above';
   let hiddenTransform = fromAbove
-    ? `translate3d(0, -${Math.round(distance * 0.78)}px, 0)`
-    : `translate3d(0, ${distance}px, 0)`;
+    ? `translate3d(0, -${Math.round(effectiveDistance * 0.78)}px, 0)`
+    : `translate3d(0, ${effectiveDistance}px, 0)`;
   let hiddenClipPath: string | undefined;
   let visibleClipPath: string | undefined;
-  const useBlur = withBlur || effectiveVariant === 'blur-focus' || effectiveVariant === 'kinetic-reveal';
+  const useBlur =
+    !isCompactOrTouch &&
+    (withBlur || effectiveVariant === 'blur-focus' || effectiveVariant === 'kinetic-reveal');
 
   switch (effectiveVariant) {
     case 'fade-up':
       hiddenTransform = fromAbove
-        ? `translate3d(0, -${Math.round(distance * 0.78)}px, 0) scale(0.985)`
-        : `translate3d(0, ${distance}px, 0) scale(0.985)`;
+        ? `translate3d(0, -${Math.round(effectiveDistance * 0.78)}px, 0) scale(0.985)`
+        : `translate3d(0, ${effectiveDistance}px, 0) scale(0.985)`;
       break;
     case 'fade-down':
       hiddenTransform = fromAbove
-        ? `translate3d(0, -${distance}px, 0) scale(0.985)`
-        : `translate3d(0, ${Math.round(distance * 0.78)}px, 0) scale(0.985)`;
+        ? `translate3d(0, -${effectiveDistance}px, 0) scale(0.985)`
+        : `translate3d(0, ${Math.round(effectiveDistance * 0.78)}px, 0) scale(0.985)`;
       break;
     case 'fade-left':
-      hiddenTransform = `translate3d(-${Math.round(distance * 1.1)}px, ${fromAbove ? -10 : 10}px, 0) scale(0.98)`;
+      hiddenTransform = `translate3d(-${Math.round(effectiveDistance * 1.05)}px, ${fromAbove ? -8 : 8}px, 0) scale(0.98)`;
       break;
     case 'fade-right':
-      hiddenTransform = `translate3d(${Math.round(distance * 1.1)}px, ${fromAbove ? -10 : 10}px, 0) scale(0.98)`;
+      hiddenTransform = `translate3d(${Math.round(effectiveDistance * 1.05)}px, ${fromAbove ? -8 : 8}px, 0) scale(0.98)`;
       break;
     case 'zoom-soft':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -16 : 20}px, 0) scale(0.94)`;
+      hiddenTransform = `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(0.95)`;
       break;
     case 'blur-focus':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -16 : 22}px, 0) scale(0.96)`;
+      hiddenTransform = `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(0.97)`;
       break;
     case 'kinetic-reveal':
-      hiddenTransform = fromAbove
-        ? `translate3d(0, -${Math.round(distance * 0.9)}px, 0) scale(0.95) rotateX(-8deg)`
-        : `translate3d(0, ${Math.round(distance * 1.15)}px, 0) scale(0.95) rotateX(9deg)`;
+      hiddenTransform = isCompactOrTouch
+        ? `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(0.97)`
+        : fromAbove
+          ? `translate3d(0, -${Math.round(effectiveDistance * 0.85)}px, 0) scale(0.96) rotateX(-6deg)`
+          : `translate3d(0, ${Math.round(effectiveDistance * 1.05)}px, 0) scale(0.96) rotateX(7deg)`;
       break;
     case 'mask-slide':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -18 : 22}px, 0)`;
-      hiddenClipPath = fromAbove ? 'inset(0% 0% 100% 0%)' : 'inset(100% 0% 0% 0%)';
-      visibleClipPath = 'inset(0% 0% 0% 0%)';
+      hiddenTransform = `translate3d(0, ${fromAbove ? -16 : 20}px, 0)`;
+      if (!isCompactOrTouch) {
+        hiddenClipPath = fromAbove ? 'inset(0% 0% 100% 0%)' : 'inset(100% 0% 0% 0%)';
+        visibleClipPath = 'inset(0% 0% 0% 0%)';
+      }
       break;
     case 'clip-curtain':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -12 : 14}px, 0) scale(1.03)`;
-      hiddenClipPath = fromAbove
-        ? 'inset(0% 0% 24% 0% round 14px)'
-        : 'inset(24% 0% 0% 0% round 14px)';
-      visibleClipPath = 'inset(0% 0% 0% 0% round 14px)';
+      hiddenTransform = `translate3d(0, ${fromAbove ? -10 : 12}px, 0) scale(1.02)`;
+      if (!isCompactOrTouch) {
+        hiddenClipPath = fromAbove
+          ? 'inset(0% 0% 24% 0% round 14px)'
+          : 'inset(24% 0% 0% 0% round 14px)';
+        visibleClipPath = 'inset(0% 0% 0% 0% round 14px)';
+      }
       break;
     case 'line-expand':
       hiddenTransform = 'scaleX(0)';
@@ -202,22 +230,25 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   }
 
   const editorialEase = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const effectiveDelay = isVisible ? delay : 0;
-  // Exit transition is fast when already offscreen so re-entry from the opposite side is crisp
-  const effectiveDuration = isVisible ? duration : 240;
+  const effectiveDelay = isVisible ? (isCompactOrTouch ? Math.min(delay, 90) : delay) : 0;
+  const effectiveDuration = isVisible
+    ? isCompactOrTouch
+      ? Math.min(duration, 480)
+      : Math.min(duration, 650)
+    : 200;
 
   const animatedStyle: React.CSSProperties =
     prefersReducedMotion || disableTransition
       ? { ...style }
       : {
           ...style,
-          opacity: isVisible ? 1 : effectiveVariant === 'clip-curtain' || effectiveVariant === 'mask-slide' ? 0.15 : 0,
+          opacity: isVisible ? 1 : effectiveVariant === 'clip-curtain' || effectiveVariant === 'mask-slide' ? 0.2 : 0,
           transform: isVisible
             ? effectiveVariant === 'line-expand'
               ? 'scaleX(1)'
-              : 'translate3d(0, 0, 0) scale(1) rotateX(0deg)'
+              : 'translate3d(0, 0, 0) scale(1)'
             : hiddenTransform,
-          filter: useBlur ? (isVisible ? 'blur(0px)' : 'blur(6px)') : undefined,
+          filter: useBlur ? (isVisible ? 'blur(0px)' : 'blur(3px)') : undefined,
           clipPath: hiddenClipPath ? (isVisible ? visibleClipPath : hiddenClipPath) : undefined,
           transitionProperty: [
             'opacity',
@@ -230,16 +261,8 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
           transitionDuration: `${effectiveDuration}ms`,
           transitionTimingFunction: editorialEase,
           transitionDelay: `${effectiveDelay}ms`,
-          willChange: [
-            'opacity',
-            'transform',
-            useBlur ? 'filter' : '',
-            hiddenClipPath ? 'clip-path' : '',
-          ]
-            .filter(Boolean)
-            .join(', '),
+          willChange: isVisible ? 'auto' : 'opacity, transform',
           transformOrigin: effectiveVariant === 'line-expand' ? 'center center' : fromAbove ? 'center bottom' : 'center top',
-          perspective: '1000px',
         };
 
   return (
