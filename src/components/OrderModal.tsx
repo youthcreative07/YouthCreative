@@ -287,7 +287,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-50 bg-[#0F1B3D]/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -299,13 +299,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             : mode === null && !successData
               ? 'max-w-sm'
               : 'max-w-lg'
-        } max-h-[92dvh] rounded-2xl bg-[#FAF9F6] border border-[#E5DFD5] shadow-2xl relative flex flex-col overflow-hidden animate-scale-in transition-all`}
+        } max-h-[92dvh] rounded-2xl bg-white/95 backdrop-blur-md border border-[#DCE5F4] shadow-[0_24px_64px_-12px_rgba(15,27,61,0.28)] relative flex flex-col overflow-hidden animate-scale-in transition-all`}
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-10 p-2 rounded-full bg-[#EFECE5] text-[#3E3A34] hover:bg-[#E5DFD5] cursor-pointer"
+          className="absolute top-4 right-4 z-10 p-2 rounded-full bg-[#EEF3FB] text-[#52607D] hover:bg-[#DCE5F4] hover:text-[#0F1B3D] transition-colors duration-200 cursor-pointer"
           aria-label="Tutup"
         >
           <X className="w-4 h-4" />
@@ -317,15 +317,15 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               <Check className="w-7 h-7" />
             </div>
             <div className="space-y-2">
-              <h3 className="font-display text-2xl sm:text-3xl font-medium text-[#181715]">
+              <h3 className="font-display text-2xl sm:text-3xl font-medium tracking-tight text-[#0F1B3D]">
                 {orderForm?.successTitle || 'Pesanan & Data Undangan Terkirim!'}
               </h3>
-              <p className="text-xs text-[#665F55] leading-relaxed max-w-md mx-auto">
-                Terima kasih, <span className="font-medium text-[#181715]">{successData.order.nama_klien}</span>. Data undangan untuk{' '}
-                <span className="font-medium text-[#181715]">
+              <p className="text-xs text-[#52607D] leading-relaxed max-w-md mx-auto">
+                Terima kasih, <span className="font-medium text-[#0F1B3D]">{successData.order.nama_klien}</span>. Data undangan untuk{' '}
+                <span className="font-medium text-[#0F1B3D]">
                   {draft.groom.nickname} &amp; {draft.bride.nickname}
                 </span>{' '}
-                (tema <span className="font-medium text-[#181715]">{successData.order.tema_pilihan}</span> ·{' '}
+                (tema <span className="font-medium text-[#0F1B3D]">{successData.order.tema_pilihan}</span> ·{' '}
                 {successData.order.paket_pilihan}) sudah tercatat lengkap untuk tim admin.
               </p>
             </div>
@@ -343,7 +343,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl border border-[#D8D1C6] bg-white text-xs font-semibold hover:bg-[#EFECE5] cursor-pointer"
+                className="w-full sm:w-auto px-6 py-3 rounded-xl border border-[#DCE5F4] bg-white text-xs font-semibold text-[#0F1B3D] hover:bg-[#EEF3FB] hover:border-[#2352C4]/40 transition-colors duration-200 cursor-pointer"
               >
                 Tutup
               </button>
@@ -357,10 +357,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 setMode('direct');
                 setErrorMsg('');
               }}
-              className="w-full py-4 px-5 rounded-xl bg-[#181715] text-[#FAF9F6] border border-[#181715] hover:bg-[#2F2D29] transition-colors cursor-pointer flex items-center justify-center gap-2.5 text-sm font-semibold shadow-sm"
+              className="yc-brand-btn w-full py-4 px-5 rounded-xl cursor-pointer flex items-center justify-center gap-2.5 text-sm font-semibold"
             >
-              <ShoppingBag className="w-4 h-4 text-[#C5A880] shrink-0" />
-              <span>Pesan Langsung</span>
+              <ShoppingBag className="w-4 h-4 text-white/90 shrink-0" />
+              <span>{orderForm?.directOptionLabel || 'Pesan Langsung'}</span>
             </button>
 
             <button
@@ -369,29 +369,31 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 setMode('inquiry');
                 setErrorMsg('');
               }}
-              className="w-full py-4 px-5 rounded-xl bg-white text-[#181715] border border-[#D8D1C6] hover:bg-[#F5F3EE] hover:border-[#7D6540] transition-colors cursor-pointer flex items-center justify-center gap-2.5 text-sm font-semibold"
+              className="w-full py-4 px-5 rounded-xl bg-white text-[#0F1B3D] border border-[#DCE5F4] hover:bg-[#EEF3FB] hover:border-[#2352C4]/40 hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex items-center justify-center gap-2.5 text-sm font-semibold shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)]"
             >
-              <HelpCircle className="w-4 h-4 text-[#7D6540] shrink-0" />
-              <span>Tanya Undangan</span>
+              <HelpCircle className="w-4 h-4 text-[#2352C4] shrink-0" />
+              <span>{orderForm?.inquiryOptionLabel || 'Tanya Undangan'}</span>
             </button>
           </div>
         ) : (
           <div className="flex flex-col min-h-0 flex-1">
             {/* Header with Back button */}
-            <div className="px-6 sm:px-8 pt-5 pb-4 border-b border-[#E5DFD5] bg-[#FAF9F6] space-y-2 shrink-0">
+            <div className="px-6 sm:px-8 pt-5 pb-4 border-b border-[#DCE5F4] bg-white/85 backdrop-blur-md space-y-2 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setMode(null);
                   setErrorMsg('');
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#665F55] hover:text-[#181715] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52607D] hover:text-[#192D73] transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                Kembali
+                {orderForm?.backLabel || 'Kembali'}
               </button>
-              <h3 className="font-display text-2xl font-medium text-[#181715] pr-10">
-                {mode === 'direct' ? 'Pesan Langsung' : 'Tanya Undangan'}
+              <h3 className="font-display text-2xl font-medium tracking-tight text-[#0F1B3D] pr-10">
+                {mode === 'direct'
+                  ? orderForm?.directOptionLabel || 'Pesan Langsung'
+                  : orderForm?.inquiryTitle || orderForm?.inquiryOptionLabel || 'Tanya Undangan'}
               </h3>
             </div>
 
@@ -403,12 +405,12 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               >
                 {/* Kontak Pemesan */}
                 <div className="space-y-3">
-                  <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#7D6540]">
+                  <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#2352C4]">
                     Kontak Pemesan &amp; Pilihan Paket
                   </h4>
                   <div className="grid sm:grid-cols-2 gap-3.5">
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         {orderForm?.nameLabel || 'Nama Lengkap Pemesan'} *
                       </label>
                       <input
@@ -417,11 +419,11 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         value={namaKlien}
                         onChange={(e) => setNamaKlien(e.target.value)}
                         placeholder="cth: Dimas Pratama"
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         {orderForm?.waLabel || 'Nomor WhatsApp Aktif'} *
                       </label>
                       <input
@@ -430,7 +432,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         value={noWa}
                         onChange={(e) => setNoWa(e.target.value)}
                         placeholder="cth: 081234567890"
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       />
                     </div>
                   </div>
@@ -438,7 +440,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                   {/* Slug URL, Tema, Paket */}
                   <div className="grid sm:grid-cols-3 gap-3.5">
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         Slug URL Undangan
                       </label>
                       <input
@@ -446,12 +448,12 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         value={draft.slug}
                         onChange={(e) => updateDraft({ slug: slugify(e.target.value) })}
                         placeholder="cth: rian-sinta"
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm font-mono-data text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       />
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         {orderForm?.themeLabel || 'Pilihan Tema'}
                       </label>
                       {themes.length > 0 ? (
@@ -464,7 +466,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                               themeId: selected?.id ?? draft.themeId,
                             });
                           }}
-                          className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                         >
                           {themes.map((t) => (
                             <option key={t.id} value={t.name}>
@@ -481,13 +483,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           value={draft.temaPilihan}
                           onChange={(e) => updateDraft({ temaPilihan: e.target.value })}
                           placeholder="cth: Modern Minimalis"
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                         />
                       )}
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         {orderForm?.packageLabel || 'Paket'}
                       </label>
                       {activePackages.length > 0 ? (
@@ -504,12 +506,12 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                                   : 'Dalkom';
                             updateDraft({ paketPilihan: nextName, packageTier: tier });
                           }}
-                          className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                         >
                           {activePackages.map((pkg) => (
                             <option key={pkg.slot} value={pkg.name}>
                               {pkg.name}
-                              {pkg.priceLabel ? ` (${pkg.priceLabel})` : ''}
+                              {pkg.priceLabel ? ` (${pkg.priceLabel}${pkg.hasPromo ? ` · -${pkg.discountPercent}%` : ''})` : ''}
                             </option>
                           ))}
                         </select>
@@ -518,7 +520,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           type="text"
                           value={draft.paketPilihan}
                           onChange={(e) => updateDraft({ paketPilihan: e.target.value })}
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715]"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D]"
                         />
                       )}
                     </div>
@@ -526,9 +528,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 </div>
 
                 {/* Mempelai Pria & Wanita */}
-                <div className="grid md:grid-cols-2 gap-5 pt-5 border-t border-[#E5DFD5]">
+                <div className="grid md:grid-cols-2 gap-5 pt-5 border-t border-[#DCE5F4]">
                   <div className="space-y-2.5">
-                    <h4 className="text-sm font-semibold text-[#181715]">Mempelai Pria</h4>
+                    <h4 className="text-sm font-semibold text-[#0F1B3D]">Mempelai Pria</h4>
                     <input
                       type="text"
                       required
@@ -537,7 +539,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ groom: { ...draft.groom, nickname: e.target.value } })
                       }
                       placeholder="Nama panggilan (cth: Dimas) *"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -546,7 +548,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ groom: { ...draft.groom, fullName: e.target.value } })
                       }
                       placeholder="Nama lengkap & gelar"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -555,7 +557,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ groom: { ...draft.groom, parentsLabel: e.target.value } })
                       }
                       placeholder="Putra dari Bapak ... & Ibu ..."
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -564,12 +566,12 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ groom: { ...draft.groom, instagram: e.target.value } })
                       }
                       placeholder="@instagram"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                   </div>
 
                   <div className="space-y-2.5">
-                    <h4 className="text-sm font-semibold text-[#181715]">Mempelai Wanita</h4>
+                    <h4 className="text-sm font-semibold text-[#0F1B3D]">Mempelai Wanita</h4>
                     <input
                       type="text"
                       required
@@ -578,7 +580,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ bride: { ...draft.bride, nickname: e.target.value } })
                       }
                       placeholder="Nama panggilan (cth: Nadia) *"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -587,7 +589,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ bride: { ...draft.bride, fullName: e.target.value } })
                       }
                       placeholder="Nama lengkap & gelar"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -596,7 +598,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ bride: { ...draft.bride, parentsLabel: e.target.value } })
                       }
                       placeholder="Putri dari Bapak ... & Ibu ..."
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -605,26 +607,26 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ bride: { ...draft.bride, instagram: e.target.value } })
                       }
                       placeholder="@instagram"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                   </div>
                 </div>
 
                 {/* Detail Akad & Resepsi */}
-                <div className="grid md:grid-cols-2 gap-5 pt-5 border-t border-[#E5DFD5]">
+                <div className="grid md:grid-cols-2 gap-5 pt-5 border-t border-[#DCE5F4]">
                   {(['akad', 'resepsi'] as const).map((key) => {
                     const ev = draft[key];
                     return (
                       <div key={key} className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <h4 className="text-sm font-semibold text-[#181715]">
+                          <h4 className="text-sm font-semibold text-[#0F1B3D]">
                             {key === 'akad' ? 'Detail Akad / Pemberkatan' : 'Detail Resepsi'}
                           </h4>
                           {key === 'resepsi' && (
                             <button
                               type="button"
                               onClick={handleCopyAkadToResepsi}
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#7D6540] hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2352C4] hover:underline cursor-pointer"
                             >
                               <Copy className="w-3 h-3" />
                               Samakan Lokasi Akad
@@ -638,7 +640,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ [key]: { ...ev, label: e.target.value } })
                           }
                           placeholder="Judul sesi acara"
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                         />
                         <div className="grid grid-cols-3 gap-2">
                           <input
@@ -648,7 +650,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             onChange={(e) =>
                               updateDraft({ [key]: { ...ev, date: e.target.value } })
                             }
-                            className="w-full px-2.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                           />
                           <input
                             type="time"
@@ -656,7 +658,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             onChange={(e) =>
                               updateDraft({ [key]: { ...ev, startTime: e.target.value } })
                             }
-                            className="w-full px-2.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                           />
                           <input
                             type="text"
@@ -665,7 +667,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                               updateDraft({ [key]: { ...ev, endTime: e.target.value } })
                             }
                             placeholder="Selesai"
-                            className="w-full px-2.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                           />
                         </div>
                         <input
@@ -675,7 +677,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ [key]: { ...ev, venue: e.target.value } })
                           }
                           placeholder="Nama gedung / venue"
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                         />
                         <textarea
                           rows={2}
@@ -684,7 +686,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ [key]: { ...ev, address: e.target.value } })
                           }
                           placeholder="Alamat lengkap"
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm resize-none"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm resize-none"
                         />
                         <input
                           type="url"
@@ -693,7 +695,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ [key]: { ...ev, mapsUrl: e.target.value } })
                           }
                           placeholder="Link Google Maps (https://maps.google.com/...)"
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                         />
                       </div>
                     );
@@ -701,8 +703,8 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 </div>
 
                 {/* Kutipan, Foto & Musik */}
-                <div className="space-y-3.5 pt-5 border-t border-[#E5DFD5]">
-                  <h4 className="text-sm font-semibold text-[#181715]">
+                <div className="space-y-3.5 pt-5 border-t border-[#DCE5F4]">
+                  <h4 className="text-sm font-semibold text-[#0F1B3D]">
                     Kutipan, Media &amp; Musik Latar
                   </h4>
                   <div className="grid sm:grid-cols-3 gap-3">
@@ -713,7 +715,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ quote: { ...draft.quote, text: e.target.value } })
                       }
                       placeholder="Kutipan atau ayat"
-                      className="sm:col-span-2 w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm resize-none"
+                      className="sm:col-span-2 w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm resize-none"
                     />
                     <input
                       type="text"
@@ -722,13 +724,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ quote: { ...draft.quote, source: e.target.value } })
                       }
                       placeholder="Sumber (cth: QS. Ar-Rum: 21)"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-3.5">
                     <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         Foto Sampul / Hero URL (Opsional)
                       </label>
                       <input
@@ -736,14 +738,14 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         value={draft.heroPhoto}
                         onChange={(e) => updateDraft({ heroPhoto: e.target.value })}
                         placeholder="Link foto sampul atau pilih preset di bawah"
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                       />
                       <select
                         value=""
                         onChange={(e) => {
                           if (e.target.value) updateDraft({ heroPhoto: e.target.value });
                         }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-[#E5DFD5] text-xs text-[#57524A] bg-white"
+                        className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs text-[#52607D] bg-white"
                       >
                         <option value="">Atau pilih preset foto studio...</option>
                         {IMAGE_PRESET_OPTIONS.map((opt) => (
@@ -755,7 +757,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         Link Live Streaming (Opsional)
                       </label>
                       <input
@@ -763,13 +765,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         value={draft.liveStreamUrl}
                         onChange={(e) => updateDraft({ liveStreamUrl: e.target.value })}
                         placeholder="https://youtube.com/..."
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[#4A463F]">
+                    <label className="block text-xs font-medium text-[#52607D]">
                       Link Foto Galeri (satu URL per baris, Opsional)
                     </label>
                     <textarea
@@ -779,13 +781,13 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         updateDraft({ galleryPhotos: e.target.value.split('\n') })
                       }
                       placeholder="Kosongkan jika foto akan dikirim via WhatsApp / diunggah nanti di Dashboard Klien"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                     />
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-3.5">
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         Preset Musik Latar
                       </label>
                       <select
@@ -801,7 +803,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             },
                           });
                         }}
-                        className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                        className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                       >
                         {MUSIC_PRESETS.map((m) => (
                           <option key={m.id} value={m.id}>
@@ -812,7 +814,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-[#4A463F]">
+                      <label className="block text-xs font-medium text-[#52607D]">
                         URL Audio MP3 Kustom (Opsional)
                       </label>
                       <input
@@ -824,27 +826,27 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           })
                         }
                         placeholder="Kosongkan untuk memakai musik bawaan"
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* Love Story */}
-                <div className="space-y-3 pt-5 border-t border-[#E5DFD5]">
+                <div className="space-y-3 pt-5 border-t border-[#DCE5F4]">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-semibold text-[#181715]">Love Story (Opsional)</h4>
+                    <h4 className="text-sm font-semibold text-[#0F1B3D]">Love Story (Opsional)</h4>
                     <button
                       type="button"
                       onClick={addLoveStory}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#7D6540] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#2352C4] hover:underline cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Tambah Cerita
                     </button>
                   </div>
                   {draft.loveStory.length === 0 ? (
-                    <p className="text-xs text-[#7D7568]">
+                    <p className="text-xs text-[#52607D]">
                       Klik &ldquo;Tambah Cerita&rdquo; jika ingin menampilkan linimasa kisah cinta di undangan.
                     </p>
                   ) : (
@@ -862,7 +864,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ loveStory: next });
                           }}
                           placeholder="Tahun"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                         />
                         <div className="space-y-2">
                           <input
@@ -874,7 +876,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                               updateDraft({ loveStory: next });
                             }}
                             placeholder="Judul momen"
-                            className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                           />
                           <textarea
                             rows={2}
@@ -885,7 +887,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                               updateDraft({ loveStory: next });
                             }}
                             placeholder="Kisah singkat"
-                            className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs resize-none"
+                            className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs resize-none"
                           />
                         </div>
                         <button
@@ -895,7 +897,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                               loveStory: draft.loveStory.filter((s) => s.id !== story.id),
                             })
                           }
-                          className="p-2 rounded-lg border border-[#E5DFD5] bg-white text-rose-700 hover:bg-rose-50 cursor-pointer"
+                          className="p-2 rounded-lg border border-[#DCE5F4] bg-white text-rose-700 hover:bg-rose-50 cursor-pointer"
                           aria-label="Hapus cerita"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -906,15 +908,15 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 </div>
 
                 {/* Rekening Bank & Kado Fisik */}
-                <div className="space-y-3.5 pt-5 border-t border-[#E5DFD5]">
+                <div className="space-y-3.5 pt-5 border-t border-[#DCE5F4]">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-semibold text-[#181715]">
+                    <h4 className="text-sm font-semibold text-[#0F1B3D]">
                       Rekening Bank &amp; Kado Fisik (Opsional)
                     </h4>
                     <button
                       type="button"
                       onClick={addBankAccount}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#7D6540] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#2352C4] hover:underline cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Tambah Rekening
@@ -936,7 +938,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ bankAccounts: next });
                           }}
                           placeholder="Bank"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                         />
                         <input
                           type="text"
@@ -947,7 +949,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ bankAccounts: next });
                           }}
                           placeholder="Nomor Rekening"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm font-mono-data"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data"
                         />
                         <input
                           type="text"
@@ -958,7 +960,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             updateDraft({ bankAccounts: next });
                           }}
                           placeholder="Atas Nama"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                         />
                         <button
                           type="button"
@@ -967,7 +969,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                               bankAccounts: draft.bankAccounts.filter((b) => b.id !== bank.id),
                             })
                           }
-                          className="p-2 rounded-lg border border-[#E5DFD5] bg-white text-rose-700 hover:bg-rose-50 cursor-pointer"
+                          className="p-2 rounded-lg border border-[#DCE5F4] bg-white text-rose-700 hover:bg-rose-50 cursor-pointer"
                           aria-label="Hapus rekening"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -986,7 +988,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         })
                       }
                       placeholder="Nama penerima kado"
-                      className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -997,7 +999,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         })
                       }
                       placeholder="No. telepon penerima"
-                      className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                     <input
                       type="text"
@@ -1008,14 +1010,14 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         })
                       }
                       placeholder="Alamat kirim kado fisik"
-                      className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                      className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                     />
                   </div>
                 </div>
 
                 {/* Catatan Tambahan */}
-                <div className="space-y-1.5 pt-5 border-t border-[#E5DFD5]">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                <div className="space-y-1.5 pt-5 border-t border-[#DCE5F4]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     {orderForm?.notesLabel || 'Catatan / Permintaan Khusus (Opsional)'}
                   </label>
                   <textarea
@@ -1023,7 +1025,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     value={draft.notes}
                     onChange={(e) => updateDraft({ notes: e.target.value })}
                     placeholder="cth: Warna tema ingin disesuaikan dengan nuansa gold atau ada request font khusus..."
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540] resize-none"
+                    className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4] resize-none"
                   />
                 </div>
 
@@ -1037,7 +1039,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full py-3 rounded-xl bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                    className="yc-brand-btn w-full py-3 rounded-xl text-sm font-medium disabled:opacity-60 inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                     {orderForm?.submitButtonLabel || 'Kirim Pesanan & Data Undangan'}
@@ -1049,39 +1051,41 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               <div className="flex-1 overflow-y-auto modal-scroll px-5 sm:px-8 py-5 space-y-4">
                 <div className="grid sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[#4A463F]">Nama Anda</label>
+                    <label className="block text-xs font-medium text-[#52607D]">
+                      {orderForm?.inquiryNameLabel || 'Nama Anda'}
+                    </label>
                     <input
                       type="text"
                       value={inquiryName}
                       onChange={(e) => setInquiryName(e.target.value)}
                       placeholder="cth: Nadia Putri"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[#4A463F]">
-                      No. WhatsApp (Opsional)
+                    <label className="block text-xs font-medium text-[#52607D]">
+                      {orderForm?.inquiryWaLabel || 'No. WhatsApp (Opsional)'}
                     </label>
                     <input
                       type="tel"
                       value={inquiryWa}
                       onChange={(e) => setInquiryWa(e.target.value)}
                       placeholder="cth: 081234567890"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                     />
                   </div>
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[#4A463F]">
-                      Tema yang Diminati
+                    <label className="block text-xs font-medium text-[#52607D]">
+                      {orderForm?.inquiryThemeLabel || 'Tema yang Diminati'}
                     </label>
                     {themes.length > 0 ? (
                       <select
                         value={inquiryTheme}
                         onChange={(e) => setInquiryTheme(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                        className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       >
                         {themes.map((t) => (
                           <option key={t.id} value={t.name}>
@@ -1097,25 +1101,25 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         type="text"
                         value={inquiryTheme}
                         onChange={(e) => setInquiryTheme(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715]"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D]"
                       />
                     )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-medium text-[#4A463F]">
-                      Paket yang Ditanyakan
+                    <label className="block text-xs font-medium text-[#52607D]">
+                      {orderForm?.inquiryPackageLabel || 'Paket yang Ditanyakan'}
                     </label>
                     {activePackages.length > 0 ? (
                       <select
                         value={inquiryPackage}
                         onChange={(e) => setInquiryPackage(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540]"
+                        className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       >
                         {activePackages.map((pkg) => (
                           <option key={pkg.slot} value={pkg.name}>
                             {pkg.name}
-                            {pkg.priceLabel ? ` (${pkg.priceLabel})` : ''}
+                            {pkg.priceLabel ? ` (${pkg.priceLabel}${pkg.hasPromo ? ` · -${pkg.discountPercent}%` : ''})` : ''}
                           </option>
                         ))}
                       </select>
@@ -1124,26 +1128,32 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         type="text"
                         value={inquiryPackage}
                         onChange={(e) => setInquiryPackage(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715]"
+                        className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D]"
                       />
                     )}
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-medium text-[#4A463F]">
-                    Pertanyaan Anda Perihal Undangan Ini
+                  <label className="block text-xs font-medium text-[#52607D]">
+                    {orderForm?.inquiryQuestionLabel || 'Pertanyaan Anda Perihal Undangan Ini'}
                   </label>
                   <textarea
                     rows={4}
                     value={inquiryQuestion}
                     onChange={(e) => setInquiryQuestion(e.target.value)}
-                    placeholder="Tulis pertanyaan Anda di sini (misal: estimasi pengerjaan, request lagu, sistem revisi, atau fitur paket)..."
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] bg-white text-sm text-[#181715] focus:outline-none focus:border-[#7D6540] resize-none"
+                    placeholder={
+                      orderForm?.inquiryPlaceholder ||
+                      'Tulis pertanyaan Anda di sini (misal: estimasi pengerjaan, request lagu, sistem revisi, atau fitur paket)...'
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4] resize-none"
                   />
 
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    {QUICK_INQUIRY_PROMPTS.map((promptText) => (
+                    {(orderForm?.inquiryQuickPrompts && orderForm.inquiryQuickPrompts.length > 0
+                      ? orderForm.inquiryQuickPrompts
+                      : QUICK_INQUIRY_PROMPTS
+                    ).map((promptText) => (
                       <button
                         key={promptText}
                         type="button"
@@ -1152,7 +1162,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             prev.trim() ? `${prev.trim()}\n• ${promptText}` : promptText
                           )
                         }
-                        className="text-[11px] px-2.5 py-1 rounded-md border border-[#D8D1C6] bg-white text-[#57524A] hover:border-[#7D6540] hover:text-[#181715] transition-colors cursor-pointer text-left"
+                        className="text-[11px] px-2.5 py-1 rounded-md border border-[#DCE5F4] bg-white text-[#52607D] hover:border-[#2352C4]/40 hover:text-[#0F1B3D] transition-colors cursor-pointer text-left"
                       >
                         + {promptText}
                       </button>
@@ -1168,7 +1178,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     className="w-full py-3 rounded-xl bg-emerald-700 text-white text-sm font-medium hover:bg-emerald-800 transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    Tanya Admin via WhatsApp
+                    {orderForm?.inquirySubmitLabel || 'Tanya Admin via WhatsApp'}
                   </a>
                 </div>
               </div>

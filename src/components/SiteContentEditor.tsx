@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   ExternalLink,
   Globe,
   Image as ImageIcon,
   Layers,
   LayoutTemplate,
+  Megaphone,
   Palette,
   Plus,
   RotateCcw,
@@ -27,7 +29,12 @@ import {
 } from '../data/seed';
 import { slugify } from '../lib/storage';
 import {
+  applyPackageNormalPriceAndDiscount,
+  clampDiscountPercent,
+  formatRupiahPlain,
   isPackageSlotActive,
+  resolvePackagePricing,
+  resolveThemePricing,
   updatePricingSlotTitle,
   type PackageSlotKey,
 } from '../lib/packages';
@@ -67,7 +74,7 @@ interface SiteContentEditorProps {
   mode?: 'full' | 'website-only' | 'themes-only';
 }
 
-type EditorSection = 'brand' | 'hero' | 'catalog' | 'pricing' | 'footer';
+type EditorSection = 'brand' | 'hero' | 'catalog' | 'pricing' | 'guide' | 'footer';
 
 const THEME_CATEGORIES: ThemeCategory[] = ['Minimalis', 'Adat', 'Animasi', 'Modern', 'Luxury'];
 const MOTION_LEVELS: ThemeMotionLevel[] = ['Tenang', 'Dinamis', 'Kaya Animasi'];
@@ -94,7 +101,19 @@ const HERO_ACTION_OPTIONS: Array<{ value: HeroCtaAction; label: string }> = [
 
 const APPEARANCE_PRESETS: Array<{ name: string; palette: SiteAppearance }> = [
   {
-    name: 'Warm Ivory (Default)',
+    name: 'YouthCreative Blue (Default)',
+    palette: {
+      bgColor: '#F8FAFC',
+      altBgColor: '#EEF3FB',
+      surfaceColor: '#FFFFFF',
+      textColor: '#0F1B3D',
+      mutedColor: '#52607D',
+      accentColor: '#192D73',
+      highlightColor: '#2352C4',
+    },
+  },
+  {
+    name: 'Warm Ivory',
     palette: {
       bgColor: '#FAF9F6',
       altBgColor: '#F5F3EE',
@@ -277,6 +296,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   const [draft, setDraft] = useState<SiteContent>(() => structuredClone(siteContent));
   const [editingTheme, setEditingTheme] = useState<ThemeTemplate | null>(null);
   const [isNewTheme, setIsNewTheme] = useState(false);
+  const [bulkThemePromo, setBulkThemePromo] = useState<string>('');
   const [logoPreviewFailed, setLogoPreviewFailed] = useState(false);
   const heroUploadRef = useRef<HTMLInputElement | null>(null);
   const logoUploadRef = useRef<HTMLInputElement | null>(null);
@@ -332,6 +352,20 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
         },
         comparisonRows: draft.pricing.comparisonRows.filter((r) => r.label.trim()),
       },
+      clientGuide: draft.clientGuide
+        ? {
+            ...draft.clientGuide,
+            steps: draft.clientGuide.steps.filter((s) => s.title.trim() || s.desc.trim()),
+          }
+        : DEFAULT_SITE_CONTENT.clientGuide,
+      orderForm: draft.orderForm
+        ? {
+            ...draft.orderForm,
+            inquiryQuickPrompts: (draft.orderForm.inquiryQuickPrompts ?? [])
+              .map((p) => p.trim())
+              .filter(Boolean),
+          }
+        : DEFAULT_SITE_CONTENT.orderForm,
     };
     const savedOk = onSaveSiteContent(cleaned);
     if (savedOk === false) {
@@ -529,7 +563,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   label: isWebsiteOnly ? 'Katalog (Teks & Filter)' : `Katalog & Tema (${themes.length})`,
                   icon: Layers,
                 },
-                { id: 'pricing', label: 'Harga & Fitur', icon: Tag },
+                { id: 'pricing', label: 'Harga & Promo', icon: Tag },
+                { id: 'guide', label: 'Panduan Klien', icon: BookOpen },
                 { id: 'footer', label: 'Form Order & Footer', icon: Type },
               ] as const
             ).map((tab) => {
@@ -721,12 +756,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
           <div className="pt-5 border-t border-[#EFECE5] space-y-3">
             <h3 className="text-sm font-semibold">Label Menu Navigasi Atas</h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {(
                 [
                   { key: 'catalogLabel', label: 'Menu Katalog' },
                   { key: 'pricingLabel', label: 'Menu Harga' },
                   { key: 'demoLabel', label: 'Menu Contoh' },
+                  { key: 'portalLabel', label: 'Link Portal Klien' },
                   { key: 'ctaLabel', label: 'Tombol CTA Header' },
                 ] as const
               ).map((field) => (
@@ -734,7 +770,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   <label className="block text-[11px] text-[#665F55]">{field.label}</label>
                   <input
                     type="text"
-                    value={draft.nav[field.key]}
+                    value={
+                      draft.nav[field.key] ??
+                      (field.key === 'portalLabel' ? 'Portal Klien' : '')
+                    }
                     onChange={(e) =>
                       setDraft({
                         ...draft,
@@ -745,6 +784,117 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   />
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Promo Announcement Banner */}
+          <div className="pt-5 border-t border-[#EFECE5] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-[#2352C4]" />
+                <div>
+                  <h3 className="text-sm font-semibold">Banner Promo Atas (Pengumuman / Diskon)</h3>
+                  <p className="text-xs text-[#665F55]">
+                    Tampil memanjang di paling atas halaman publik untuk info promo, diskon, atau pengumuman terbatas.
+                  </p>
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.promoBanner?.enabled)}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      promoBanner: {
+                        ...(draft.promoBanner ?? DEFAULT_SITE_CONTENT.promoBanner!),
+                        enabled: e.target.checked,
+                      },
+                    })
+                  }
+                  className="accent-[#192D73]"
+                />
+                Aktifkan Banner Promo
+              </label>
+            </div>
+
+            <div className="grid sm:grid-cols-12 gap-3 p-4 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB]/55">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[11px] text-[#52607D]">Badge Singkat</label>
+                <input
+                  type="text"
+                  value={draft.promoBanner?.badge ?? ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      promoBanner: {
+                        ...(draft.promoBanner ?? DEFAULT_SITE_CONTENT.promoBanner!),
+                        badge: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="PROMO"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-semibold uppercase"
+                />
+              </div>
+              <div className="sm:col-span-5 space-y-1">
+                <label className="block text-[11px] text-[#52607D]">Teks Pengumuman Promo</label>
+                <input
+                  type="text"
+                  value={draft.promoBanner?.text ?? ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      promoBanner: {
+                        ...(draft.promoBanner ?? DEFAULT_SITE_CONTENT.promoBanner!),
+                        text: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="Diskon spesial hingga 35% untuk pemesanan bulan ini!"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[11px] text-[#52607D]">Teks Tombol</label>
+                <input
+                  type="text"
+                  value={draft.promoBanner?.ctaLabel ?? ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      promoBanner: {
+                        ...(draft.promoBanner ?? DEFAULT_SITE_CONTENT.promoBanner!),
+                        ctaLabel: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="Lihat Paket"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs"
+                />
+              </div>
+              <div className="sm:col-span-3 space-y-1">
+                <label className="block text-[11px] text-[#52607D]">Aksi Tombol</label>
+                <select
+                  value={draft.promoBanner?.ctaAction ?? 'harga'}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      promoBanner: {
+                        ...(draft.promoBanner ?? DEFAULT_SITE_CONTENT.promoBanner!),
+                        ctaAction: e.target.value as HeroCtaAction,
+                      },
+                    })
+                  }
+                  className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs"
+                >
+                  {HERO_ACTION_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1165,6 +1315,38 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     Setiap kali Anda membuat desain baru dari nol atau menyimpan perubahan tema di
                     Canva Studio, mockup terbaru otomatis tampil di bagian utama Hero beranda.
                   </p>
+                  <div className="grid sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E5DFD5]">
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[#665F55]">Label Badge Mockup</label>
+                      <input
+                        type="text"
+                        value={draft.hero.mockupBadgeLabel ?? 'Desain Terbaru'}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            hero: { ...draft.hero, mockupBadgeLabel: e.target.value },
+                          })
+                        }
+                        placeholder="Desain Terbaru"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-[11px] text-[#665F55]">Teks Tombol Pratinjau</label>
+                      <input
+                        type="text"
+                        value={draft.hero.mockupPreviewButtonLabel ?? 'Lihat Pratinjau'}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            hero: { ...draft.hero, mockupPreviewButtonLabel: e.target.value },
+                          })
+                        }
+                        placeholder="Lihat Pratinjau"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1313,7 +1495,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               />
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#EFECE5]">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-[#EFECE5]">
               <div className="space-y-1">
                 <label className="block text-[11px] text-[#665F55]">Placeholder Pencarian</label>
                 <input
@@ -1357,7 +1539,21 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Teks Tombol di Kartu Tema</label>
+                <label className="block text-[11px] text-[#665F55]">Teks Tombol Preview</label>
+                <input
+                  type="text"
+                  value={draft.catalog.previewButtonLabel ?? 'Preview'}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      catalog: { ...draft.catalog, previewButtonLabel: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Teks Tombol Pesan</label>
                 <input
                   type="text"
                   value={draft.catalog.orderButtonLabel ?? 'Pesan Tema'}
@@ -1461,10 +1657,31 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     </div>
                     <div className="min-w-0">
                       <p className="font-medium text-sm text-[#181715] truncate">{theme.name}</p>
-                      <p className="text-xs text-[#665F55] font-mono-data">
-                        {theme.category} · Mulai Rp{theme.priceBasic.toLocaleString('id-ID')} ·
-                        Kintsugi Rp{theme.priceExclusive.toLocaleString('id-ID')}
-                      </p>
+                      {(() => {
+                        const tp = resolveThemePricing(theme);
+                        return (
+                          <p className="text-xs text-[#665F55] font-mono-data flex flex-wrap items-center gap-x-1.5">
+                            <span>{theme.category}</span>
+                            <span>·</span>
+                            <span>
+                              Mulai{' '}
+                              {tp.hasPromo && (
+                                <span className="line-through text-[#9A9389] mr-1">
+                                  {formatRupiahPlain(tp.basic.normalPrice)}
+                                </span>
+                              )}
+                              <span className={tp.hasPromo ? 'text-[#192D73] font-semibold' : ''}>
+                                {formatRupiahPlain(tp.basic.finalPrice)}
+                              </span>
+                            </span>
+                            {tp.hasPromo && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#2352C4] text-[10px] font-semibold">
+                                -{tp.discountPercent}%
+                              </span>
+                            )}
+                          </p>
+                        );
+                      })()}
                       <p className="text-xs text-[#736C62] line-clamp-1">{theme.description}</p>
                     </div>
                   </div>
@@ -1570,62 +1787,146 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-4">
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
-                    Harga Mulai / Sora (Rupiah)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editingTheme.priceBasic}
-                    onChange={(e) =>
-                      setEditingTheme({
-                        ...editingTheme,
-                        priceBasic: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
-                    Harga Tertinggi / Kintsugi (Rupiah)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editingTheme.priceExclusive}
-                    onChange={(e) =>
-                      setEditingTheme({
-                        ...editingTheme,
-                        priceExclusive: Number(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
-                    Badge Kartu (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={editingTheme.customDesign?.badgeLabel ?? ''}
-                    onChange={(e) =>
-                      setEditingTheme({
-                        ...editingTheme,
-                        customDesign: {
-                          ...(editingTheme.customDesign ?? {}),
-                          badgeLabel: e.target.value || undefined,
-                        },
-                      })
-                    }
-                    placeholder="cth: Baru / Terlaris"
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
-                  />
-                </div>
-              </div>
+              {(() => {
+                const modalPricing = resolveThemePricing(editingTheme);
+                const promoPresets = [0, 10, 20, 25, 30, 50];
+                return (
+                  <div className="space-y-3 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] p-4">
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-[#0F1B3D]">
+                          Harga Normal Mulai (Rp)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editingTheme.priceBasic || ''}
+                          placeholder="150000"
+                          onChange={(e) =>
+                            setEditingTheme({
+                              ...editingTheme,
+                              priceBasic: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-[#0F1B3D]">
+                          Harga Normal Eksklusif (Rp)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editingTheme.priceExclusive || ''}
+                          placeholder="299000"
+                          onChange={(e) =>
+                            setEditingTheme({
+                              ...editingTheme,
+                              priceExclusive: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-[#192D73]">
+                          Promo / Diskon (%)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            value={editingTheme.discountPercent ?? 0}
+                            onChange={(e) =>
+                              setEditingTheme({
+                                ...editingTheme,
+                                discountPercent: clampDiscountPercent(e.target.value),
+                              })
+                            }
+                            className="w-full pl-3 pr-7 py-2 rounded-lg border border-[#2352C4]/40 bg-white text-sm font-mono-data text-[#192D73] font-semibold"
+                          />
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#2352C4]">
+                            %
+                          </span>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-xs font-medium text-[#4A463F]">
+                          Badge Kartu (Opsional)
+                        </label>
+                        <input
+                          type="text"
+                          value={editingTheme.customDesign?.badgeLabel ?? ''}
+                          onChange={(e) =>
+                            setEditingTheme({
+                              ...editingTheme,
+                              customDesign: {
+                                ...(editingTheme.customDesign ?? {}),
+                                badgeLabel: e.target.value || undefined,
+                              },
+                            })
+                          }
+                          placeholder={modalPricing.hasPromo ? `Promo ${modalPricing.discountPercent}%` : 'cth: Baru / Terlaris'}
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] text-[#52607D] mr-1">Pilih cepat:</span>
+                      {promoPresets.map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setEditingTheme({ ...editingTheme, discountPercent: pct })}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
+                            modalPricing.discountPercent === pct
+                              ? 'bg-[#192D73] text-white border-[#192D73]'
+                              : 'bg-white text-[#52607D] border-[#DCE5F4] hover:border-[#2352C4]/40'
+                          }`}
+                        >
+                          {pct === 0 ? 'Tanpa Promo' : `${pct}%`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="rounded-lg bg-[#EEF3FB] border border-[#2352C4]/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {modalPricing.hasPromo ? (
+                        <>
+                          <div className="space-y-0.5">
+                            <p className="text-[#0F1B3D]">
+                              Harga Promo Mulai:{' '}
+                              <span className="line-through text-[#52607D] font-mono-data mr-1.5">
+                                {formatRupiahPlain(modalPricing.basic.normalPrice)}
+                              </span>
+                              <span className="font-mono-data font-semibold text-[#192D73]">
+                                {formatRupiahPlain(modalPricing.basic.finalPrice)}
+                              </span>
+                            </p>
+                            <p className="text-[#52607D] text-[11px]">
+                              Eksklusif: {formatRupiahPlain(modalPricing.exclusive.finalPrice)} · Hemat{' '}
+                              {formatRupiahPlain(modalPricing.basic.savings)} (-{modalPricing.discountPercent}%)
+                            </p>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-md bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white font-semibold">
+                            Otomatis -{modalPricing.discountPercent}%
+                          </span>
+                        </>
+                      ) : (
+                        <p className="text-[#52607D]">
+                          Tidak ada promo aktif — website menampilkan harga normal{' '}
+                          <strong className="text-[#0F1B3D] font-mono-data">
+                            {formatRupiahPlain(modalPricing.basic.normalPrice)}
+                          </strong>
+                          .
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
@@ -1931,35 +2232,61 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </label>
             </div>
             <div className="grid sm:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Label Kecil Atas (Eyebrow)</label>
+                <input
+                  type="text"
+                  value={draft.pricing.eyebrow ?? ''}
+                  onChange={(e) =>
+                    setDraft({ ...draft, pricing: { ...draft.pricing, eyebrow: e.target.value } })
+                  }
+                  placeholder="Pilihan Paket Undangan"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Judul Bagian Harga</label>
+                <input
+                  type="text"
+                  value={draft.pricing.heading}
+                  onChange={(e) =>
+                    setDraft({ ...draft, pricing: { ...draft.pricing, heading: e.target.value } })
+                  }
+                  placeholder="Investasi Hari Bahagia Anda"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">Deskripsi Bagian Harga</label>
+                <input
+                  type="text"
+                  value={draft.pricing.description}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      pricing: { ...draft.pricing, description: e.target.value },
+                    })
+                  }
+                  placeholder="Deskripsi bagian harga"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="block text-[11px] text-[#665F55]">
+                Catatan / Info Promo Harga (Opsional — tampil sebagai label sorotan di bawah deskripsi)
+              </label>
               <input
                 type="text"
-                value={draft.pricing.eyebrow ?? ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, pricing: { ...draft.pricing, eyebrow: e.target.value } })
-                }
-                placeholder="Label kecil atas (Eyebrow)"
-                className="px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
-              />
-              <input
-                type="text"
-                value={draft.pricing.heading}
-                onChange={(e) =>
-                  setDraft({ ...draft, pricing: { ...draft.pricing, heading: e.target.value } })
-                }
-                placeholder="Judul bagian harga"
-                className="px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
-              />
-              <input
-                type="text"
-                value={draft.pricing.description}
+                value={draft.pricing.promoNote ?? ''}
                 onChange={(e) =>
                   setDraft({
                     ...draft,
-                    pricing: { ...draft.pricing, description: e.target.value },
+                    pricing: { ...draft.pricing, promoNote: e.target.value },
                   })
                 }
-                placeholder="Deskripsi bagian harga"
-                className="px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                placeholder="Contoh: Promo Spesial Akhir Tahun · Berlaku s/d 31 Desember!"
+                className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB]/50 text-sm text-[#192D73]"
               />
             </div>
           </section>
@@ -2051,22 +2378,122 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
                         />
                       </div>
-                      <div className="grid sm:grid-cols-2 gap-3">
-                        <input
-                          type="text"
-                          value={pkg.priceLabel}
-                          onChange={(e) => updatePkg({ priceLabel: e.target.value })}
-                          placeholder="Harga promo (Rp 59.000)"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
-                        />
-                        <input
-                          type="text"
-                          value={pkg.normalPriceLabel ?? ''}
-                          onChange={(e) => updatePkg({ normalPriceLabel: e.target.value })}
-                          placeholder="Harga normal coret (Rp 99.000)"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
-                        />
-                      </div>
+                      {(() => {
+                        const calc = resolvePackagePricing(pkg);
+                        const promoPresets = [0, 10, 20, 25, 30, 50];
+                        return (
+                          <div className="rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] p-3.5 space-y-2.5">
+                            <div className="grid grid-cols-5 gap-2">
+                              <div className="col-span-3 space-y-1">
+                                <label className="block text-[11px] font-medium text-[#0F1B3D]">
+                                  Harga Normal (Rp)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={calc.normalPrice || ''}
+                                  onChange={(e) => {
+                                    const nextNormal = Math.max(0, Number(e.target.value) || 0);
+                                    updatePkg(
+                                      applyPackageNormalPriceAndDiscount(
+                                        pkg,
+                                        nextNormal,
+                                        calc.discountPercent
+                                      )
+                                    );
+                                  }}
+                                  placeholder="Contoh: 150000"
+                                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D]"
+                                />
+                              </div>
+                              <div className="col-span-2 space-y-1">
+                                <label className="block text-[11px] font-medium text-[#192D73]">
+                                  Promo (%)
+                                </label>
+                                <div className="relative">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={99}
+                                    value={calc.discountPercent}
+                                    onChange={(e) => {
+                                      const nextPct = clampDiscountPercent(e.target.value);
+                                      updatePkg(
+                                        applyPackageNormalPriceAndDiscount(
+                                          pkg,
+                                          calc.normalPrice,
+                                          nextPct
+                                        )
+                                      );
+                                    }}
+                                    className="w-full pl-2.5 pr-6 py-2 rounded-lg border border-[#2352C4]/40 bg-white text-sm font-mono-data font-semibold text-[#192D73]"
+                                  />
+                                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#2352C4]">
+                                    %
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1">
+                              {promoPresets.map((pct) => (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() =>
+                                    updatePkg(
+                                      applyPackageNormalPriceAndDiscount(
+                                        pkg,
+                                        calc.normalPrice,
+                                        pct
+                                      )
+                                    )
+                                  }
+                                  className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer transition-colors ${
+                                    calc.discountPercent === pct
+                                      ? 'bg-[#192D73] text-white border-[#192D73]'
+                                      : 'bg-white text-[#52607D] border-[#DCE5F4] hover:border-[#2352C4]/40'
+                                  }`}
+                                >
+                                  {pct === 0 ? '0%' : `${pct}%`}
+                                </button>
+                              ))}
+                            </div>
+
+                            <div className="rounded-lg bg-[#EEF3FB] border border-[#2352C4]/20 px-3 py-2 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[10px] uppercase tracking-wider text-[#2352C4] font-semibold">
+                                  Harga Akhir (Otomatis)
+                                </p>
+                                <div className="flex items-baseline gap-2 flex-wrap">
+                                  <span className="text-base font-mono-data font-bold text-[#0F1B3D]">
+                                    {calc.normalPrice > 0 ? formatRupiahPlain(calc.finalPrice) : 'Rp 0'}
+                                  </span>
+                                  {calc.hasPromo && (
+                                    <span className="text-[11px] font-mono-data line-through text-[#52607D]">
+                                      {formatRupiahPlain(calc.normalPrice)}
+                                    </span>
+                                  )}
+                                </div>
+                                {calc.hasPromo ? (
+                                  <p className="text-[11px] text-[#192D73] font-medium">
+                                    Hemat {formatRupiahPlain(calc.savings)} ({calc.discountPercent}% off)
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] text-[#52607D]">
+                                    Tanpa diskon — tampil harga normal
+                                  </p>
+                                )}
+                              </div>
+                              {calc.hasPromo && (
+                                <span className="shrink-0 px-2 py-0.5 rounded-md bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white text-[11px] font-semibold">
+                                  -{calc.discountPercent}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                       <textarea
                         rows={2}
                         value={pkg.description}
@@ -2342,8 +2769,343 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </table>
             </div>
           </section>
+
+          {/* Quick Per-Theme Promo Price & Badge Editor */}
+          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[#0F1B3D]">
+                  Atur Harga Normal &amp; Promo (%) per Tema Katalog
+                </h3>
+                <p className="text-xs text-[#52607D] mt-0.5">
+                  Cukup masukkan Harga Normal dan persentase promo — harga promo dan potongan hemat langsung terhitung otomatis.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB] px-3 py-2 shrink-0">
+                <span className="text-[11px] font-medium text-[#0F1B3D]">Promo Semua Tema:</span>
+                <div className="relative w-20">
+                  <input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={bulkThemePromo}
+                    onChange={(e) => setBulkThemePromo(e.target.value)}
+                    placeholder="20"
+                    className="w-full pl-2.5 pr-6 py-1 rounded-lg border border-[#2352C4]/35 bg-white text-xs font-mono-data font-semibold text-[#192D73]"
+                  />
+                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#2352C4]">
+                    %
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pct = clampDiscountPercent(bulkThemePromo);
+                    themes.forEach((t) => {
+                      onSaveTheme({ ...t, discountPercent: pct });
+                    });
+                    onNotify(
+                      pct > 0
+                        ? `Promo ${pct}% berhasil diterapkan ke semua tema (${themes.length} tema).`
+                        : `Promo berhasil dihapus dari semua tema.`
+                    );
+                  }}
+                  className="px-3 py-1 rounded-lg bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white text-xs font-medium cursor-pointer hover:brightness-110 transition"
+                >
+                  Terapkan
+                </button>
+              </div>
+            </div>
+            <div className="divide-y divide-[#EFECE5] border border-[#EFECE5] rounded-xl overflow-hidden">
+              {themes.map((theme) => {
+                const tp = resolveThemePricing(theme);
+                return (
+                  <div
+                    key={`${theme.id}-${theme.priceBasic}-${theme.priceExclusive}-${tp.discountPercent}`}
+                    className="p-3.5 space-y-2 hover:bg-[#F8FAFC]"
+                  >
+                    <div className="grid sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-3 min-w-0">
+                        <p className="text-xs font-semibold text-[#0F1B3D] truncate">{theme.name}</p>
+                        <p className="text-[11px] text-[#52607D]">{theme.regionLabel ?? theme.category}</p>
+                      </div>
+                      <div className="sm:col-span-3 space-y-0.5">
+                        <label className="block text-[10px] text-[#52607D]">Harga Normal Mulai (Rp)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          defaultValue={theme.priceBasic}
+                          onBlur={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            if (val !== theme.priceBasic) {
+                              onSaveTheme({ ...theme, priceBasic: val });
+                              onNotify(`Harga normal "${theme.name}" diperbarui.`);
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 space-y-0.5">
+                        <label className="block text-[10px] text-[#52607D]">Eksklusif (Rp)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          defaultValue={theme.priceExclusive}
+                          onBlur={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            if (val !== theme.priceExclusive) {
+                              onSaveTheme({ ...theme, priceExclusive: val });
+                              onNotify(`Harga eksklusif "${theme.name}" diperbarui.`);
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 space-y-0.5">
+                        <label className="block text-[10px] font-medium text-[#192D73]">Promo (%)</label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            defaultValue={tp.discountPercent}
+                            onBlur={(e) => {
+                              const pct = clampDiscountPercent(e.target.value);
+                              if (pct !== tp.discountPercent) {
+                                onSaveTheme({ ...theme, discountPercent: pct });
+                                onNotify(
+                                  pct > 0
+                                    ? `Promo ${pct}% diterapkan ke "${theme.name}".`
+                                    : `Promo "${theme.name}" dihapus.`
+                                );
+                              }
+                            }}
+                            className="w-full pl-2.5 pr-6 py-1.5 rounded-lg border border-[#2352C4]/40 bg-white text-xs font-mono-data font-semibold text-[#192D73]"
+                          />
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#2352C4]">
+                            %
+                          </span>
+                        </div>
+                      </div>
+                      <div className="sm:col-span-2 space-y-0.5">
+                        <label className="block text-[10px] text-[#52607D]">Badge (Opsional)</label>
+                        <input
+                          type="text"
+                          defaultValue={theme.customDesign?.badgeLabel ?? ''}
+                          placeholder={tp.hasPromo ? `Promo ${tp.discountPercent}%` : 'Baru / Terlaris'}
+                          onBlur={(e) => {
+                            const val = e.target.value.trim();
+                            if (val !== (theme.customDesign?.badgeLabel ?? '')) {
+                              onSaveTheme({
+                                ...theme,
+                                customDesign: {
+                                  ...(theme.customDesign ?? {}),
+                                  badgeLabel: val || undefined,
+                                },
+                              });
+                              onNotify(`Badge "${theme.name}" diperbarui.`);
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="sm:pl-[25%] flex flex-wrap items-center gap-2 text-[11px]">
+                      {tp.hasPromo ? (
+                        <>
+                          <span className="px-1.5 py-0.5 rounded bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white font-semibold">
+                            -{tp.discountPercent}%
+                          </span>
+                          <span className="text-[#0F1B3D]">
+                            Mulai:{' '}
+                            <span className="line-through text-[#52607D] font-mono-data mr-1">
+                              {formatRupiahPlain(tp.basic.normalPrice)}
+                            </span>
+                            <strong className="font-mono-data text-[#192D73]">
+                              {formatRupiahPlain(tp.basic.finalPrice)}
+                            </strong>
+                          </span>
+                          <span className="text-[#52607D]">·</span>
+                          <span className="text-[#52607D]">
+                            Eksklusif: <strong className="font-mono-data text-[#0F1B3D]">{formatRupiahPlain(tp.exclusive.finalPrice)}</strong>
+                          </span>
+                          <span className="text-[#2352C4] font-medium">
+                            (Hemat {formatRupiahPlain(tp.basic.savings)})
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[#52607D]">
+                          Harga normal aktif: {formatRupiahPlain(tp.basic.normalPrice)} (Eksklusif {formatRupiahPlain(tp.exclusive.normalPrice)})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
         </div>
       )}
+
+      {/* SECTION 4B: CLIENT GUIDE ("Sudah Memesan? Kelola Undangan Anda") */}
+      {!isThemesOnly && section === 'guide' && (() => {
+        const guide = draft.clientGuide ?? DEFAULT_SITE_CONTENT.clientGuide!;
+        const updateGuide = (patch: Partial<typeof guide>) =>
+          setDraft({ ...draft, clientGuide: { ...guide, ...patch } });
+        return (
+          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">Bagian Panduan Klien (&ldquo;Sudah Memesan?&rdquo;)</h3>
+                <p className="text-xs text-[#665F55] mt-0.5">
+                  Atur judul, langkah-langkah panduan, tombol masuk Client Portal, dan teks bantuan admin di bagian bawah beranda.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={guide.visible !== false}
+                  onChange={(e) => updateGuide({ visible: e.target.checked })}
+                  className="accent-[#192D73]"
+                />
+                Tampilkan Seksi Ini
+              </label>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#4A463F]">Teks Kecil Atas (Eyebrow)</label>
+                <input
+                  type="text"
+                  value={guide.eyebrow}
+                  onChange={(e) => updateGuide({ eyebrow: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#4A463F]">Judul Utama Seksi</label>
+                <input
+                  type="text"
+                  value={guide.heading}
+                  onChange={(e) => updateGuide({ heading: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-[#EFECE5]">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-[#52607D]">
+                  Langkah Panduan
+                </h4>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateGuide({
+                      steps: [
+                        ...guide.steps,
+                        {
+                          id: `cg-${Date.now()}`,
+                          num: String(guide.steps.length + 1).padStart(2, '0'),
+                          title: 'Langkah Baru',
+                          desc: 'Deskripsi singkat langkah untuk klien.',
+                        },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#2352C4] hover:underline cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tambah Langkah
+                </button>
+              </div>
+
+              <div className="grid md:grid-cols-3 gap-3.5">
+                {guide.steps.map((step, idx) => (
+                  <div
+                    key={step.id || idx}
+                    className="p-4 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] space-y-2.5 relative"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={step.num}
+                        onChange={(e) => {
+                          const next = [...guide.steps];
+                          next[idx] = { ...step, num: e.target.value };
+                          updateGuide({ steps: next });
+                        }}
+                        className="w-16 px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data font-semibold text-[#2352C4]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateGuide({
+                            steps: guide.steps.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="ml-auto p-1.5 rounded-lg text-rose-700 hover:bg-rose-50 cursor-pointer"
+                        aria-label="Hapus langkah"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={step.title}
+                      onChange={(e) => {
+                        const next = [...guide.steps];
+                        next[idx] = { ...step, title: e.target.value };
+                        updateGuide({ steps: next });
+                      }}
+                      placeholder="Judul langkah"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-sm font-medium"
+                    />
+                    <textarea
+                      rows={3}
+                      value={step.desc}
+                      onChange={(e) => {
+                        const next = [...guide.steps];
+                        next[idx] = { ...step, desc: e.target.value };
+                        updateGuide({ steps: next });
+                      }}
+                      placeholder="Penjelasan langkah"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs resize-none leading-relaxed"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#EFECE5]">
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  Teks Tombol Utama
+                </label>
+                <input
+                  type="text"
+                  value={guide.ctaLabel}
+                  onChange={(e) => updateGuide({ ctaLabel: e.target.value })}
+                  placeholder="Masuk ke Client Portal"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  Teks Link Bantuan WhatsApp
+                </label>
+                <input
+                  type="text"
+                  value={guide.helpLabel}
+                  onChange={(e) => updateGuide({ helpLabel: e.target.value })}
+                  placeholder="Lupa link / belum dapat akses? Hubungi Admin"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* SECTION 5: ORDER FORM, FOOTER & FLOATING WA */}
       {!isThemesOnly && section === 'footer' && (
@@ -2483,6 +3245,174 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 />
               </div>
             </div>
+            <div className="pt-4 border-t border-[#EFECE5] space-y-3">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[#52607D]">
+                Popup Pilihan Awal (2 Tombol) &amp; Form Tanya Undangan
+              </h4>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#665F55]">Tombol 1 (Pesan Langsung)</label>
+                  <input
+                    type="text"
+                    value={
+                      draft.orderForm?.directOptionLabel ??
+                      DEFAULT_SITE_CONTENT.orderForm!.directOptionLabel!
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        orderForm: {
+                          ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                          directOptionLabel: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#665F55]">Tombol 2 (Tanya Undangan)</label>
+                  <input
+                    type="text"
+                    value={
+                      draft.orderForm?.inquiryOptionLabel ??
+                      DEFAULT_SITE_CONTENT.orderForm!.inquiryOptionLabel!
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        orderForm: {
+                          ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                          inquiryOptionLabel: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#665F55]">Teks Tombol Kembali</label>
+                  <input
+                    type="text"
+                    value={
+                      draft.orderForm?.backLabel ?? DEFAULT_SITE_CONTENT.orderForm!.backLabel!
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        orderForm: {
+                          ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                          backLabel: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-3 gap-3">
+                {(
+                  [
+                    { key: 'inquiryTitle', label: 'Judul Form Tanya' },
+                    { key: 'inquiryNameLabel', label: 'Label Nama' },
+                    { key: 'inquiryWaLabel', label: 'Label WhatsApp' },
+                    { key: 'inquiryThemeLabel', label: 'Label Tema' },
+                    { key: 'inquiryPackageLabel', label: 'Label Paket' },
+                    { key: 'inquirySubmitLabel', label: 'Tombol Kirim WA' },
+                  ] as const
+                ).map((field) => (
+                  <div key={field.key} className="space-y-1">
+                    <label className="block text-[11px] text-[#665F55]">{field.label}</label>
+                    <input
+                      type="text"
+                      value={
+                        draft.orderForm?.[field.key] ??
+                        DEFAULT_SITE_CONTENT.orderForm![field.key] ??
+                        ''
+                      }
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          orderForm: {
+                            ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                            [field.key]: e.target.value,
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#665F55]">Label Kolom Pertanyaan</label>
+                  <input
+                    type="text"
+                    value={
+                      draft.orderForm?.inquiryQuestionLabel ??
+                      DEFAULT_SITE_CONTENT.orderForm!.inquiryQuestionLabel!
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        orderForm: {
+                          ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                          inquiryQuestionLabel: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[#665F55]">Placeholder Pertanyaan</label>
+                  <input
+                    type="text"
+                    value={
+                      draft.orderForm?.inquiryPlaceholder ??
+                      DEFAULT_SITE_CONTENT.orderForm!.inquiryPlaceholder!
+                    }
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        orderForm: {
+                          ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                          inquiryPlaceholder: e.target.value,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-[11px] text-[#665F55]">
+                  Pilihan Pertanyaan Cepat (1 baris = 1 tombol)
+                </label>
+                <textarea
+                  rows={3}
+                  value={(
+                    draft.orderForm?.inquiryQuickPrompts ??
+                    DEFAULT_SITE_CONTENT.orderForm!.inquiryQuickPrompts ??
+                    []
+                  ).join('\n')}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      orderForm: {
+                        ...(draft.orderForm ?? DEFAULT_SITE_CONTENT.orderForm!),
+                        inquiryQuickPrompts: e.target.value.split('\n'),
+                      },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs leading-relaxed"
+                />
+              </div>
+            </div>
           </section>
 
           <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
@@ -2500,7 +3430,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm resize-none"
               />
             </div>
-            <div className="grid sm:grid-cols-2 gap-4 items-end">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
               <div className="space-y-1.5">
                 <label className="block text-xs font-medium text-[#4A463F]">Teks Copyright</label>
                 <input
@@ -2517,9 +3447,26 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 />
               </div>
               <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  Label Link Portal di Footer
+                </label>
+                <input
+                  type="text"
+                  value={draft.footer.portalLabel ?? 'Client Portal'}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      footer: { ...draft.footer, portalLabel: e.target.value },
+                    })
+                  }
+                  placeholder="Client Portal"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="block text-xs font-medium text-[#4A463F]">
-                    Label Tombol Pesan Mengambang
+                    Label Tombol Mengambang
                   </label>
                   <label className="inline-flex items-center gap-1.5 text-xs text-[#57524A] cursor-pointer">
                     <input
@@ -2536,6 +3483,20 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   value={draft.floatingWaLabel}
                   onChange={(e) => setDraft({ ...draft, floatingWaLabel: e.target.value })}
                   placeholder="Pesan Undangan"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#4A463F]">
+                  Prefix Saat Tema Dipilih
+                </label>
+                <input
+                  type="text"
+                  value={draft.floatingWaSelectedPrefix ?? 'Pesan: '}
+                  onChange={(e) =>
+                    setDraft({ ...draft, floatingWaSelectedPrefix: e.target.value })
+                  }
+                  placeholder="Pesan: "
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
                 />
               </div>

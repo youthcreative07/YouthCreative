@@ -874,9 +874,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <Menu className="w-4 h-4" />
         </button>
 
-        <span className="font-display text-base font-medium text-[#D4B475] truncate">
-          {siteContent.studioName || STUDIO_NAME}
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          {siteContent.studioLogoUrl?.trim() && (
+            <img
+              src={siteContent.studioLogoUrl.trim()}
+              alt={`Logo ${siteContent.studioName || STUDIO_NAME}`}
+              referrerPolicy="no-referrer"
+              className="h-6 w-auto max-w-[32px] object-contain rounded shrink-0"
+            />
+          )}
+          <span className="font-display text-base font-medium text-[#D4B475] truncate">
+            {siteContent.studioName || STUDIO_NAME}
+          </span>
+        </div>
 
         <button
           type="button"
@@ -901,11 +911,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           >
             <div className="space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-[#221F1B]">
-                <div className="min-w-0">
-                  <h2 className="font-display text-base font-medium text-[#F5F2EB] truncate">
-                    {siteContent.studioName || STUDIO_NAME}
-                  </h2>
-                  <span className="text-[10px] text-[#D4B475] font-mono-data">Panel Admin</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {siteContent.studioLogoUrl?.trim() && (
+                    <img
+                      src={siteContent.studioLogoUrl.trim()}
+                      alt={`Logo ${siteContent.studioName || STUDIO_NAME}`}
+                      referrerPolicy="no-referrer"
+                      className="h-7 w-auto max-w-[36px] object-contain rounded-md shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-medium text-[#F5F2EB] truncate">
+                      {siteContent.studioName || STUDIO_NAME}
+                    </h2>
+                    <span className="text-[10px] text-[#D4B475] font-mono-data">Panel Admin</span>
+                  </div>
                 </div>
                 <button
                   type="button"

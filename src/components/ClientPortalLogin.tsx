@@ -9,7 +9,7 @@ import {
 } from '../data/mockData';
 import { normalizePhoneForWhatsApp } from '../lib/storage';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   fetchClientEventForAuthUser,
   verifyMagicTokenViaApi,
@@ -27,6 +27,7 @@ export interface ClientPortalSession {
 
 interface ClientPortalLoginProps {
   studioName?: string;
+  studioLogoUrl?: string;
   whatsappNumber?: string;
   magicToken?: string;
   targetSlug?: string;
@@ -59,6 +60,7 @@ function resolveEventSlugFromMock(email?: string, token?: string, targetSlug?: s
 
 export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   studioName = STUDIO_NAME,
+  studioLogoUrl,
   whatsappNumber = BUSINESS_WHATSAPP,
   magicToken,
   targetSlug,
@@ -72,7 +74,15 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [magicError, setMagicError] = useState('');
   const [helpGuideOpen, setHelpGuideOpen] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
   useBodyScrollLock(helpGuideOpen);
+
+  useEffect(() => {
+    setLogoImgFailed(false);
+  }, [studioLogoUrl]);
+
+  const cleanLogoUrl = studioLogoUrl?.trim() || '';
+  const showLogo = Boolean(cleanLogoUrl && !logoImgFailed);
 
   useEffect(() => {
     if (!helpGuideOpen) return;
@@ -91,7 +101,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
     let cancelled = false;
     setMagicError('');
 
-    if (!isSupabaseConfigured) {
+    if (allowMockFallback) {
       const timer = window.setTimeout(() => {
         if (cancelled) return;
         const resolvedSlug = resolveEventSlugFromMock(undefined, cleanToken, targetSlug);
@@ -104,6 +114,13 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
         cancelled = true;
         window.clearTimeout(timer);
       };
+    }
+
+    if (!isSupabaseConfigured) {
+      setMagicError(
+        'Layanan verifikasi tautan belum dikonfigurasi pada server production.'
+      );
+      return;
     }
 
     void (async () => {
@@ -119,7 +136,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
         });
         return;
       }
-      if (result.unconfigured) {
+      if (result.unconfigured && allowMockFallback) {
         const resolvedSlug = resolveEventSlugFromMock(undefined, cleanToken, targetSlug);
         onSuccess({
           slug: resolvedSlug,
@@ -151,7 +168,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
       return;
     }
 
-    if (!isSupabaseConfigured || !supabase) {
+    if (allowMockFallback) {
       setIsSubmitting(true);
       window.setTimeout(() => {
         setIsSubmitting(false);
@@ -161,6 +178,11 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
           email: cleanEmail,
         });
       }, 800);
+      return;
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      setErrorMsg('Autentikasi portal belum dikonfigurasi di server production.');
       return;
     }
 
@@ -211,15 +233,26 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   // Mode Magic Link Darurat (?token=...)
   if (magicToken?.trim()) {
     return (
-      <div className="min-h-[100dvh] overflow-x-clip bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 animate-fade-in">
-        <div className="w-full max-w-sm rounded-2xl border border-[#E5DFD5] bg-white px-7 py-10 text-center space-y-5">
-          <p className="font-display text-2xl font-medium tracking-tight text-[#181715]">
-            {studioName}
-          </p>
+      <div className="min-h-[100dvh] overflow-x-clip yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 animate-fade-in">
+        <div className="w-full max-w-sm rounded-2xl yc-elevated-card px-7 py-10 text-center space-y-5">
+          <div className="flex items-center justify-center gap-2.5">
+            {showLogo && (
+              <img
+                src={cleanLogoUrl}
+                alt={`Logo ${studioName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
+                className="h-9 w-auto max-w-[44px] object-contain rounded-md"
+              />
+            )}
+            <p className="font-display text-2xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
+              {studioName}
+            </p>
+          </div>
           {magicError ? (
             <>
               <div className="space-y-2">
-                <p className="font-display text-2xl font-normal text-[#181715]">
+                <p className="font-display text-2xl font-normal text-[#0F1B3D]">
                   Tautan Tidak Berlaku
                 </p>
                 <p className="text-xs text-rose-700 leading-relaxed">{magicError}</p>
@@ -229,14 +262,14 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
                   href={waHelpUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full py-2.5 px-4 rounded-lg bg-[#0B0B0D] text-white text-xs font-medium hover:bg-[#232328] transition-colors"
+                  className="w-full py-2.5 px-4 rounded-lg yc-brand-btn text-xs font-medium"
                 >
                   Hubungi Admin via WhatsApp
                 </a>
                 <button
                   type="button"
                   onClick={onNavigateHome}
-                  className="w-full py-2 px-4 rounded-lg border border-[#DED8CE] text-xs text-[#57524A] hover:text-[#181715] transition-colors cursor-pointer"
+                  className="w-full py-2 px-4 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
                 >
                   Kembali ke Katalog
                 </button>
@@ -244,14 +277,14 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
             </>
           ) : (
             <>
-              <div className="w-10 h-10 mx-auto rounded-full border border-[#E5DFD5] bg-[#F4F2EC] flex items-center justify-center">
-                <Loader2 className="w-4 h-4 text-[#181715] animate-spin" />
+              <div className="w-10 h-10 mx-auto rounded-full border border-[#DCE5F4] bg-[#EEF3FB] flex items-center justify-center">
+                <Loader2 className="w-4 h-4 text-[#2352C4] animate-spin" />
               </div>
               <div className="space-y-1.5">
-                <p className="font-display text-2xl font-normal text-[#181715]">
+                <p className="font-display text-2xl font-normal text-[#0F1B3D]">
                   Memverifikasi tautan akses pribadi...
                 </p>
-                <p className="text-xs text-[#6B655B] leading-relaxed">
+                <p className="text-xs text-[#52607D] leading-relaxed">
                   Mohon tunggu sejenak, kami sedang menyiapkan ruang kelola daftar tamu Anda.
                 </p>
               </div>
@@ -263,46 +296,65 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
   }
 
   return (
-    <div className="min-h-[100dvh] overflow-x-clip bg-[#FAF9F6] text-[#181715] grid grid-cols-1 lg:grid-cols-2 selection:bg-[#C5A880]/30">
+    <div className="min-h-[100dvh] overflow-x-clip bg-[#F8FAFC] text-[#0F1B3D] grid grid-cols-1 lg:grid-cols-2 selection:bg-[#2352C4]/20">
       {/* Left Side — Visual / Editorial (Desktop Only) */}
-      <aside className="hidden lg:flex flex-col justify-between bg-[#F4F2EC] border-r border-[#E5DFD5] p-12 xl:p-16">
-        <div className="flex items-center justify-between">
-          <span className="font-display text-2xl font-medium tracking-tight text-[#181715]">
-            {studioName}
-          </span>
-          <span className="text-[11px] font-mono-data uppercase tracking-[0.2em] text-[#7D6540]">
+      <aside className="hidden lg:flex flex-col justify-between bg-[#EEF3FB] border-r border-[#DCE5F4] p-8 xl:p-12 relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(60% 50% at 15% 12%, rgba(35,82,196,0.08) 0%, transparent 70%), radial-gradient(50% 45% at 90% 88%, rgba(25,45,115,0.07) 0%, transparent 72%)',
+          }}
+        />
+        <div className="relative flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {showLogo && (
+              <img
+                src={cleanLogoUrl}
+                alt={`Logo ${studioName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
+                className="h-9 w-auto max-w-[44px] object-contain rounded-md shrink-0"
+              />
+            )}
+            <span className="font-display text-2xl font-medium tracking-[-0.02em] text-[#0F1B3D] truncate">
+              {studioName}
+            </span>
+          </div>
+          <span className="text-[11px] font-mono-data uppercase tracking-[0.2em] text-[#2352C4]">
             Guest &amp; RSVP Workspace
           </span>
         </div>
 
-        <div className="max-w-md space-y-8 my-auto py-8">
-          <div className="aspect-[4/5] max-h-[380px] w-full rounded-xl overflow-hidden border border-[#DFD9CE] bg-[#EAE6DC]">
+        <div className="relative max-w-md space-y-5 my-auto py-4">
+          <div className="aspect-[4/5] max-h-[340px] w-full rounded-xl overflow-hidden border border-[#DCE5F4] bg-white shadow-[0_14px_34px_-10px_rgba(25,45,115,0.16)]">
             <img
               src={ASSET_IMAGES.heroLandscape}
               alt="Editorial pre-wedding"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover opacity-90"
+              className="w-full h-full object-cover opacity-95"
             />
           </div>
 
           <blockquote className="space-y-3">
-            <p className="font-display italic text-[28px] leading-[1.3] text-[#181715]">
+            <p className="font-display italic text-[28px] leading-[1.3] text-[#0F1B3D]">
               &ldquo;Ruang khusus untuk merangkai daftar tamu dan memantau setiap doa restu.&rdquo;
             </p>
-            <footer className="text-xs text-[#6B655B] tracking-wide">
+            <footer className="text-xs text-[#52607D] tracking-wide">
               Editorial Digital Invitation Suite
             </footer>
           </blockquote>
         </div>
 
-        <div>
+        <div className="relative">
           <button
             type="button"
             onClick={onNavigateHome}
-            className="inline-flex items-center gap-2 text-xs font-medium text-[#57524A] hover:text-[#181715] transition-colors cursor-pointer group"
+            className="inline-flex items-center gap-2 text-xs font-medium text-[#52607D] hover:text-[#192D73] transition-colors cursor-pointer group"
           >
             <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
-            <span className="border-b border-transparent group-hover:border-[#181715]/50 pb-0.5">
+            <span className="border-b border-transparent group-hover:border-[#2352C4]/50 pb-0.5">
               Kembali ke Katalog
             </span>
           </button>
@@ -310,16 +362,27 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
       </aside>
 
       {/* Right Side — Clean Form Login */}
-      <main className="min-h-[100dvh] bg-[#FAF9F6] flex flex-col justify-between px-5 py-7 sm:px-12 lg:px-16 xl:px-24">
+      <main className="min-h-[100dvh] yc-hero-ambient flex flex-col justify-between px-5 py-5 sm:px-10 lg:px-12 xl:px-16">
         {/* Mobile Minimal Header */}
-        <div className="flex lg:hidden items-center justify-between pb-5 border-b border-[#E5DFD5]">
-          <span className="font-display text-xl font-medium tracking-tight text-[#181715]">
-            {studioName}
-          </span>
+        <div className="flex lg:hidden items-center justify-between pb-4 border-b border-[#DCE5F4]">
+          <div className="flex items-center gap-2 min-w-0">
+            {showLogo && (
+              <img
+                src={cleanLogoUrl}
+                alt={`Logo ${studioName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
+                className="h-7 w-auto max-w-[36px] object-contain rounded-md shrink-0"
+              />
+            )}
+            <span className="font-display text-xl font-medium tracking-[-0.02em] text-[#0F1B3D] truncate">
+              {studioName}
+            </span>
+          </div>
           <button
             type="button"
             onClick={onNavigateHome}
-            className="inline-flex items-center gap-1.5 text-xs text-[#57524A] hover:text-[#181715] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs text-[#52607D] hover:text-[#192D73] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Kembali ke Katalog</span>
@@ -327,32 +390,32 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
         </div>
 
         {/* Focused Login Form */}
-        <div className="w-full max-w-[400px] mx-auto my-auto py-10 lg:py-0">
-          <div className="space-y-2.5">
-            <p className="text-[11px] font-mono-data uppercase tracking-[0.22em] text-[#8F713D]">
+        <div className="w-full max-w-[400px] mx-auto my-auto py-6 lg:py-0">
+          <div className="space-y-2">
+            <p className="text-[11px] font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
               Portal Mempelai
             </p>
-            <h1 className="font-display text-4xl sm:text-[42px] font-normal tracking-tight text-[#181715] leading-[1.08]">
+            <h1 className="font-display text-4xl sm:text-[40px] font-normal tracking-[-0.02em] text-[#0F1B3D] leading-[1.08]">
               Client Portal
             </h1>
-            <p className="text-sm text-[#57524A] leading-relaxed">
+            <p className="text-sm text-[#52607D] leading-relaxed">
               Masuk untuk mengatur daftar tamu, tautan personal, serta ucapan doa restu acara Anda.
             </p>
             <button
               type="button"
               onClick={() => setHelpGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs text-[#8F713D] hover:text-[#181715] underline underline-offset-4 decoration-[#D4CBB9] hover:decoration-[#181715] transition-colors cursor-pointer pt-0.5"
+              className="inline-flex items-center gap-1.5 text-xs text-[#2352C4] hover:text-[#192D73] underline underline-offset-4 decoration-[#DCE5F4] hover:decoration-[#2352C4] transition-colors cursor-pointer pt-0.5"
             >
               <HelpCircle className="w-3.5 h-3.5" />
               <span>Bingung cara masuk?</span>
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5" noValidate>
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
             {errorMsg && (
               <div
                 role="alert"
-                className="px-3.5 py-2.5 rounded-lg border border-rose-200 bg-rose-50/70 text-xs text-rose-800"
+                className="px-3.5 py-2.5 rounded-lg border border-rose-200 bg-rose-50/80 text-xs text-rose-800"
               >
                 {errorMsg}
               </div>
@@ -361,7 +424,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
             <div className="space-y-1.5">
               <label
                 htmlFor="client-portal-email"
-                className="block text-xs font-medium text-[#3E3A34]"
+                className="block text-xs font-medium text-[#0F1B3D]"
               >
                 Email
               </label>
@@ -373,14 +436,14 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nama@email.com"
                 disabled={isSubmitting}
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DED8CE] bg-white text-sm text-[#181715] placeholder-[#A49D91] transition-colors focus:outline-none focus:border-[#0B0B0D] focus:ring-1 focus:ring-[#0B0B0D] disabled:opacity-60"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] placeholder-[#52607D]/55 transition-all focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 disabled:opacity-60 shadow-[0_2px_8px_-2px_rgba(25,45,115,0.04)]"
               />
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="client-portal-password"
-                className="block text-xs font-medium text-[#3E3A34]"
+                className="block text-xs font-medium text-[#0F1B3D]"
               >
                 Password
               </label>
@@ -393,12 +456,12 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
                   disabled={isSubmitting}
-                  className="w-full pl-3.5 pr-10 py-2.5 rounded-lg border border-[#DED8CE] bg-white text-sm text-[#181715] placeholder-[#A49D91] transition-colors focus:outline-none focus:border-[#0B0B0D] focus:ring-1 focus:ring-[#0B0B0D] disabled:opacity-60"
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] placeholder-[#52607D]/55 transition-all focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 disabled:opacity-60 shadow-[0_2px_8px_-2px_rgba(25,45,115,0.04)]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-[#8C8375] hover:text-[#181715] transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#0B0B0D]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-[#52607D] hover:text-[#192D73] transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2352C4]/25"
                   aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                   tabIndex={0}
                 >
@@ -414,7 +477,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-3 px-4 rounded-lg bg-[#0B0B0D] text-white text-xs sm:text-sm font-medium tracking-wide hover:bg-[#232328] transition-colors cursor-pointer disabled:opacity-75 disabled:cursor-wait flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#0B0B0D] focus:ring-offset-2 focus:ring-offset-[#FAF9F6]"
+              className="w-full py-3 px-4 rounded-lg yc-brand-btn text-xs sm:text-sm font-medium tracking-wide cursor-pointer disabled:opacity-75 disabled:cursor-wait flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-[#2352C4] focus:ring-offset-2 focus:ring-offset-[#F8FAFC]"
             >
               {isSubmitting ? (
                 <>
@@ -428,10 +491,10 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
           </form>
 
           {/* Thin Divider & Magic Link Note */}
-          <div className="mt-7 pt-6 border-t border-[#E5DFD5]">
-            <p className="text-xs text-[#6B655B] leading-relaxed">
+          <div className="mt-5 pt-4 border-t border-[#DCE5F4]">
+            <p className="text-xs text-[#52607D] leading-relaxed">
               Tidak ingat akun atau menggunakan tautan akses khusus? Gunakan{' '}
-              <span className="font-medium text-[#181715]">Magic Link</span> yang dikirimkan admin{' '}
+              <span className="font-semibold text-[#192D73]">Magic Link</span> yang dikirimkan admin{' '}
               {studioName} melalui WhatsApp.
             </p>
           </div>
@@ -439,13 +502,13 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
 
         {/* Small Help Link at Bottom */}
         <div className="w-full max-w-[400px] mx-auto pt-4 text-center lg:text-left">
-          <p className="text-xs text-[#7D776C]">
+          <p className="text-xs text-[#52607D]">
             Butuh bantuan akses?{' '}
             <a
               href={waHelpUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#181715] font-medium underline underline-offset-4 decoration-[#C9C1B3] hover:decoration-[#181715] transition-colors"
+              className="text-[#192D73] font-medium underline underline-offset-4 decoration-[#DCE5F4] hover:decoration-[#2352C4] transition-colors"
             >
               Hubungi Admin via WhatsApp
             </a>
@@ -456,24 +519,24 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
       {/* Panduan Singkat 2 Jalur Masuk Modal */}
       {helpGuideOpen && (
         <div
-          className="fixed inset-0 z-50 bg-[#181715]/40 backdrop-blur-[2px] flex items-center justify-center p-4 animate-fade-in"
+          className="fixed inset-0 z-50 bg-[#0F1B3D]/40 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
           role="dialog"
           aria-modal="true"
           aria-labelledby="client-portal-help-title"
           onClick={() => setHelpGuideOpen(false)}
         >
           <div
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto modal-scroll rounded-2xl border border-[#DED7CB] bg-[#FAF9F6] text-[#181715] p-6 sm:p-7 space-y-5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto modal-scroll rounded-2xl border border-[#DCE5F4] bg-white/95 backdrop-blur-md text-[#0F1B3D] p-6 sm:p-7 space-y-5 shadow-[0_20px_50px_-12px_rgba(15,27,61,0.22)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-[#E5DFD5] pb-4">
+            <div className="flex items-start justify-between gap-4 border-b border-[#DCE5F4] pb-4">
               <div className="space-y-1">
-                <p className="text-[11px] font-mono-data uppercase tracking-[0.2em] text-[#8F713D]">
+                <p className="text-[11px] font-mono-data uppercase tracking-[0.2em] text-[#2352C4]">
                   Panduan Akses Klien
                 </p>
                 <h2
                   id="client-portal-help-title"
-                  className="font-display text-2xl font-normal text-[#181715]"
+                  className="font-display text-2xl font-normal tracking-[-0.01em] text-[#0F1B3D]"
                 >
                   2 Cara Masuk ke Panel Tamu
                 </h2>
@@ -481,7 +544,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
               <button
                 type="button"
                 onClick={() => setHelpGuideOpen(false)}
-                className="p-1.5 rounded-lg border border-transparent hover:border-[#E5DFD5] hover:bg-white text-[#6B655B] hover:text-[#181715] transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg border border-transparent hover:border-[#DCE5F4] hover:bg-[#EEF3FB] text-[#52607D] hover:text-[#192D73] transition-colors cursor-pointer"
                 aria-label="Tutup panduan"
               >
                 <X className="w-4 h-4" />
@@ -489,23 +552,23 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
             </div>
 
             <div className="space-y-3.5">
-              <div className="p-4 rounded-xl border border-[#E5DFD5] bg-white space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-medium text-[#181715]">
-                  <KeyRound className="w-3.5 h-3.5 text-[#8F713D] shrink-0" />
+              <div className="p-4 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] space-y-1.5">
+                <div className="flex items-center gap-2 text-xs font-medium text-[#0F1B3D]">
+                  <KeyRound className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
                   <span>1. Via Akun (Email &amp; Password)</span>
                 </div>
-                <p className="text-xs text-[#57524A] leading-relaxed">
+                <p className="text-xs text-[#52607D] leading-relaxed">
                   Masukkan email dan kata sandi yang telah diberikan admin {studioName}, lalu klik{' '}
-                  <span className="font-medium text-[#181715]">Masuk ke Panel Tamu</span>.
+                  <span className="font-medium text-[#0F1B3D]">Masuk ke Panel Tamu</span>.
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl border border-[#E5DFD5] bg-[#F4F2EC] space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-medium text-[#181715]">
-                  <Link2 className="w-3.5 h-3.5 text-[#8F713D] shrink-0" />
+              <div className="p-4 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB] space-y-1.5">
+                <div className="flex items-center gap-2 text-xs font-medium text-[#0F1B3D]">
+                  <Link2 className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
                   <span>2. Via Magic Link WhatsApp (Tanpa Login)</span>
                 </div>
-                <p className="text-xs text-[#57524A] leading-relaxed">
+                <p className="text-xs text-[#52607D] leading-relaxed">
                   Cukup buka tautan akses pribadi yang dikirimkan admin {studioName} lewat
                   WhatsApp. Panel tamu Anda akan terbuka otomatis tanpa perlu mengisi email atau
                   password.
@@ -518,14 +581,14 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
                 href={waHelpUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-[#6B655B] hover:text-[#181715] underline underline-offset-4 decoration-[#C9C1B3] transition-colors text-center sm:text-left"
+                className="text-xs text-[#52607D] hover:text-[#192D73] underline underline-offset-4 decoration-[#DCE5F4] hover:decoration-[#2352C4] transition-colors text-center sm:text-left"
               >
                 Minta kirim ulang akses ke Admin
               </a>
               <button
                 type="button"
                 onClick={() => setHelpGuideOpen(false)}
-                className="px-5 py-2.5 rounded-lg bg-[#0B0B0D] text-white text-xs font-medium hover:bg-[#232328] transition-colors cursor-pointer"
+                className="px-5 py-2.5 rounded-lg yc-brand-btn text-xs font-medium cursor-pointer"
               >
                 Saya Mengerti
               </button>

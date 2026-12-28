@@ -4,7 +4,18 @@ import { SEED_DATABASE } from '../data/seed';
 import type { AttendanceStatus, Invitation, RsvpEntry } from '../types';
 import { normalizePackageTierToCanonical } from './packages';
 import { formatRupiah } from './storage';
-import { isSupabaseConfigured, supabase, type OrderItem } from './supabase';
+import { isProductionBuild, isSupabaseConfigured, supabase, type OrderItem } from './supabase';
+
+const PUBLIC_EVENT_COLUMNS =
+  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
+
+const PUBLIC_GUEST_COLUMNS =
+  'id, event_id, name, guest_name, status, guest_count, message, sticker, created_at';
+
+const CLIENT_EVENT_COLUMNS =
+  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, owner_user_id, client_email, client_phone, token_enabled, qr_checkin_active, amount, payment_status, order_code, invitation_data, created_at, updated_at';
+
+const SUPABASE_UNCONFIGURED_ERROR = 'Konfigurasi Supabase belum aktif di lingkungan production.';
 
 export interface SupabaseEventRow {
   id: string;
@@ -313,14 +324,11 @@ export function mapGuestRowToRsvpEntry(row: SupabaseGuestRow, fallbackSlug: stri
 }
 
 export function generateCryptoAccessToken(): string {
-  const bytes = new Uint8Array(12);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Secure random generator is unavailable in this environment.');
   }
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
   return `sec_tok_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
@@ -332,17 +340,17 @@ export async function fetchLivePublicEventBySlug(
 
   const { data: eventRow, error } = await supabase
     .from('events')
-    .select('*')
+    .select(PUBLIC_EVENT_COLUMNS)
     .eq('slug', slug.trim())
     .eq('status', 'Live')
     .maybeSingle();
 
   if (error || !eventRow) return null;
 
-  const typedEvent = eventRow as SupabaseEventRow;
+  const typedEvent = eventRow as unknown as SupabaseEventRow;
   const { data: guestRows } = await supabase
     .from('guests')
-    .select('*')
+    .select(PUBLIC_GUEST_COLUMNS)
     .eq('event_id', typedEvent.id)
     .order('created_at', { ascending: false });
 
@@ -371,9 +379,17 @@ async function insertGuestRowWithAdaptiveColumns(
     message?: string;
     sticker?: string;
     checked_in: boolean;
-  }
+  },
+  isPublicRsvp = false
 ): Promise<SupabaseGuestRow | null> {
   if (!supabase) return null;
+
+  const primarySelect = isPublicRsvp
+    ? 'id, event_id, name, status, guest_count, message, sticker, created_at'
+    : '*';
+  const fallbackSelect = isPublicRsvp
+    ? 'id, event_id, guest_name, status, guest_count, message, created_at'
+    : '*';
 
   const primaryInsert = await supabase
     .from('guests')
@@ -390,11 +406,11 @@ async function insertGuestRowWithAdaptiveColumns(
         checked_in: payload.checked_in,
       },
     ])
-    .select('*')
+    .select(primarySelect)
     .single();
 
   if (!primaryInsert.error && primaryInsert.data) {
-    return primaryInsert.data as SupabaseGuestRow;
+    return primaryInsert.data as unknown as SupabaseGuestRow;
   }
 
   // Fallback for minimal schema variations (`guest_name` instead of `name`, without optional columns)
@@ -409,11 +425,11 @@ async function insertGuestRowWithAdaptiveColumns(
         message: payload.message ?? '',
       },
     ])
-    .select('*')
+    .select(fallbackSelect)
     .single();
 
   if (!fallbackInsert.error && fallbackInsert.data) {
-    return fallbackInsert.data as SupabaseGuestRow;
+    return fallbackInsert.data as unknown as SupabaseGuestRow;
   }
 
   return null;
@@ -439,16 +455,19 @@ export async function submitGuestRsvpToSupabase(params: {
 
   if (!resolvedEventId) return null;
 
-  const inserted = await insertGuestRowWithAdaptiveColumns({
-    event_id: resolvedEventId,
-    invitation_slug: params.slug,
-    name: params.entry.guestName,
-    status: params.entry.status,
-    guest_count: params.entry.guestCount,
-    message: params.entry.message,
-    sticker: params.entry.sticker,
-    checked_in: false,
-  });
+  const inserted = await insertGuestRowWithAdaptiveColumns(
+    {
+      event_id: resolvedEventId,
+      invitation_slug: params.slug,
+      name: params.entry.guestName,
+      status: params.entry.status,
+      guest_count: params.entry.guestCount,
+      message: params.entry.message,
+      sticker: params.entry.sticker,
+      checked_in: false,
+    },
+    true
+  );
 
   return inserted ? mapGuestRowToRsvpEntry(inserted, params.slug) : null;
 }
@@ -461,13 +480,13 @@ export async function fetchClientEventForAuthUser(
 
   const { data: eventsData, error } = await supabase
     .from('events')
-    .select('*')
+    .select(CLIENT_EVENT_COLUMNS)
     .eq('owner_user_id', userId)
     .order('created_at', { ascending: false });
 
   if (error || !Array.isArray(eventsData) || eventsData.length === 0) return null;
 
-  const typedEvents = eventsData as SupabaseEventRow[];
+  const typedEvents = eventsData as unknown as SupabaseEventRow[];
   const chosen =
     (preferredSlug ? typedEvents.find((e) => e.slug === preferredSlug) : undefined) ??
     typedEvents[0];
@@ -588,7 +607,9 @@ export async function clientSaveGalleryUrls(params: {
     }
   }
 
-  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
 
   const { error } = await supabase
     .from('events')
@@ -633,7 +654,9 @@ export async function clientCreateGuestRemote(params: {
     }
   }
 
-  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
 
   const inserted = await insertGuestRowWithAdaptiveColumns({
     event_id: params.eventId,
@@ -678,7 +701,9 @@ export async function clientUpdateGuestRemote(params: {
     }
   }
 
-  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
 
   const updateBody: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
@@ -715,7 +740,9 @@ export async function clientDeleteGuestRemote(params: {
     }
   }
 
-  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
 
   const { error } = await supabase
     .from('guests')
@@ -784,7 +811,9 @@ export async function ownerUpdateEventRow(
     access_token: string;
   }>
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
 
   const { error } = await supabase
     .from('events')
@@ -794,11 +823,71 @@ export async function ownerUpdateEventRow(
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
+export async function ownerManageEventTokenViaApi(
+  eventId: string,
+  action: 'revoke' | 'enable' | 'reset',
+  supabaseAccessToken: string
+): Promise<{
+  ok: boolean;
+  unconfigured?: boolean;
+  tokenEnabled?: boolean;
+  accessToken?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(`/api/owner/events/${encodeURIComponent(eventId)}/token`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${supabaseAccessToken}`,
+      },
+      body: JSON.stringify({ action }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      unconfigured?: boolean;
+      tokenEnabled?: boolean;
+      accessToken?: string;
+      error?: string;
+    } | null;
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        unconfigured: Boolean(data?.unconfigured),
+        error: data?.error || 'Gagal memperbarui status Magic Link di server.',
+      };
+    }
+
+    return {
+      ok: true,
+      tokenEnabled: typeof data?.tokenEnabled === 'boolean' ? data.tokenEnabled : undefined,
+      accessToken: typeof data?.accessToken === 'string' ? data.accessToken : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'Gagal menghubungi server untuk mengelola Magic Link.' };
+  }
+}
+
+export async function clientLogoutViaApi(clientToken: string): Promise<void> {
+  if (!clientToken) return;
+  try {
+    await fetch('/api/client/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${clientToken}` },
+    });
+  } catch {
+    // Best-effort revocation of in-memory client session token
+  }
+}
+
 export async function ownerUpdateOrderStatusRow(
   orderId: string,
   status: OrderItem['status']
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!isSupabaseConfigured || !supabase) return { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
 
   const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
   return error ? { ok: false, error: error.message } : { ok: true };

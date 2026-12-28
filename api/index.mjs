@@ -30,6 +30,7 @@ const RATE_LIMIT_MAX_ATTEMPTS = 10;
 // Active server-side session & revocation registries
 const activeSessions = new Map();
 const revokedSessions = new Set();
+const revokedClientSessions = new Set();
 const rateLimitMap = new Map();
 
 if (!IS_VERCEL) {
@@ -392,7 +393,7 @@ export async function resolveDynamicSeoMetadata(rawPath, guestParam = '') {
     try {
       const { data: eventRow } = await supabasePublic
         .from('events')
-        .select('*')
+        .select('slug, status, couple_title, groom_nickname, bride_nickname, venue_name, gallery_urls, invitation_data')
         .eq('slug', slug)
         .eq('status', 'Live')
         .maybeSingle();
@@ -559,6 +560,7 @@ function verifyClientBearerToken(authHeader) {
       return null;
     }
     if (payload.exp <= Date.now()) return null;
+    if (typeof payload.jti === 'string' && revokedClientSessions.has(payload.jti)) return null;
     return payload;
   } catch {
     return null;
@@ -600,11 +602,238 @@ async function resolveAuthorizedClientEvent(req, res) {
   return { supabaseAdmin, session, eventRow };
 }
 
+function getCloudinaryServerConfig() {
+  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const apiKey = String(process.env.CLOUDINARY_API_KEY || '').trim();
+  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '').trim();
+  if (!cloudName || !apiKey || !apiSecret) return null;
+  return { cloudName, apiKey, apiSecret };
+}
+
+const ALLOWED_UPLOAD_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function sanitizeEventFolderSlug(slug) {
+  const clean = String(slug || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  return clean || 'general';
+}
+
+function detectImageMagicBytesMime(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
+    buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function extractOwnedCloudinaryPublicId(rawUrl, cloudName, allowedFolder) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'res.cloudinary.com') {
+      return null;
+    }
+    const prefix = `/${cloudName}/image/upload/`;
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const remainder = parsed.pathname.slice(prefix.length);
+    const segments = remainder.split('/').filter(Boolean);
+    // Strip optional transformation segments and version marker (v123456)
+    const versionIdx = segments.findIndex((seg) => /^v\d+$/.test(seg));
+    const pathSegments = versionIdx >= 0 ? segments.slice(versionIdx + 1) : segments;
+    if (pathSegments.length === 0) return null;
+    const joined = decodeURIComponent(pathSegments.join('/'));
+    if (joined.includes('..') || joined.startsWith('/')) return null;
+    const withoutExt = joined.replace(/\.[a-z0-9]+$/i, '');
+    if (!withoutExt.startsWith(`${allowedFolder}/`)) return null;
+    return withoutExt;
+  } catch {
+    return null;
+  }
+}
+
+async function signCloudinaryParams(params, apiSecret) {
+  const toSign = Object.keys(params)
+    .sort()
+    .map((key) => `${key}=${params[key]}`)
+    .join('&');
+  return crypto.createHash('sha1').update(`${toSign}${apiSecret}`, 'utf8').digest('hex');
+}
+
+async function destroyCloudinaryAssetByUrl(rawUrl, allowedFolder) {
+  const cfg = getCloudinaryServerConfig();
+  if (!cfg) return { ok: false, unconfigured: true };
+  const publicId = extractOwnedCloudinaryPublicId(rawUrl, cfg.cloudName, allowedFolder);
+  if (!publicId) {
+    return { ok: false, error: 'URL media tidak berada di folder acara yang diizinkan.' };
+  }
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = await signCloudinaryParams({ public_id: publicId, timestamp }, cfg.apiSecret);
+  const body = new URLSearchParams({
+    public_id: publicId,
+    api_key: cfg.apiKey,
+    timestamp,
+    signature,
+  });
+  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/destroy`;
+  const resp = await fetch(endpoint, { method: 'POST', body });
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || (data?.result !== 'ok' && data?.result !== 'not found')) {
+    return { ok: false, error: data?.error?.message || 'Gagal menghapus aset di Cloudinary.' };
+  }
+  return { ok: true, result: data?.result };
+}
+
+async function resolveAuthorizedOwner(req, res) {
+  const supabaseAdmin = getServerSupabase();
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      unconfigured: true,
+      error: 'Konfigurasi server Supabase belum tersedia.',
+    });
+    return null;
+  }
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Token autentikasi owner tidak ditemukan.' });
+    return null;
+  }
+  const jwt = authHeader.slice(7).trim();
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  const user = userData?.user;
+  if (userErr || !user) {
+    res.status(401).json({ error: 'Sesi owner tidak valid atau telah berakhir.' });
+    return null;
+  }
+  const { data: profile, error: profErr } = await supabaseAdmin
+    .from('profiles')
+    .select('id, role')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (profErr || profile?.role !== 'owner') {
+    res.status(403).json({ error: 'Akses khusus pemilik studio (role owner).' });
+    return null;
+  }
+  return { supabaseAdmin, user };
+}
+
+async function resolveAuthorizedMediaEvent(req, res) {
+  const supabaseAdmin = getServerSupabase();
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      unconfigured: true,
+      error: 'Konfigurasi server Supabase belum tersedia.',
+    });
+    return null;
+  }
+
+  // Path 1: Client Magic Link Bearer session
+  const clientSession = verifyClientBearerToken(req.headers.authorization);
+  if (clientSession) {
+    const { data: eventRow, error } = await supabaseAdmin
+      .from('events')
+      .select('id, slug, owner_user_id, access_token, token_enabled, gallery_urls')
+      .eq('id', clientSession.eventId)
+      .maybeSingle();
+    if (error || !eventRow || eventRow.token_enabled !== true || !eventRow.access_token) {
+      res.status(401).json({ error: 'Tautan akses pribadi telah dinonaktifkan oleh admin.' });
+      return null;
+    }
+    if (!verifyStringsTimingSafe(sha256Hex(eventRow.access_token), clientSession.tokenDigest)) {
+      res.status(401).json({ error: 'Token akses telah di-reset.' });
+      return null;
+    }
+    return { supabaseAdmin, eventRow };
+  }
+
+  // Path 2: Supabase Auth JWT (event owner or studio owner)
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Autentikasi diperlukan untuk mengelola media acara.' });
+    return null;
+  }
+  const jwt = authHeader.slice(7).trim();
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  const user = userData?.user;
+  if (userErr || !user) {
+    res.status(401).json({ error: 'Sesi login tidak valid atau telah berakhir.' });
+    return null;
+  }
+  const requestedEventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+  if (!requestedEventId || requestedEventId.length > 80) {
+    res.status(400).json({ error: 'ID event tidak valid.' });
+    return null;
+  }
+  const { data: eventRow, error: evErr } = await supabaseAdmin
+    .from('events')
+    .select('id, slug, owner_user_id, gallery_urls')
+    .eq('id', requestedEventId)
+    .maybeSingle();
+  if (evErr || !eventRow) {
+    res.status(404).json({ error: 'Event tidak ditemukan.' });
+    return null;
+  }
+  if (eventRow.owner_user_id !== user.id) {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profile?.role !== 'owner') {
+      res.status(403).json({ error: 'Anda tidak memiliki izin pada event ini.' });
+      return null;
+    }
+  }
+  return { supabaseAdmin, eventRow };
+}
+
 function sanitizeEventForClient(eventRow) {
   if (!eventRow || typeof eventRow !== 'object') return null;
   const copy = { ...eventRow };
   delete copy.access_token;
   return copy;
+}
+
+function isPrivateOrLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host === '169.254.169.254' ||
+    host.endsWith('.local')
+  ) {
+    return true;
+  }
+  const parts = host.split('.').map((p) => Number(p));
+  if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+    const [a, b] = parts;
+    if (a === 10 || a === 127) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+  }
+  return false;
 }
 
 function isValidRemoteHttpUrl(value) {
@@ -613,7 +842,9 @@ function isValidRemoteHttpUrl(value) {
   if (!trimmed || trimmed.length > 1000) return false;
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:') return false;
+    if (isPrivateOrLoopbackHost(parsed.hostname)) return false;
+    return true;
   } catch {
     return false;
   }
@@ -691,9 +922,14 @@ export function createApiApp() {
   });
 
   const jsonParser = express.json({ limit: '16kb' });
+  const uploadJsonParser = express.json({ limit: '8mb' });
   app.use((req, res, next) => {
     if (req.body !== undefined && req.readableEnded) {
       next();
+      return;
+    }
+    if (req.path === '/api/client/media/upload' && req.method === 'POST') {
+      uploadJsonParser(req, res, next);
       return;
     }
     jsonParser(req, res, next);
@@ -1005,7 +1241,7 @@ export function createApiApp() {
     const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
     const rawSlug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
 
-    if (!rawToken || rawToken.length < 4 || rawToken.length > 200) {
+    if (!rawToken || rawToken.length < 16 || rawToken.length > 200) {
       recordFailedAttempt(req);
       res.status(400).json({ error: 'Token akses tidak valid.' });
       return;
@@ -1075,7 +1311,179 @@ export function createApiApp() {
     });
   });
 
-  // Save Cloudinary gallery_urls array to events table
+  // Explicit client logout invalidates active Magic Link session token
+  app.post('/api/client/logout', (req, res) => {
+    const session = verifyClientBearerToken(req.headers.authorization);
+    if (session?.jti) {
+      revokedClientSessions.add(session.jti);
+    }
+    res.json({ ok: true });
+  });
+
+  // Server-authenticated, folder-locked Cloudinary image upload (JPG/PNG/WebP, max 5 MB)
+  app.post('/api/client/media/upload', async (req, res) => {
+    const rl = checkRateLimit(req);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan unggah. Coba lagi nanti.' });
+      return;
+    }
+
+    const ctx = await resolveAuthorizedMediaEvent(req, res);
+    if (!ctx) return;
+
+    const cfg = getCloudinaryServerConfig();
+    if (!cfg) {
+      res.status(503).json({
+        unconfigured: true,
+        error: 'Kredensial Cloudinary server belum dikonfigurasi.',
+      });
+      return;
+    }
+
+    const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+    const rawBase64 = typeof req.body?.dataBase64 === 'string' ? req.body.dataBase64.trim() : '';
+    const replaceUrl = typeof req.body?.replaceUrl === 'string' ? req.body.replaceUrl.trim() : '';
+
+    if (!ALLOWED_UPLOAD_MIMES.has(rawMime)) {
+      res.status(400).json({ error: 'Format file hanya mendukung JPG, PNG, atau WebP.' });
+      return;
+    }
+    if (!rawBase64 || !/^[A-Za-z0-9+/=]+$/.test(rawBase64)) {
+      res.status(400).json({ error: 'Data gambar tidak valid.' });
+      return;
+    }
+
+    const fileBuf = Buffer.from(rawBase64, 'base64');
+    if (fileBuf.length <= 0 || fileBuf.length > MAX_UPLOAD_BYTES) {
+      res.status(413).json({ error: 'Ukuran gambar maksimal 5 MB.' });
+      return;
+    }
+
+    const detectedMime = detectImageMagicBytesMime(fileBuf);
+    if (!detectedMime || detectedMime !== rawMime) {
+      res.status(400).json({ error: 'Isi file tidak cocok dengan format gambar yang diizinkan (JPG/PNG/WebP).' });
+      return;
+    }
+
+    const folder = `youthcreative/events/${sanitizeEventFolderSlug(ctx.eventRow.slug)}`;
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const allowedFormats = 'jpg,jpeg,png,webp';
+    const signature = await signCloudinaryParams(
+      { allowed_formats: allowedFormats, folder, timestamp },
+      cfg.apiSecret
+    );
+
+    try {
+      const form = new FormData();
+      const blob = new Blob([fileBuf], { type: detectedMime });
+      form.append('file', blob, `upload.${detectedMime === 'image/png' ? 'png' : detectedMime === 'image/webp' ? 'webp' : 'jpg'}`);
+      form.append('api_key', cfg.apiKey);
+      form.append('timestamp', timestamp);
+      form.append('folder', folder);
+      form.append('allowed_formats', allowedFormats);
+      form.append('signature', signature);
+
+      const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`;
+      const upRes = await fetch(endpoint, { method: 'POST', body: form });
+      const data = await upRes.json().catch(() => null);
+      const uploadedUrl = typeof data?.secure_url === 'string' ? data.secure_url : '';
+
+      if (!upRes.ok || !isValidRemoteHttpUrl(uploadedUrl)) {
+        res.status(502).json({ error: data?.error?.message || 'Gagal mengunggah gambar ke Cloudinary.' });
+        return;
+      }
+
+      if (replaceUrl) {
+        await destroyCloudinaryAssetByUrl(replaceUrl, folder).catch(() => {});
+      }
+
+      res.status(201).json({ url: uploadedUrl });
+    } catch {
+      res.status(502).json({ error: 'Koneksi ke Cloudinary gagal. Silakan coba lagi.' });
+    }
+  });
+
+  // Server-authenticated, folder-locked Cloudinary image deletion
+  app.delete('/api/client/media', async (req, res) => {
+    const ctx = await resolveAuthorizedMediaEvent(req, res);
+    if (!ctx) return;
+
+    const targetUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!isValidRemoteHttpUrl(targetUrl)) {
+      res.status(400).json({ error: 'URL media tidak valid.' });
+      return;
+    }
+
+    const folder = `youthcreative/events/${sanitizeEventFolderSlug(ctx.eventRow.slug)}`;
+    try {
+      const result = await destroyCloudinaryAssetByUrl(targetUrl, folder);
+      if (result.unconfigured) {
+        res.status(503).json({ unconfigured: true, error: 'Cloudinary server belum dikonfigurasi.' });
+        return;
+      }
+      if (!result.ok) {
+        res.status(403).json({ error: result.error || 'Tidak diizinkan menghapus file ini.' });
+        return;
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(502).json({ error: 'Gagal menghubungi Cloudinary untuk menghapus file.' });
+    }
+  });
+
+  // Server-verified owner endpoint to revoke/enable/reset event Magic Link token
+  app.post('/api/owner/events/:eventId/token', async (req, res) => {
+    const ownerCtx = await resolveAuthorizedOwner(req, res);
+    if (!ownerCtx) return;
+
+    const eventId = String(req.params.eventId || '').trim();
+    const action = typeof req.body?.action === 'string' ? req.body.action.trim().toLowerCase() : '';
+    if (!eventId || eventId.length > 80) {
+      res.status(400).json({ error: 'ID event tidak valid.' });
+      return;
+    }
+    if (action !== 'revoke' && action !== 'enable' && action !== 'reset') {
+      res.status(400).json({ error: 'Aksi token tidak valid (revoke/enable/reset).' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const patch = { updated_at: nowIso };
+    let newToken;
+    if (action === 'revoke') {
+      patch.token_enabled = false;
+    } else if (action === 'enable') {
+      patch.token_enabled = true;
+    } else {
+      newToken = `sec_tok_${crypto.randomBytes(24).toString('hex')}`;
+      patch.access_token = newToken;
+      patch.token_enabled = true;
+    }
+
+    const { data, error } = await ownerCtx.supabaseAdmin
+      .from('events')
+      .update(patch)
+      .eq('id', eventId)
+      .select('id, token_enabled')
+      .maybeSingle();
+
+    if (error) {
+      res.status(500).json({ error: 'Gagal memperbarui status token di database.' });
+      return;
+    }
+    if (!data) {
+      res.status(404).json({ error: 'Event tidak ditemukan.' });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      token_enabled: Boolean(data.token_enabled),
+      ...(newToken ? { access_token: newToken } : {}),
+    });
+  });
+
+  // Save Cloudinary gallery_urls array to events table (and best-effort clean removed owned assets)
   app.patch('/api/client/event/gallery', async (req, res) => {
     const ctx = await resolveAuthorizedClientEvent(req, res);
     if (!ctx) return;
@@ -1092,10 +1500,14 @@ export function createApiApp() {
 
     if (cleanUrls.some((u) => !isValidRemoteHttpUrl(u))) {
       res.status(400).json({
-        error: 'Semua foto galeri harus berupa tautan gambar HTTPS/HTTP yang valid (Cloudinary).',
+        error: 'Semua foto galeri harus berupa tautan gambar HTTPS publik yang valid.',
       });
       return;
     }
+
+    const previousUrls = Array.isArray(ctx.eventRow.gallery_urls)
+      ? ctx.eventRow.gallery_urls.filter((u) => typeof u === 'string')
+      : [];
 
     const { error } = await ctx.supabaseAdmin
       .from('events')
@@ -1105,6 +1517,15 @@ export function createApiApp() {
     if (error) {
       res.status(500).json({ error: 'Gagal menyimpan daftar foto galeri ke database.' });
       return;
+    }
+
+    const nextSet = new Set(cleanUrls);
+    const removed = previousUrls.filter((u) => !nextSet.has(u));
+    if (removed.length > 0 && getCloudinaryServerConfig()) {
+      const folder = `youthcreative/events/${sanitizeEventFolderSlug(ctx.eventRow.slug)}`;
+      Promise.allSettled(
+        removed.map((url) => destroyCloudinaryAssetByUrl(url, folder))
+      ).catch(() => {});
     }
 
     res.json({ ok: true, gallery_urls: cleanUrls });
@@ -1197,18 +1618,30 @@ export function createApiApp() {
     if (typeof req.body?.checkedIn === 'boolean') {
       updatePayload.checked_in = req.body.checkedIn;
     }
-    if (typeof req.body?.checkedInAt === 'string' || req.body?.checkedInAt === null) {
-      updatePayload.checked_in_at = req.body.checkedInAt;
+    if (typeof req.body?.checkedInAt === 'string') {
+      const cleanCheckedAt = req.body.checkedInAt.trim();
+      if (cleanCheckedAt.length > 40 || /[\r\n\0]/.test(cleanCheckedAt)) {
+        res.status(400).json({ error: 'Format waktu check-in tidak valid.' });
+        return;
+      }
+      updatePayload.checked_in_at = cleanCheckedAt;
+    } else if (req.body?.checkedInAt === null) {
+      updatePayload.checked_in_at = null;
     }
 
-    const { error } = await ctx.supabaseAdmin
+    const { data: updatedRows, error } = await ctx.supabaseAdmin
       .from('guests')
       .update(updatePayload)
       .eq('id', guestId)
-      .eq('event_id', ctx.eventRow.id);
+      .eq('event_id', ctx.eventRow.id)
+      .select('id');
 
     if (error) {
       res.status(500).json({ error: 'Gagal memperbarui status tamu.' });
+      return;
+    }
+    if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+      res.status(404).json({ error: 'Data tamu tidak ditemukan pada acara ini.' });
       return;
     }
 
@@ -1226,14 +1659,19 @@ export function createApiApp() {
       return;
     }
 
-    const { error } = await ctx.supabaseAdmin
+    const { data: deletedRows, error } = await ctx.supabaseAdmin
       .from('guests')
       .delete()
       .eq('id', guestId)
-      .eq('event_id', ctx.eventRow.id);
+      .eq('event_id', ctx.eventRow.id)
+      .select('id');
 
     if (error) {
       res.status(500).json({ error: 'Gagal menghapus data tamu.' });
+      return;
+    }
+    if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
+      res.status(404).json({ error: 'Data tamu tidak ditemukan pada acara ini.' });
       return;
     }
 

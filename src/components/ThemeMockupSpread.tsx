@@ -116,10 +116,10 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
       type="button"
       onClick={onOpenPreview}
       aria-label={`Lihat contoh tema ${theme.name}`}
-      className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition-all duration-200 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#181715] ${
+      className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition-all duration-200 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] ${
         isActive
-          ? 'border border-[#181715] ring-1 ring-[#181715]'
-          : 'border border-[#DDD7CC] hover:border-[#8F713D] hover:-translate-y-0.5'
+          ? 'border border-[#2352C4]/55 ring-1 ring-[#2352C4]/25 shadow-[0_10px_28px_-6px_rgba(25,45,115,0.16)]'
+          : 'border border-[#DCE5F4] shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-8px_rgba(25,45,115,0.14)]'
       }`}
       style={{ backgroundColor: theme.palette.bg || '#D6CFC7' }}
     >
@@ -155,20 +155,20 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
 
       {/* Crisp top-left corner badge */}
       {effectiveBadge && (
-        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-white/95 backdrop-blur-xs border border-[#E5DFD5] text-[#181715] text-[11px] font-medium leading-none">
+        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-white/88 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] text-[11px] font-medium leading-none shadow-[0_2px_8px_-2px_rgba(25,45,115,0.1)]">
           {effectiveBadge}
         </span>
       )}
 
       {/* Centered "Lihat contoh" button on hover/active */}
       <span
-        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white text-[#181715] text-xs font-medium leading-none border border-[#D8D1C6] whitespace-nowrap transition-all duration-200 ease-out ${
+        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-medium leading-none border border-[#DCE5F4] shadow-[0_6px_18px_-4px_rgba(25,45,115,0.18)] whitespace-nowrap transition-all duration-200 ease-out ${
           isActive
             ? 'opacity-100 translate-y-0'
             : 'opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0'
         }`}
       >
-        <Eye className="w-3.5 h-3.5 text-[#181715] shrink-0" />
+        <Eye className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
         <span>Lihat contoh</span>
       </span>
     </button>
@@ -180,6 +180,8 @@ interface HeroLatestMockupShowcaseProps {
   invitation: Invitation | null;
   onOpenPreview?: () => void;
   compact?: boolean;
+  badgeLabel?: string;
+  previewButtonLabel?: string;
 }
 
 const PHONE_BASE_W = 390;
@@ -190,6 +192,8 @@ export const HeroLatestMockupShowcase: React.FC<HeroLatestMockupShowcaseProps> =
   invitation,
   onOpenPreview,
   compact = false,
+  badgeLabel = 'Desain Terbaru',
+  previewButtonLabel = 'Lihat Pratinjau',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(compact ? 320 : 680);
@@ -351,22 +355,22 @@ export const HeroLatestMockupShowcase: React.FC<HeroLatestMockupShowcaseProps> =
         {/* Editorial corner bar identifying the latest design */}
         {!compact && (
           <div className="pointer-events-none absolute inset-x-3 sm:inset-x-4 bottom-3 sm:bottom-4 z-30 flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#FAF9F6]/94 backdrop-blur-sm border border-[#DDD5C8] text-[#181715] shadow-[0_8px_22px_rgba(24,23,21,0.12)] min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-[#7D6540] shrink-0" />
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white/85 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] shadow-[0_8px_22px_rgba(25,45,115,0.12)] min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
               <div className="min-w-0">
-                <p className="text-[10px] uppercase tracking-wider text-[#665F55] leading-none">
-                  Desain Terbaru
+                <p className="text-[10px] uppercase tracking-wider text-[#52607D] leading-none">
+                  {badgeLabel || 'Desain Terbaru'}
                 </p>
-                <p className="text-xs sm:text-sm font-medium truncate mt-0.5">
+                <p className="text-xs sm:text-sm font-medium truncate mt-0.5 text-[#0F1B3D]">
                   {theme.name}
                 </p>
               </div>
             </div>
 
             {onOpenPreview && (
-              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium shadow-[0_8px_22px_rgba(24,23,21,0.18)] whitespace-nowrap shrink-0 transition-colors group-hover:bg-[#2F2D29]">
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg yc-brand-btn text-xs font-medium whitespace-nowrap shrink-0">
                 <Eye className="w-3.5 h-3.5" />
-                <span>Lihat Pratinjau</span>
+                <span>{previewButtonLabel || 'Lihat Pratinjau'}</span>
               </span>
             )}
           </div>

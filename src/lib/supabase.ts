@@ -36,12 +36,16 @@ const normalizedUrl = normalizeSupabaseUrl(String(rawSupabaseUrl));
 
 export const supabaseUrl = isValidHttpUrl(normalizedUrl) ? normalizedUrl : '';
 export const supabaseAnonKey = String(rawSupabaseAnonKey).trim();
+export const isProductionBuild = Boolean(
+  viteEnv?.PROD || nodeEnv?.NODE_ENV === 'production'
+);
 export const isSupabaseConfigured = Boolean(
   supabaseUrl &&
     supabaseAnonKey &&
     !supabaseUrl.includes('your-project.supabase.co') &&
     !supabaseAnonKey.includes('your-supabase-anon-key')
 );
+export const allowMockFallback = !isProductionBuild && !isSupabaseConfigured;
 
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {

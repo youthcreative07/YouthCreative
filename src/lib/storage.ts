@@ -64,10 +64,18 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
       accentColor: raw.appearance?.accentColor || base.appearance!.accentColor,
       highlightColor: raw.appearance?.highlightColor || base.appearance!.highlightColor,
     },
+    promoBanner: {
+      enabled: raw.promoBanner?.enabled ?? base.promoBanner!.enabled,
+      badge: raw.promoBanner?.badge ?? base.promoBanner!.badge,
+      text: raw.promoBanner?.text ?? base.promoBanner!.text,
+      ctaLabel: raw.promoBanner?.ctaLabel ?? base.promoBanner!.ctaLabel,
+      ctaAction: raw.promoBanner?.ctaAction ?? base.promoBanner!.ctaAction,
+    },
     nav: {
       catalogLabel: raw.nav?.catalogLabel ?? base.nav.catalogLabel,
       pricingLabel: raw.nav?.pricingLabel ?? base.nav.pricingLabel,
       demoLabel: raw.nav?.demoLabel ?? base.nav.demoLabel,
+      portalLabel: raw.nav?.portalLabel ?? base.nav.portalLabel,
       adminLabel: raw.nav?.adminLabel ?? base.nav.adminLabel,
       ctaLabel: raw.nav?.ctaLabel ?? base.nav.ctaLabel,
     },
@@ -84,6 +92,9 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
       visualMode:
         raw.hero?.visualMode === 'image' ? 'image' : 'latest-mockup',
       mockupThemeId: raw.hero?.mockupThemeId?.trim() || 'latest',
+      mockupBadgeLabel: raw.hero?.mockupBadgeLabel ?? base.hero.mockupBadgeLabel,
+      mockupPreviewButtonLabel:
+        raw.hero?.mockupPreviewButtonLabel ?? base.hero.mockupPreviewButtonLabel,
       showStats: raw.hero?.showStats ?? base.hero.showStats,
       stats: Array.isArray(raw.hero?.stats) && raw.hero.stats.length > 0 ? raw.hero.stats : base.hero.stats,
     },
@@ -99,6 +110,7 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
           ? raw.catalog.filterCategories
           : base.catalog.filterCategories,
       defaultBadgeLabel: raw.catalog?.defaultBadgeLabel ?? base.catalog.defaultBadgeLabel,
+      previewButtonLabel: raw.catalog?.previewButtonLabel ?? base.catalog.previewButtonLabel,
       orderButtonLabel: raw.catalog?.orderButtonLabel ?? base.catalog.orderButtonLabel,
       emptyMessage: raw.catalog?.emptyMessage ?? base.catalog.emptyMessage,
     },
@@ -107,6 +119,7 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
       eyebrow: raw.pricing?.eyebrow ?? base.pricing.eyebrow,
       heading: raw.pricing?.heading ?? base.pricing.heading,
       description: raw.pricing?.description ?? base.pricing.description,
+      promoNote: raw.pricing?.promoNote ?? base.pricing.promoNote,
       sora: {
         ...base.pricing.sora,
         ...(raw.pricing?.sora ?? {}),
@@ -162,16 +175,35 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
         return isLegacyDefaultSeed ? base.pricing.comparisonRows : rows;
       })(),
     },
+    clientGuide: {
+      visible: raw.clientGuide?.visible ?? base.clientGuide!.visible,
+      eyebrow: raw.clientGuide?.eyebrow ?? base.clientGuide!.eyebrow,
+      heading: raw.clientGuide?.heading ?? base.clientGuide!.heading,
+      steps:
+        Array.isArray(raw.clientGuide?.steps) && raw.clientGuide.steps.length > 0
+          ? raw.clientGuide.steps
+          : base.clientGuide!.steps,
+      ctaLabel: raw.clientGuide?.ctaLabel ?? base.clientGuide!.ctaLabel,
+      helpLabel: raw.clientGuide?.helpLabel ?? base.clientGuide!.helpLabel,
+    },
     orderForm: {
       ...base.orderForm!,
       ...(raw.orderForm ?? {}),
+      inquiryQuickPrompts:
+        Array.isArray(raw.orderForm?.inquiryQuickPrompts) &&
+        raw.orderForm.inquiryQuickPrompts.length > 0
+          ? raw.orderForm.inquiryQuickPrompts
+          : base.orderForm!.inquiryQuickPrompts,
     },
     footer: {
       description: raw.footer?.description ?? base.footer.description,
       copyrightText: raw.footer?.copyrightText ?? base.footer.copyrightText,
+      portalLabel: raw.footer?.portalLabel ?? base.footer.portalLabel,
     },
     showFloatingWa: raw.showFloatingWa ?? base.showFloatingWa,
     floatingWaLabel: raw.floatingWaLabel ?? base.floatingWaLabel,
+    floatingWaSelectedPrefix:
+      raw.floatingWaSelectedPrefix ?? base.floatingWaSelectedPrefix,
   };
 }
 

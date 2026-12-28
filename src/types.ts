@@ -367,6 +367,7 @@ export interface ThemeTemplate {
   category: ThemeCategory;
   priceBasic: number;
   priceExclusive: number;
+  discountPercent?: number;
   description: string;
   thumbnail: string;
   swatches: string[];
@@ -568,6 +569,8 @@ export interface PricingPackageContent {
   title: string;
   priceLabel: string;
   normalPriceLabel?: string;
+  normalPrice?: number;
+  discountPercent?: number;
   badge?: string;
   hanja?: string;
   description: string;
@@ -595,9 +598,36 @@ export interface SiteAppearance {
   highlightColor: string;
 }
 
+export interface SitePromoBanner {
+  enabled: boolean;
+  badge?: string;
+  text: string;
+  ctaLabel?: string;
+  ctaAction?: HeroCtaAction;
+}
+
+export interface SiteClientGuideStep {
+  id: string;
+  num: string;
+  title: string;
+  desc: string;
+}
+
+export interface SiteClientGuideContent {
+  visible?: boolean;
+  eyebrow: string;
+  heading: string;
+  steps: SiteClientGuideStep[];
+  ctaLabel: string;
+  helpLabel: string;
+}
+
 export interface SiteOrderFormContent {
   title: string;
   subtitle: string;
+  directOptionLabel?: string;
+  inquiryOptionLabel?: string;
+  backLabel?: string;
   nameLabel: string;
   waLabel: string;
   themeLabel: string;
@@ -607,6 +637,15 @@ export interface SiteOrderFormContent {
   submitButtonLabel: string;
   successTitle: string;
   waConfirmButtonLabel: string;
+  inquiryTitle?: string;
+  inquiryNameLabel?: string;
+  inquiryWaLabel?: string;
+  inquiryThemeLabel?: string;
+  inquiryPackageLabel?: string;
+  inquiryQuestionLabel?: string;
+  inquiryPlaceholder?: string;
+  inquirySubmitLabel?: string;
+  inquiryQuickPrompts?: string[];
 }
 
 export interface SiteContent {
@@ -616,10 +655,12 @@ export interface SiteContent {
   whatsappNumber: string;
   featuredInvitationSlug?: string;
   appearance?: SiteAppearance;
+  promoBanner?: SitePromoBanner;
   nav: {
     catalogLabel: string;
     pricingLabel: string;
     demoLabel: string;
+    portalLabel?: string;
     adminLabel: string;
     ctaLabel: string;
   };
@@ -635,6 +676,8 @@ export interface SiteContent {
     imageAlt: string;
     visualMode?: 'image' | 'latest-mockup';
     mockupThemeId?: string;
+    mockupBadgeLabel?: string;
+    mockupPreviewButtonLabel?: string;
     showStats?: boolean;
     stats: SiteStatItem[];
   };
@@ -647,6 +690,7 @@ export interface SiteContent {
     allFilterLabel?: string;
     filterCategories?: ThemeCategory[];
     defaultBadgeLabel?: string;
+    previewButtonLabel?: string;
     orderButtonLabel?: string;
     emptyMessage?: string;
   };
@@ -655,6 +699,7 @@ export interface SiteContent {
     eyebrow?: string;
     heading: string;
     description: string;
+    promoNote?: string;
     sora: PricingPackageContent;
     dalkom: PricingPackageContent;
     kintsugi: PricingPackageContent;
@@ -665,13 +710,16 @@ export interface SiteContent {
     comparisonHeadingKintSugi: string;
     comparisonRows: ComparisonFeatureRow[];
   };
+  clientGuide?: SiteClientGuideContent;
   orderForm?: SiteOrderFormContent;
   footer: {
     description: string;
     copyrightText: string;
+    portalLabel?: string;
   };
   showFloatingWa?: boolean;
   floatingWaLabel: string;
+  floatingWaSelectedPrefix?: string;
 }
 
 export interface AppDatabase {

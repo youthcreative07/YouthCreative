@@ -21,15 +21,23 @@ export interface AdminSession {
 
 interface AdminLoginGateProps {
   studioName?: string;
+  studioLogoUrl?: string;
   onAuthenticated: (session: AdminSession) => void;
   onNavigateHome: () => void;
 }
 
 export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   studioName,
+  studioLogoUrl,
   onAuthenticated,
   onNavigateHome,
 }) => {
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+  useEffect(() => {
+    setLogoImgFailed(false);
+  }, [studioLogoUrl]);
+  const cleanLogoUrl = studioLogoUrl?.trim() || '';
+  const showLogo = Boolean(cleanLogoUrl && !logoImgFailed);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -118,17 +126,40 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
           <ArrowLeft className="w-4 h-4" />
           Kembali ke Katalog
         </button>
-        <span className="font-display text-lg tracking-wide text-[#D4B475]">
-          {studioName || STUDIO_NAME}
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          {showLogo && (
+            <img
+              src={cleanLogoUrl}
+              alt={`Logo ${studioName || STUDIO_NAME}`}
+              referrerPolicy="no-referrer"
+              onError={() => setLogoImgFailed(true)}
+              className="h-7 w-auto max-w-[36px] object-contain rounded-md shrink-0"
+            />
+          )}
+          <span className="font-display text-lg tracking-wide text-[#D4B475] truncate">
+            {studioName || STUDIO_NAME}
+          </span>
+        </div>
       </header>
 
       <main className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-2xl bg-[#151311] border border-[#2A2621] p-7 sm:p-9 shadow-2xl space-y-6 animate-fade-up">
           <div className="space-y-2 text-center">
-            <div className="w-12 h-12 mx-auto rounded-xl bg-[#D4B475]/10 border border-[#D4B475]/30 flex items-center justify-center text-[#D4B475]">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
+            {showLogo ? (
+              <div className="w-14 h-14 mx-auto rounded-xl bg-[#D4B475]/10 border border-[#D4B475]/30 flex items-center justify-center p-2">
+                <img
+                  src={cleanLogoUrl}
+                  alt={`Logo ${studioName || STUDIO_NAME}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoImgFailed(true)}
+                  className="max-h-full max-w-full object-contain"
+                />
+              </div>
+            ) : (
+              <div className="w-12 h-12 mx-auto rounded-xl bg-[#D4B475]/10 border border-[#D4B475]/30 flex items-center justify-center text-[#D4B475]">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+            )}
             <h1 className="font-display text-3xl font-medium text-[#F5F2EB]">
               Login Panel Admin
             </h1>

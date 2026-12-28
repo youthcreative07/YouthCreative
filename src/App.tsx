@@ -12,8 +12,9 @@ import { LivePreviewModal } from './components/LivePreviewModal';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { type MockCatalogThemeItem } from './data/mockData';
 import { audioEngine } from './lib/audio';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { isProductionBuild, isSupabaseConfigured, supabase } from './lib/supabase';
 import {
+  clientLogoutViaApi,
   fetchLivePublicEventBySlug,
   submitGuestRsvpToSupabase,
 } from './lib/supabaseEvents';
@@ -25,6 +26,7 @@ import {
   isPrivateNoindexRoute,
   type SeoMetadataPayload,
 } from './lib/seo';
+import { resolveThemePricing } from './lib/packages';
 import { formatRupiah, loadDatabase, mergeSiteContent, resetDatabase, saveDatabase, STORAGE_KEY } from './lib/storage';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
 
@@ -497,17 +499,20 @@ export default function App() {
   const siteContent = useMemo(() => mergeSiteContent(db.siteContent), [db.siteContent]);
 
   const syncedCatalogThemes = useMemo<MockCatalogThemeItem[]>(() => {
-    return db.themes.map((t, index) => ({
-      id: t.id,
-      name: t.name,
-      category: t.category,
-      price: t.priceBasic,
-      priceFormatted: formatRupiah(t.priceBasic),
-      thumbnail: t.thumbnail,
-      activeInCatalog: !hiddenThemeIds[t.id],
-      featured: index < 2,
-      tag: t.regionLabel ?? t.animationLabel ?? t.category,
-    }));
+    return db.themes.map((t, index) => {
+      const tp = resolveThemePricing(t);
+      return {
+        id: t.id,
+        name: t.name,
+        category: t.category,
+        price: tp.basic.finalPrice,
+        priceFormatted: formatRupiah(tp.basic.finalPrice),
+        thumbnail: t.thumbnail,
+        activeInCatalog: !hiddenThemeIds[t.id],
+        featured: index < 2,
+        tag: t.regionLabel ?? t.animationLabel ?? t.category,
+      };
+    });
   }, [db.themes, hiddenThemeIds]);
 
   const hiddenThemeNames = useMemo(() => {
@@ -534,12 +539,16 @@ export default function App() {
   }, []);
 
   const handleClientPortalLogout = useCallback(() => {
+    const activeToken = clientSession?.clientToken;
     setClientSession(null);
+    if (activeToken) {
+      void clientLogoutViaApi(activeToken);
+    }
     if (supabase) {
       void supabase.auth.signOut().catch(() => {});
     }
     navigate('/client-admin');
-  }, [navigate]);
+  }, [clientSession?.clientToken, navigate]);
 
   const handleNavigateHomeFromClient = useCallback(() => {
     navigate('/');
@@ -586,6 +595,7 @@ export default function App() {
       return (
         <ClientPortalLogin
           studioName={siteContent.studioName}
+          studioLogoUrl={siteContent.studioLogoUrl}
           whatsappNumber={siteContent.whatsappNumber}
           magicToken={route.token || undefined}
           onSuccess={handleClientPortalLoginSuccess}
@@ -599,6 +609,7 @@ export default function App() {
         return (
           <ClientPortalLogin
             studioName={siteContent.studioName}
+            studioLogoUrl={siteContent.studioLogoUrl}
             whatsappNumber={siteContent.whatsappNumber}
             magicToken={route.token || undefined}
             onSuccess={handleClientPortalLoginSuccess}
@@ -629,6 +640,7 @@ export default function App() {
         return (
           <ClientPortalLogin
             studioName={siteContent.studioName}
+            studioLogoUrl={siteContent.studioLogoUrl}
             whatsappNumber={siteContent.whatsappNumber}
             magicToken={route.token}
             targetSlug={targetSlug}
@@ -637,10 +649,11 @@ export default function App() {
           />
         );
       }
-      if (isSupabaseConfigured && !route.token && clientSession?.slug !== targetSlug) {
+      if ((isSupabaseConfigured || isProductionBuild) && !route.token && clientSession?.slug !== targetSlug) {
         return (
           <ClientPortalLogin
             studioName={siteContent.studioName}
+            studioLogoUrl={siteContent.studioLogoUrl}
             whatsappNumber={siteContent.whatsappNumber}
             targetSlug={targetSlug}
             onSuccess={handleClientPortalLoginSuccess}
@@ -684,6 +697,7 @@ export default function App() {
       return (
         <AdminLoginGate
           studioName={siteContent.studioName}
+          studioLogoUrl={siteContent.studioLogoUrl}
           onAuthenticated={(session) => setAdminSession(session)}
           onNavigateHome={() => navigate('/')}
         />

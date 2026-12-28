@@ -45,11 +45,12 @@ import {
   type PackageSlotKey,
 } from '../lib/packages';
 import { formatRupiah } from '../lib/storage';
-import { isSupabaseConfigured, supabase, type OrderItem } from '../lib/supabase';
+import { allowMockFallback, isProductionBuild, isSupabaseConfigured, supabase, type OrderItem } from '../lib/supabase';
 import {
   fetchOwnerConsoleData,
   generateCryptoAccessToken,
   mapEventRowToPipelineOrder,
+  ownerManageEventTokenViaApi,
   ownerUpdateEventRow,
   ownerUpdateOrderStatusRow,
   verifyOwnerAuthProfile,
@@ -83,7 +84,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     setPricingDraft(structuredClone(effectiveSiteContent.pricing));
   }, [effectiveSiteContent.pricing]);
 
-  // Supabase Owner Auth state (only enforced when Supabase env vars are configured)
+  const requireOwnerAuth = isSupabaseConfigured || isProductionBuild;
+
+  // Supabase Owner Auth state (always enforced in production or when Supabase is configured)
   const [authChecking, setAuthChecking] = useState<boolean>(isSupabaseConfigured);
   const [ownerAuth, setOwnerAuth] = useState<{
     authenticated: boolean;
@@ -98,7 +101,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const [loginError, setLoginError] = useState('');
 
   const [orders, setOrders] = useState<PipelineOrderRow[]>(
-    isSupabaseConfigured ? [] : INITIAL_PIPELINE_ORDERS
+    allowMockFallback ? INITIAL_PIPELINE_ORDERS : []
   );
   const [rawSupabaseOrders, setRawSupabaseOrders] = useState<OrderItem[]>([]);
   const [dataLoading, setDataLoading] = useState<boolean>(false);
@@ -207,7 +210,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   };
 
   const kpi = useMemo(() => {
-    if (!isSupabaseConfigured) return MOCK_OWNER_KPI;
+    if (allowMockFallback) return MOCK_OWNER_KPI;
     const activeList = orders.filter((o) => o.status !== 'Selesai');
     const pendingList = orders.filter((o) => o.paymentStatus === 'Pending Payment');
     const paidTotal = orders
@@ -248,7 +251,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedOrderId, setExpandedOrderId] = useState<string>(
-    isSupabaseConfigured ? '' : INITIAL_PIPELINE_ORDERS[0].id
+    allowMockFallback ? INITIAL_PIPELINE_ORDERS[0].id : ''
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -333,7 +336,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     showToast(`Tema "${theme.name}" sekarang ${next ? 'Aktif' : 'Nonaktif'} di katalog.`);
   };
 
-  // Toggle magic token active state
+  // Toggle magic token active state (prefers server-side owner endpoint so revocation is immediate)
   const handleToggleTokenActive = async (orderId: string) => {
     const prevOrders = orders;
     const target = orders.find((o) => o.id === orderId);
@@ -343,6 +346,30 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, tokenActive: next } : o)));
 
     if (isSupabaseConfigured && target.eventId) {
+      const action = next ? 'enable' : 'revoke';
+      const sessionRes = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+      const jwt = sessionRes.data.session?.access_token;
+
+      if (jwt) {
+        const apiRes = await ownerManageEventTokenViaApi(target.eventId, action, jwt);
+        if (apiRes.ok) {
+          if (typeof apiRes.tokenEnabled === 'boolean') {
+            setOrders((prev) =>
+              prev.map((o) => (o.id === orderId ? { ...o, tokenActive: apiRes.tokenEnabled! } : o))
+            );
+          }
+          showToast(
+            `Magic Token ${target.clientName} sekarang ${next ? 'Diaktifkan' : 'Dinonaktifkan'}.`
+          );
+          return;
+        }
+        if (!apiRes.unconfigured) {
+          setOrders(prevOrders);
+          showToast(apiRes.error || 'Gagal memperbarui status token.');
+          return;
+        }
+      }
+
       const res = await ownerUpdateEventRow(target.eventId, { token_enabled: next });
       if (!res.ok) {
         setOrders(prevOrders);
@@ -356,12 +383,44 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     );
   };
 
-  // Reset/Regenerate Token
+  // Reset/Regenerate Token (server-side CSPRNG rotation invalidates old token & sessions immediately)
   const handleResetToken = async (orderId: string) => {
     const prevOrders = orders;
     const target = orders.find((o) => o.id === orderId);
     if (!target) return;
-    const newToken = generateCryptoAccessToken();
+
+    if (isSupabaseConfigured && target.eventId) {
+      const sessionRes = supabase ? await supabase.auth.getSession() : { data: { session: null } };
+      const jwt = sessionRes.data.session?.access_token;
+
+      if (jwt) {
+        const apiRes = await ownerManageEventTokenViaApi(target.eventId, 'reset', jwt);
+        if (apiRes.ok && apiRes.accessToken) {
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.id === orderId
+                ? { ...o, magicToken: apiRes.accessToken!, tokenActive: true }
+                : o
+            )
+          );
+          showToast('Token akses darurat baru berhasil di-reset!');
+          return;
+        }
+        if (!apiRes.unconfigured) {
+          setOrders(prevOrders);
+          showToast(apiRes.error || 'Gagal mereset token di server.');
+          return;
+        }
+      }
+    }
+
+    let newToken: string;
+    try {
+      newToken = generateCryptoAccessToken();
+    } catch {
+      showToast('Browser tidak mendukung pembuatan token aman.');
+      return;
+    }
 
     setOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, magicToken: newToken, tokenActive: true } : o))
@@ -382,7 +441,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     showToast('Token akses darurat baru berhasil di-reset!');
   };
 
-  if (isSupabaseConfigured && authChecking) {
+  if (requireOwnerAuth && authChecking) {
     return (
       <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] flex flex-col items-center justify-center p-6">
         <div className="flex items-center gap-2.5 text-xs text-[#A1A1AA]">
@@ -393,7 +452,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     );
   }
 
-  if (isSupabaseConfigured && !ownerAuth.authenticated) {
+  if (requireOwnerAuth && !ownerAuth.authenticated) {
     return (
       <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] flex flex-col items-center justify-center p-6">
         <div className="w-full max-w-sm bg-[#121216] border border-[#1F1F26] rounded-2xl p-7 space-y-6">
@@ -474,7 +533,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     );
   }
 
-  if (isSupabaseConfigured && ownerAuth.authenticated && !ownerAuth.isOwner) {
+  if (requireOwnerAuth && ownerAuth.authenticated && !ownerAuth.isOwner) {
     return (
       <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] flex flex-col items-center justify-center p-6">
         <div className="w-full max-w-sm bg-[#121216] border border-[#1F1F26] rounded-2xl p-7 text-center space-y-4">

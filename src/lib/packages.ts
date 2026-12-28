@@ -9,12 +9,149 @@ export interface ResolvedPackageItem {
   eyebrow: string;
   priceLabel: string;
   normalPriceLabel: string;
+  normalPrice: number;
+  finalPrice: number;
+  discountPercent: number;
+  savings: number;
+  hasPromo: boolean;
   badge: string;
   description: string;
   features: string[];
   buttonLabel: string;
   isBestSeller: boolean;
   isDarkLuxury: boolean;
+}
+
+export interface DiscountCalculationResult {
+  normalPrice: number;
+  discountPercent: number;
+  finalPrice: number;
+  savings: number;
+  hasPromo: boolean;
+}
+
+export function clampDiscountPercent(raw?: number | string | null): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.min(99, Math.round(num));
+}
+
+export function parseRupiahAmount(input?: string | number | null): number {
+  if (typeof input === 'number') {
+    return Number.isFinite(input) && input > 0 ? Math.round(input) : 0;
+  }
+  const digits = String(input ?? '').replace(/[^\d]/g, '');
+  if (!digits) return 0;
+  const parsed = Number(digits);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
+
+export function formatRupiahPlain(amount: number): string {
+  const safe = Number.isFinite(amount) && amount > 0 ? Math.round(amount) : 0;
+  return `Rp ${safe.toLocaleString('id-ID')}`;
+}
+
+export function calculateDiscountedPrice(
+  rawNormalPrice: number | string | null | undefined,
+  rawDiscountPercent?: number | string | null
+): DiscountCalculationResult {
+  const normalPrice = parseRupiahAmount(rawNormalPrice);
+  const discountPercent = clampDiscountPercent(rawDiscountPercent);
+  if (normalPrice <= 0 || discountPercent <= 0) {
+    return {
+      normalPrice,
+      discountPercent: 0,
+      finalPrice: normalPrice,
+      savings: 0,
+      hasPromo: false,
+    };
+  }
+  const finalPrice = Math.max(0, Math.round(normalPrice * (1 - discountPercent / 100)));
+  const savings = Math.max(0, normalPrice - finalPrice);
+  return {
+    normalPrice,
+    discountPercent,
+    finalPrice,
+    savings,
+    hasPromo: savings > 0,
+  };
+}
+
+export function resolvePackagePricing(
+  pkg?: Partial<PricingPackageContent> | null
+): DiscountCalculationResult & { priceLabel: string; normalPriceLabel: string } {
+  const hasExplicitNormal = typeof pkg?.normalPrice === 'number' && pkg.normalPrice > 0;
+  const hasExplicitPercent = typeof pkg?.discountPercent === 'number';
+
+  if (hasExplicitNormal || hasExplicitPercent) {
+    const baseNormal = hasExplicitNormal
+      ? Math.round(pkg!.normalPrice!)
+      : parseRupiahAmount(pkg?.normalPriceLabel) || parseRupiahAmount(pkg?.priceLabel);
+    const calc = calculateDiscountedPrice(baseNormal, pkg?.discountPercent ?? 0);
+    return {
+      ...calc,
+      priceLabel: calc.normalPrice > 0 ? formatRupiahPlain(calc.finalPrice) : (pkg?.priceLabel ?? ''),
+      normalPriceLabel: calc.hasPromo ? formatRupiahPlain(calc.normalPrice) : '',
+    };
+  }
+
+  // Legacy fallback: infer numeric values from formatted strings so existing data displays cleanly
+  const parsedFinal = parseRupiahAmount(pkg?.priceLabel);
+  const parsedNormal = parseRupiahAmount(pkg?.normalPriceLabel);
+  if (parsedNormal > parsedFinal && parsedFinal > 0) {
+    const inferredPercent = clampDiscountPercent(((parsedNormal - parsedFinal) / parsedNormal) * 100);
+    return {
+      normalPrice: parsedNormal,
+      discountPercent: inferredPercent,
+      finalPrice: parsedFinal,
+      savings: parsedNormal - parsedFinal,
+      hasPromo: true,
+      priceLabel: pkg?.priceLabel ?? formatRupiahPlain(parsedFinal),
+      normalPriceLabel: pkg?.normalPriceLabel ?? formatRupiahPlain(parsedNormal),
+    };
+  }
+
+  const singlePrice = parsedFinal || parsedNormal;
+  return {
+    normalPrice: singlePrice,
+    discountPercent: 0,
+    finalPrice: singlePrice,
+    savings: 0,
+    hasPromo: false,
+    priceLabel: pkg?.priceLabel ?? (singlePrice > 0 ? formatRupiahPlain(singlePrice) : ''),
+    normalPriceLabel: '',
+  };
+}
+
+export function applyPackageNormalPriceAndDiscount(
+  pkg: PricingPackageContent,
+  normalPrice: number,
+  discountPercent: number
+): PricingPackageContent {
+  const calc = calculateDiscountedPrice(normalPrice, discountPercent);
+  return {
+    ...pkg,
+    normalPrice: calc.normalPrice,
+    discountPercent: calc.discountPercent,
+    priceLabel: calc.normalPrice > 0 ? formatRupiahPlain(calc.finalPrice) : '',
+    normalPriceLabel: calc.hasPromo ? formatRupiahPlain(calc.normalPrice) : '',
+  };
+}
+
+export function resolveThemePricing(theme: {
+  priceBasic: number;
+  priceExclusive: number;
+  discountPercent?: number;
+}) {
+  const pct = clampDiscountPercent(theme.discountPercent);
+  const basic = calculateDiscountedPrice(theme.priceBasic, pct);
+  const exclusive = calculateDiscountedPrice(theme.priceExclusive, pct);
+  return {
+    discountPercent: pct,
+    hasPromo: basic.hasPromo || exclusive.hasPromo,
+    basic,
+    exclusive,
+  };
 }
 
 const DEFAULT_SLOT_NAMES: Record<PackageSlotKey, string> = {
@@ -68,13 +205,19 @@ export function resolvePackagesFromSiteContent(
     const pkg = pricing?.[slot];
     const enabled = isPackageSlotActive(pkg);
     const title = pkg?.title !== undefined ? pkg.title : DEFAULT_SLOT_NAMES[slot];
+    const computed = resolvePackagePricing(pkg);
     return {
       slot,
       enabled,
       name: title,
       eyebrow: pkg?.eyebrow ?? pkg?.hanja ?? '',
-      priceLabel: pkg?.priceLabel ?? '',
-      normalPriceLabel: pkg?.normalPriceLabel ?? '',
+      priceLabel: computed.priceLabel,
+      normalPriceLabel: computed.normalPriceLabel,
+      normalPrice: computed.normalPrice,
+      finalPrice: computed.finalPrice,
+      discountPercent: computed.discountPercent,
+      savings: computed.savings,
+      hasPromo: computed.hasPromo,
       badge: pkg?.badge ?? '',
       description: pkg?.description ?? '',
       features: Array.isArray(pkg?.features) ? pkg.features : [],

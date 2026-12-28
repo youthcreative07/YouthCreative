@@ -11,6 +11,7 @@ import { buildWhatsAppOrderUrl, formatRupiah, normalizePhoneForWhatsApp } from '
 import {
   getDefaultPackageName,
   resolveActivePackagesFromSiteContent,
+  resolveThemePricing,
 } from '../lib/packages';
 import { BUSINESS_WHATSAPP } from '../data/seed';
 import type { HeroCtaAction, Invitation, SiteContent, ThemeCategory, ThemeTemplate } from '../types';
@@ -75,7 +76,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [orderModalTheme, setOrderModalTheme] = useState(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
   const [orderModalPackage, setOrderModalPackage] = useState(defaultPackageName);
-  const [dummyGuestName, setDummyGuestName] = useState('Budi Santoso');
 
   useEffect(() => {
     if (initialSection) {
@@ -186,15 +186,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     });
   }, [themes, hiddenThemeNames, activeCategory, catalogSearch]);
 
-  const colors = siteContent.appearance;
   const themeStyle = {
-    '--yc-bg': colors?.bgColor || '#FAF9F6',
-    '--yc-alt': colors?.altBgColor || '#F5F3EE',
-    '--yc-surface': colors?.surfaceColor || '#FFFFFF',
-    '--yc-text': colors?.textColor || '#181715',
-    '--yc-muted': colors?.mutedColor || '#57524A',
-    '--yc-accent': colors?.accentColor || '#8F713D',
-    '--yc-highlight': colors?.highlightColor || '#C5A880',
+    '--yc-bg': '#F8FAFC',
+    '--yc-alt': '#EEF3FB',
+    '--yc-surface': '#FFFFFF',
+    '--yc-text': '#0F1B3D',
+    '--yc-muted': '#52607D',
+    '--yc-accent': '#192D73',
+    '--yc-highlight': '#2352C4',
   } as React.CSSProperties;
 
   const waDirectUrl = buildWhatsAppOrderUrl(
@@ -216,7 +215,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         scrollToSection('harga');
         break;
       case 'demo':
-        onNavigateInvitation(featuredSlug, dummyGuestName);
+        onNavigateInvitation(featuredSlug);
         break;
       case 'order':
         setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
@@ -233,15 +232,52 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   return (
     <div
       style={themeStyle}
-      className="min-h-[100dvh] bg-[var(--yc-bg)] text-[var(--yc-text)] flex flex-col selection:bg-[var(--yc-highlight)]/30 relative overflow-x-clip"
+      className="min-h-[100dvh] bg-[#F8FAFC] text-[#0F1B3D] flex flex-col selection:bg-[#2352C4]/20 relative overflow-x-clip"
     >
-      {/* Navbar — Seoul Lookbook Editorial (3 zones, 1px hairline border) */}
+      {/* Optional Top Promo Announcement Bar */}
+      {siteContent.promoBanner?.enabled && siteContent.promoBanner.text?.trim() && (
+        <div className="bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white border-b border-white/15 px-3 sm:px-6 py-2">
+          <div className="max-w-[1380px] mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs">
+            {siteContent.promoBanner.badge?.trim() && (
+              <span className="px-2 py-0.5 rounded bg-white/18 border border-white/25 font-mono-data text-[10px] font-semibold tracking-wider uppercase">
+                {siteContent.promoBanner.badge}
+              </span>
+            )}
+            <span className="font-medium text-white/95">{siteContent.promoBanner.text}</span>
+            {siteContent.promoBanner.ctaLabel?.trim() && (
+              siteContent.promoBanner.ctaAction === 'whatsapp' ? (
+                <a
+                  href={waDirectUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 underline underline-offset-4 decoration-white/60 hover:decoration-white font-semibold whitespace-nowrap"
+                >
+                  {siteContent.promoBanner.ctaLabel}
+                  <ArrowRight className="w-3 h-3" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => runHeroAction(siteContent.promoBanner?.ctaAction ?? 'harga')}
+                  className="inline-flex items-center gap-1 underline underline-offset-4 decoration-white/60 hover:decoration-white font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {siteContent.promoBanner.ctaLabel}
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Navbar — Floating Glass Editorial Bar */}
       <header
         ref={headerRef}
         data-scrolled="false"
-        className="sticky top-0 z-40 backdrop-blur-md border-b border-[#E5DFD5] transition-colors duration-300 bg-[var(--yc-bg)]/85 data-[scrolled=true]:bg-[var(--yc-bg)]/95"
+        className="group/nav sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2 sm:pt-2.5 pointer-events-none"
       >
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 h-20 flex items-center justify-between gap-8">
+        <div className="pointer-events-auto relative max-w-[1380px] w-full mx-auto rounded-2xl border border-[#DCE5F4]/90 bg-white/80 backdrop-blur-md ring-1 ring-inset ring-white/80 shadow-[0_8px_28px_-10px_rgba(25,45,115,0.12),0_2px_6px_-1px_rgba(25,45,115,0.05)] transition-[background-color,border-color,box-shadow] duration-300 group-data-[scrolled=true]/nav:bg-white/90 group-data-[scrolled=true]/nav:border-[#2352C4]/25 group-data-[scrolled=true]/nav:shadow-[0_14px_34px_-12px_rgba(25,45,115,0.18),0_4px_10px_-2px_rgba(35,82,196,0.08)] overflow-hidden">
+        <div className="w-full px-4 sm:px-6 lg:px-7 h-14 sm:h-[60px] flex items-center justify-between gap-5">
           {/* Zone 1: Single text wordmark */}
           <button
             type="button"
@@ -270,12 +306,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </button>
 
           {/* Zone 2: Public Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-[#3E3A34]">
+          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-[#52607D]">
             {siteContent.catalog.visible !== false && (
               <button
                 type="button"
                 onClick={() => scrollToSection('katalog')}
-                className="hover:text-[var(--yc-text)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#192D73] hover:underline decoration-[#2352C4]/50 underline-offset-4 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {siteContent.nav.catalogLabel}
               </button>
@@ -284,15 +320,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToSection('harga')}
-                className="hover:text-[var(--yc-text)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-[#192D73] hover:underline decoration-[#2352C4]/50 underline-offset-4 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {siteContent.nav.pricingLabel}
               </button>
             )}
             <button
               type="button"
-              onClick={() => onNavigateInvitation(featuredSlug, dummyGuestName)}
-              className="hover:text-[var(--yc-text)] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => onNavigateInvitation(featuredSlug)}
+              className="hover:text-[#192D73] hover:underline decoration-[#2352C4]/50 underline-offset-4 transition-colors duration-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
               {siteContent.nav.demoLabel}
             </button>
@@ -308,9 +344,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   onNavigateClientPortal();
                 }
               }}
-              className="hidden sm:inline-flex items-center text-xs font-normal tracking-wide text-[#6B655B] hover:text-[var(--yc-text)] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center text-xs font-medium tracking-wide text-[#52607D] hover:text-[#192D73] transition-colors duration-200 whitespace-nowrap shrink-0"
             >
-              Portal Klien
+              {siteContent.nav.portalLabel || 'Portal Klien'}
             </a>
             <button
               type="button"
@@ -319,7 +355,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 setOrderModalPackage(defaultPackageName);
                 setOrderModalOpen(true);
               }}
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg yc-brand-btn text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               <MessageCircle className="w-3.5 h-3.5" />
               {siteContent.nav.ctaLabel}
@@ -327,7 +363,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden p-2 rounded-lg hover:bg-[#EFECE5] transition-colors cursor-pointer"
+              className="md:hidden p-2 rounded-lg text-[#0F1B3D] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
               aria-label={mobileMenuOpen ? 'Tutup menu' : 'Buka menu'}
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -337,12 +373,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#E5DFD5] bg-[var(--yc-bg)] px-5 py-4 flex flex-col gap-3 animate-fade-in">
+          <div className="md:hidden border-t border-[#DCE5F4] bg-white/95 backdrop-blur-md px-5 py-1.5 flex flex-col divide-y divide-[#EEF3FB] animate-fade-in">
             {siteContent.catalog.visible !== false && (
               <button
                 type="button"
                 onClick={() => scrollToSection('katalog')}
-                className="text-left py-2 text-sm text-[#3E3A34] border-b border-[#EFECE5] cursor-pointer"
+                className="text-left py-2.5 text-sm font-medium text-[#0F1B3D] cursor-pointer"
               >
                 {siteContent.nav.catalogLabel}
               </button>
@@ -351,7 +387,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToSection('harga')}
-                className="text-left py-2 text-sm text-[#3E3A34] border-b border-[#EFECE5] cursor-pointer"
+                className="text-left py-2.5 text-sm font-medium text-[#0F1B3D] cursor-pointer"
               >
                 {siteContent.nav.pricingLabel}
               </button>
@@ -362,7 +398,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 setMobileMenuOpen(false);
                 onNavigateInvitation(featuredSlug);
               }}
-              className="text-left py-2 text-sm text-[#3E3A34] border-b border-[#EFECE5] cursor-pointer"
+              className="text-left py-2.5 text-sm font-medium text-[#0F1B3D] cursor-pointer"
             >
               {siteContent.nav.demoLabel}
             </button>
@@ -375,9 +411,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   onNavigateClientPortal();
                 }
               }}
-              className="text-left py-2 text-sm text-[#6B655B] hover:text-[var(--yc-text)]"
+              className="text-left py-2.5 text-sm text-[#52607D] hover:text-[#192D73]"
             >
-              Portal Klien
+              {siteContent.nav.portalLabel || 'Portal Klien'}
             </a>
           </div>
         )}
@@ -388,45 +424,46 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left"
           style={{
-            background: 'linear-gradient(90deg, #7D6540 0%, #C5A880 65%, #181715 100%)',
+            background: 'linear-gradient(90deg, #192D73 0%, #2352C4 100%)',
             transform: 'scaleX(0)',
             opacity: 0,
             transition: 'opacity 220ms ease',
           }}
         />
+        </div>
       </header>
 
-      {/* Hero Section — Seoul Creative Studio Lookbook */}
-      <section className="relative overflow-hidden bg-[var(--yc-bg)] border-b border-[#E5DFD5]">
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 pt-12 pb-20 lg:pt-24 lg:pb-32">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
-            <div className="lg:col-span-5 flex flex-col justify-center space-y-6 animate-fade-up">
+      {/* Hero Section — Ambient Navy/Cobalt Depth */}
+      <section className="relative overflow-hidden yc-hero-ambient border-b border-[#DCE5F4]">
+        <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 lg:pt-8 lg:pb-11">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-4 animate-fade-up">
               <p
                 ref={heroEyebrowRef}
-                className="text-xs font-mono-data tracking-[0.22em] uppercase text-[var(--yc-accent)]"
+                className="text-xs font-mono-data tracking-[0.22em] uppercase text-[#2352C4]"
               >
                 {siteContent.hero.eyebrow}
               </p>
 
               <h1
                 ref={heroTitleRef}
-                className="font-display text-4xl sm:text-5xl lg:text-[56px] font-normal leading-[1.06] tracking-tight text-[var(--yc-text)]"
+                className="font-display text-4xl sm:text-5xl lg:text-[52px] font-normal leading-[1.06] tracking-[-0.02em] text-[#0F1B3D]"
                 style={{ textWrap: 'balance' }}
               >
                 {siteContent.hero.headline}
               </h1>
 
-              <p className="text-base sm:text-lg text-[var(--yc-muted)] leading-relaxed max-w-lg">
+              <p className="text-sm sm:text-base text-[#52607D] leading-relaxed max-w-lg">
                 {siteContent.hero.subheadline}
               </p>
 
-              <div className="flex flex-wrap items-center gap-3.5 pt-2">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 {siteContent.hero.primaryCtaAction === 'whatsapp' ? (
                   <a
                     href={waDirectUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-7 py-3.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] transition-colors duration-200 whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-7 py-3.5 rounded-lg yc-brand-btn text-sm font-medium whitespace-nowrap"
                   >
                     {siteContent.hero.primaryCtaLabel}
                     <ArrowRight className="w-4 h-4" />
@@ -435,7 +472,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => runHeroAction(siteContent.hero.primaryCtaAction ?? 'katalog')}
-                    className="inline-flex items-center gap-2 px-7 py-3.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] transition-colors duration-200 whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-2 px-7 py-3.5 rounded-lg yc-brand-btn text-sm font-medium whitespace-nowrap cursor-pointer"
                   >
                     {siteContent.hero.primaryCtaLabel}
                     <ArrowRight className="w-4 h-4" />
@@ -447,7 +484,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     href={waDirectUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-[#C9C1B3] text-[var(--yc-text)] text-sm font-medium hover:bg-[#EFECE5] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-[#DCE5F4] bg-white/90 text-[#0F1B3D] text-sm font-medium hover:bg-[#EEF3FB] hover:border-[#2352C4]/40 transition-all duration-200 whitespace-nowrap shadow-[0_2px_10px_-2px_rgba(25,45,115,0.06)]"
                   >
                     {siteContent.hero.secondaryCtaLabel}
                   </a>
@@ -455,7 +492,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => runHeroAction(siteContent.hero.secondaryCtaAction ?? 'demo')}
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-[#C9C1B3] text-[var(--yc-text)] text-sm font-medium hover:bg-[#EFECE5] transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-lg border border-[#DCE5F4] bg-white/90 text-[#0F1B3D] text-sm font-medium hover:bg-[#EEF3FB] hover:border-[#2352C4]/40 transition-all duration-200 whitespace-nowrap cursor-pointer shadow-[0_2px_10px_-2px_rgba(25,45,115,0.06)]"
                   >
                     {siteContent.hero.secondaryCtaLabel}
                   </button>
@@ -468,7 +505,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 ref={heroVisualRef}
                 className="w-full"
               >
-                <div className="w-full h-[300px] sm:h-[400px] lg:h-[480px] rounded-2xl overflow-hidden border border-[#E5DFD5] bg-[#EFECE5]">
+                <div className="w-full h-[270px] sm:h-[360px] lg:h-[420px] rounded-2xl overflow-hidden border border-[#DCE5F4] bg-[#EEF3FB] shadow-[0_12px_36px_-10px_rgba(25,45,115,0.12)]">
                   {siteContent.hero.visualMode === 'image' ? (
                     <ResilientImage
                       src={siteContent.hero.imageUrl}
@@ -483,7 +520,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <HeroLatestMockupShowcase
                         theme={resolvedHeroTheme}
                         invitation={resolvedHeroInvitation}
-                        onOpenPreview={() => onOpenPreview(resolvedHeroTheme, dummyGuestName)}
+                        badgeLabel={siteContent.hero.mockupBadgeLabel}
+                        previewButtonLabel={siteContent.hero.mockupPreviewButtonLabel}
+                        onOpenPreview={() => onOpenPreview(resolvedHeroTheme)}
                       />
                     )
                   )}
@@ -493,13 +532,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           {siteContent.hero.showStats !== false && siteContent.hero.stats.length > 0 && (
-            <div className="mt-12 pt-8 border-t border-[#E5DFD5] grid grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+            <div className="mt-6 pt-5 border-t border-[#DCE5F4]/80 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {siteContent.hero.stats.map((stat, idx) => (
-                <div key={`${stat.label}-${idx}`} className="space-y-1">
-                  <p className="font-display text-2xl sm:text-3xl font-semibold text-[var(--yc-text)]">
+                <div
+                  key={`${stat.label}-${idx}`}
+                  className="group relative rounded-xl yc-elevated-card yc-elevated-card-interactive px-4 py-3 sm:px-5 sm:py-3.5 bg-gradient-to-b from-white to-[#F4F7FC]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="block h-[2.5px] w-7 rounded-full bg-gradient-to-r from-[#192D73] to-[#2352C4] mb-2 transition-all duration-200 group-hover:w-10"
+                  />
+                  <p className="font-display text-2xl sm:text-[28px] leading-none font-semibold tracking-[-0.02em] text-[#0F1B3D] tabular-nums">
                     {stat.value}
                   </p>
-                  <p className="text-xs text-[#736C62]">{stat.label}</p>
+                  <p className="mt-1 text-xs leading-snug text-[#52607D]">
+                    {stat.label}
+                  </p>
                 </div>
               ))}
             </div>
@@ -509,49 +557,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Theme Catalog Section */}
       {siteContent.catalog.visible !== false && (
-      <section id="katalog" className="border-t border-[#E5DFD5] bg-[var(--yc-alt)]/70">
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-16 lg:py-24 space-y-10">
+      <section id="katalog" className="scroll-mt-24 border-t border-[#DCE5F4] bg-[#EEF3FB]/70">
+        <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12 space-y-5">
           <ScrollReveal variant="fade-up" duration={720} distance={26} bidirectional>
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#E5DFD5]">
-              <div className="space-y-2 max-w-2xl">
-                <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[var(--yc-accent)]">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-[#DCE5F4]">
+              <div className="space-y-1.5 max-w-2xl">
+                <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
                   {siteContent.catalog.eyebrow || 'Katalog Pilihan'}
                 </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-medium text-[var(--yc-text)]">
+                <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
                   {siteContent.catalog.heading}
                 </h2>
-                <p className="text-sm text-[var(--yc-muted)]">{siteContent.catalog.description}</p>
+                <p className="text-sm text-[#52607D]">{siteContent.catalog.description}</p>
               </div>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-                {/* Dummy Guest Name Input for Interactive Live Preview */}
-                <div
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D1C6] bg-[var(--yc-surface)] text-xs text-[var(--yc-text)] shadow-2xs"
-                  title="Simulasi Nama Tamu untuk Live Preview (?to=...)"
-                >
-                  <span className="font-mono text-[#8C8375] font-semibold text-[11px]">?to=</span>
-                  <input
-                    type="text"
-                    value={dummyGuestName}
-                    onChange={(e) => setDummyGuestName(e.target.value)}
-                    placeholder="Nama Tamu Dummy..."
-                    className="w-32 sm:w-40 text-xs bg-transparent text-[var(--yc-text)] placeholder-[#9E988D] focus:outline-none"
-                  />
-                </div>
-
                 <div className="relative">
-                  <Search className="w-4 h-4 text-[#8C8375] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#52607D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={catalogSearch}
                     onChange={(e) => setCatalogSearch(e.target.value)}
                     placeholder={siteContent.catalog.searchPlaceholder || 'Cari tema, gaya, adat...'}
-                    className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#D8D1C6] bg-[var(--yc-surface)] text-xs text-[var(--yc-text)] focus:outline-none focus:border-[var(--yc-accent)]"
+                    className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] placeholder-[#52607D]/65 transition-colors focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
                   />
                 </div>
 
                 <div
-                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#EAE6DC] border border-[#DDD7CB] self-start sm:self-auto overflow-x-auto overscroll-x-contain max-w-full"
+                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-white/85 border border-[#DCE5F4] self-start sm:self-auto overflow-x-auto overscroll-x-contain max-w-full shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
                   role="tablist"
                 >
                   {activeFilterOptions.map((cat) => {
@@ -565,10 +598,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         role="tab"
                         aria-selected={active}
                         onClick={() => setActiveCategory(cat)}
-                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'bg-[var(--yc-surface)] text-[var(--yc-text)] shadow-xs'
-                            : 'text-[#5C574E] hover:text-[var(--yc-text)]'
+                            ? 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white shadow-[0_3px_10px_-2px_rgba(25,45,115,0.3)]'
+                            : 'text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB]'
                         }`}
                       >
                         {displayLabel}
@@ -581,20 +614,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </ScrollReveal>
 
           {filteredThemes.length === 0 ? (
-            <div className="py-16 text-center border border-[#E5DFD5] rounded-xl bg-[var(--yc-surface)]">
-              <p className="text-sm text-[#665F55]">
+            <div className="py-10 text-center rounded-xl yc-elevated-card">
+              <p className="text-sm text-[#52607D]">
                 {siteContent.catalog.emptyMessage ||
                   'Tidak ada tema yang cocok dengan pencarian atau kategori ini.'}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 lg:gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5">
               {filteredThemes.map((theme, idx) => {
                 const isSelected = selectedThemeName
                   ? selectedThemeName === theme.name
                   : filteredThemes.length >= 3
                     ? idx === 1
                     : idx === 0;
+                const themePricing = resolveThemePricing(theme);
+                const autoBadge =
+                  theme.customDesign?.badgeLabel?.trim() ||
+                  (themePricing.hasPromo
+                    ? `Promo ${themePricing.discountPercent}%`
+                    : siteContent.catalog.defaultBadgeLabel ?? 'Baru');
                 return (
                   <ScrollReveal
                     key={theme.id}
@@ -604,33 +643,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     distance={28}
                     bidirectional
                   >
-                    <article className="flex flex-col gap-3 w-full">
+                    <article className="flex flex-col gap-2 w-full">
                       <ThemeMockupSpread
                         theme={theme}
-                        badgeLabel={
-                          theme.customDesign?.badgeLabel ??
-                          siteContent.catalog.defaultBadgeLabel ??
-                          'Baru'
-                        }
+                        badgeLabel={autoBadge}
                         isActive={isSelected}
                         variantIndex={idx}
                         onOpenPreview={() => {
                           onSelectThemeName(theme.name);
-                          onOpenPreview(theme, dummyGuestName);
+                          onOpenPreview(theme);
                         }}
                       />
 
                       <div className="flex items-center justify-between gap-3 px-0.5 pt-1">
                         <div className="min-w-0">
-                          <h3 className="font-display text-lg font-medium text-[var(--yc-text)] truncate">
+                          <h3 className="font-display text-lg font-medium tracking-[-0.01em] text-[#0F1B3D] truncate">
                             {theme.name}
                           </h3>
-                          <p className="text-xs text-[#665F55] flex items-center gap-1.5 mt-0.5 tabular-nums">
+                          <p className="text-xs text-[#52607D] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 tabular-nums">
                             <span>{theme.regionLabel ?? theme.category}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="font-medium text-[var(--yc-text)]">
-                              {formatRupiah(theme.priceBasic)}
+                            {themePricing.hasPromo && (
+                              <span className="line-through text-[#52607D]/65 text-[11px]">
+                                {formatRupiah(themePricing.basic.normalPrice)}
+                              </span>
+                            )}
+                            <span className="font-semibold text-[#192D73]">
+                              {formatRupiah(themePricing.basic.finalPrice)}
                             </span>
+                            {themePricing.hasPromo && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#2352C4] text-[10px] font-semibold">
+                                -{themePricing.discountPercent}%
+                              </span>
+                            )}
                           </p>
                         </div>
 
@@ -639,12 +684,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             type="button"
                             onClick={() => {
                               onSelectThemeName(theme.name);
-                              onOpenPreview(theme, dummyGuestName);
+                              onOpenPreview(theme);
                             }}
-                            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-[#181715] text-xs font-medium hover:bg-[#EFECE5] transition-colors whitespace-nowrap cursor-pointer"
-                            title={`Live Preview dengan ?to=${dummyGuestName || 'Tamu Undangan'}`}
+                            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-[#0F1B3D] text-xs font-medium hover:bg-[#EEF3FB] hover:border-[#2352C4]/40 transition-all duration-200 whitespace-nowrap cursor-pointer"
+                            title={`Live Preview tema ${theme.name}`}
                           >
-                            Preview
+                            {siteContent.catalog.previewButtonLabel || 'Preview'}
                           </button>
                           <button
                             type="button"
@@ -654,7 +699,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               setOrderModalPackage(defaultPackageName);
                               setOrderModalOpen(true);
                             }}
-                            className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors whitespace-nowrap cursor-pointer"
+                            className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg yc-brand-btn text-xs font-medium whitespace-nowrap cursor-pointer"
                           >
                             {siteContent.catalog.orderButtonLabel || 'Pesan Tema'}
                           </button>
@@ -672,24 +717,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Pricing Section — Driven Live by siteContent.pricing */}
       {siteContent.pricing.visible !== false && activePackages.length > 0 && (
-      <section id="harga" className="border-t border-[#E5DFD5] bg-[var(--yc-bg)]">
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-16 lg:py-24">
+      <section id="harga" className="scroll-mt-24 border-t border-[#DCE5F4] bg-[#F8FAFC]">
+        <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12">
           <ScrollReveal variant="fade-up" duration={700} distance={24} bidirectional>
-            <div className="max-w-2xl space-y-2.5 mb-14">
-              <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[var(--yc-accent)]">
+            <div className="max-w-2xl space-y-1.5 mb-6 lg:mb-7">
+              <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
                 {siteContent.pricing.eyebrow || 'Pilihan Paket Undangan'}
               </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-medium text-[var(--yc-text)]">
+              <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
                 {siteContent.pricing.heading}
               </h2>
-              <p className="text-sm text-[var(--yc-muted)] leading-relaxed">
+              <p className="text-sm text-[#52607D] leading-relaxed">
                 {siteContent.pricing.description}
               </p>
+              {siteContent.pricing.promoNote?.trim() && (
+                <div className="pt-1">
+                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EEF3FB] border border-[#2352C4]/25 text-xs font-medium text-[#192D73]">
+                    {siteContent.pricing.promoNote}
+                  </span>
+                </div>
+              )}
             </div>
           </ScrollReveal>
 
           <div
-            className={`grid gap-6 lg:gap-8 mx-auto items-stretch ${
+            className={`grid gap-4 lg:gap-5 mx-auto items-stretch ${
               activePackages.length === 1
                 ? 'grid-cols-1 max-w-md'
                 : activePackages.length === 2
@@ -711,82 +763,104 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   bidirectional
                 >
                   <div
-                    className={`h-full rounded-2xl p-8 flex flex-col justify-between space-y-6 transition-colors duration-200 relative ${
+                    className={`h-full rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-4 transition-all duration-200 hover:-translate-y-0.5 relative ${
                       pkg.isDarkLuxury
-                        ? 'bg-[#181715] text-[#FAF9F6] border border-[#2C2A26]'
+                        ? 'bg-gradient-to-b from-[#0F1B3D] to-[#192D73] text-white border border-[#2352C4]/35 shadow-[0_14px_34px_-8px_rgba(15,27,61,0.34)]'
                         : pkg.isBestSeller
-                        ? 'bg-[var(--yc-alt)] text-[var(--yc-text)] border border-[var(--yc-accent)]'
-                        : 'bg-[var(--yc-surface)] text-[var(--yc-text)] border border-[#E5DFD5]'
+                        ? 'bg-gradient-to-b from-white to-[#EEF3FB] text-[#0F1B3D] border border-[#2352C4]/45 shadow-[0_10px_30px_-6px_rgba(35,82,196,0.14)]'
+                        : 'yc-elevated-card yc-elevated-card-interactive text-[#0F1B3D]'
                     }`}
                   >
                     {/* Top Package Details */}
-                    <div className="space-y-5">
-                      <div className="space-y-2">
+                    <div className="space-y-3.5">
+                      <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span
                             className={`font-mono-data tracking-wider ${
-                              pkg.isDarkLuxury
-                                ? 'text-[var(--yc-highlight)]'
-                                : 'text-[var(--yc-accent)]'
+                              pkg.isDarkLuxury ? 'text-[#9DBBF8]' : 'text-[#2352C4]'
                             }`}
                           >
                             {pkg.eyebrow}
                           </span>
                           {displayBadge && (
                             <span
-                              className={`font-semibold tracking-wide ${
-                                pkg.isDarkLuxury ? 'text-amber-300' : 'text-[var(--yc-accent)]'
+                              className={`px-2 py-0.5 rounded-md font-semibold tracking-wide ${
+                                pkg.isDarkLuxury
+                                  ? 'bg-white/12 text-[#DCE8FF] border border-white/15'
+                                  : 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white'
                               }`}
                             >
-                              · {displayBadge}
+                              {displayBadge}
                             </span>
                           )}
                         </div>
 
-                        <h3 className="font-display text-3xl font-medium tracking-tight">
+                        <h3 className="font-display text-3xl font-medium tracking-[-0.02em]">
                           {pkg.name}
                         </h3>
 
-                        <div className="pt-1 flex items-baseline gap-2.5 tabular-nums">
-                          <span className="font-mono-data text-3xl font-semibold tracking-tight">
-                            {pkg.priceLabel}
-                          </span>
-                          {displayNormalPrice && (
-                            <span
-                              className={`font-mono-data text-xs line-through ${
-                                pkg.isDarkLuxury ? 'text-[#7D776C]' : 'text-[#8F887E]'
+                        <div className="pt-1 space-y-1 tabular-nums">
+                          <div className="flex items-baseline gap-2.5 flex-wrap">
+                            <span className="font-mono-data text-3xl font-semibold tracking-tight">
+                              {pkg.priceLabel}
+                            </span>
+                            {displayNormalPrice && (
+                              <span
+                                className={`font-mono-data text-xs line-through ${
+                                  pkg.isDarkLuxury ? 'text-[#95A7CB]' : 'text-[#52607D]/65'
+                                }`}
+                              >
+                                {displayNormalPrice}
+                              </span>
+                            )}
+                            {pkg.hasPromo && pkg.discountPercent > 0 && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide ${
+                                  pkg.isDarkLuxury
+                                    ? 'bg-white/15 text-[#DCE8FF]'
+                                    : 'bg-[#EEF3FB] text-[#2352C4] border border-[#2352C4]/20'
+                                }`}
+                              >
+                                -{pkg.discountPercent}%
+                              </span>
+                            )}
+                          </div>
+                          {pkg.hasPromo && pkg.savings > 0 && (
+                            <p
+                              className={`text-[11px] font-medium ${
+                                pkg.isDarkLuxury ? 'text-[#9DBBF8]' : 'text-[#2352C4]'
                               }`}
                             >
-                              {displayNormalPrice}
-                            </span>
+                              Hemat {formatRupiah(pkg.savings)}
+                            </p>
                           )}
                         </div>
                       </div>
 
                       <p
                         className={`text-sm leading-relaxed ${
-                          pkg.isDarkLuxury ? 'text-[#C9C3B8]' : 'text-[var(--yc-muted)]'
+                          pkg.isDarkLuxury ? 'text-[#CBD7F0]' : 'text-[#52607D]'
                         }`}
                       >
                         {pkg.description}
                       </p>
 
                       <div
-                        className={`border-t pt-5 space-y-3 ${
-                          pkg.isDarkLuxury ? 'border-white/12' : 'border-[#E5DFD5]'
+                        className={`border-t pt-3.5 space-y-2 ${
+                          pkg.isDarkLuxury ? 'border-white/15' : 'border-[#DCE5F4]'
                         }`}
                       >
-                        <ul className="space-y-2.5 text-[13px] leading-snug">
+                        <ul className="space-y-1.5 text-[13px] leading-snug">
                           {pkg.features.map((feat, fIdx) => (
                             <li key={`${feat}-${fIdx}`} className="flex items-start gap-2.5">
                               <Check
                                 className={`w-4 h-4 mt-0.5 shrink-0 ${
-                                  pkg.isDarkLuxury ? 'text-amber-300' : 'text-[var(--yc-accent)]'
+                                  pkg.isDarkLuxury ? 'text-[#89B0FF]' : 'text-[#2352C4]'
                                 }`}
                               />
                               <span
                                 className={
-                                  pkg.isDarkLuxury ? 'text-[#EFECE5]' : 'text-[var(--yc-text)]'
+                                  pkg.isDarkLuxury ? 'text-[#EEF3FB]' : 'text-[#0F1B3D]'
                                 }
                               >
                                 {feat}
@@ -798,7 +872,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     </div>
 
                     {/* Bottom CTA Button */}
-                    <div className="pt-4">
+                    <div className="pt-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -808,12 +882,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           setOrderModalPackage(pkg.name);
                           setOrderModalOpen(true);
                         }}
-                        className={`w-full py-3 px-5 rounded-xl text-xs font-semibold tracking-wide transition-colors cursor-pointer ${
+                        className={`w-full py-3 px-5 rounded-xl text-xs font-semibold tracking-wide transition-all duration-200 cursor-pointer ${
                           pkg.isDarkLuxury
-                            ? 'bg-[#FAF9F6] text-[#181715] hover:bg-white'
+                            ? 'bg-white text-[#0F1B3D] hover:bg-[#EEF3FB] shadow-[0_6px_18px_-4px_rgba(0,0,0,0.22)]'
                             : pkg.isBestSeller
-                            ? 'bg-[var(--yc-accent)] text-white hover:opacity-90'
-                            : 'border border-[var(--yc-text)] text-[var(--yc-text)] hover:bg-[#181715] hover:text-white'
+                            ? 'yc-brand-btn'
+                            : 'border border-[#DCE5F4] bg-white text-[#0F1B3D] hover:bg-[#EEF3FB] hover:border-[#2352C4]/45'
                         }`}
                       >
                         {pkg.buttonLabel || `Pilih Paket ${pkg.name}`}
@@ -829,57 +903,65 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       )}
 
       {/* Section: Post-Order Client Guide ("Sudah Memesan? Kelola Undangan Anda") */}
-      <section className="border-t border-[#E5DFD5] bg-[#F4F2EC]">
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-16 lg:py-24">
+      {siteContent.clientGuide?.visible !== false && (
+      <section className="border-t border-[#DCE5F4] bg-[#EEF3FB]/85">
+        <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12">
           <ScrollReveal variant="fade-up" duration={680} distance={22} bidirectional>
-            <div className="max-w-2xl space-y-3 mb-12 lg:mb-14">
-              <p className="text-[11px] font-mono-data uppercase tracking-[0.22em] text-[#8F713D]">
-                Sudah Memesan? Kelola Undangan Anda
+            <div className="max-w-2xl space-y-1.5 mb-5 lg:mb-6">
+              <p className="text-[11px] font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
+                {siteContent.clientGuide?.eyebrow || 'Sudah Memesan? Kelola Undangan Anda'}
               </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-normal tracking-tight text-[#181715] leading-[1.14]">
-                Sudah Memesan? Atur Tamu dengan Mudah.
+              <h2 className="font-display text-3xl sm:text-4xl font-normal tracking-[-0.02em] text-[#0F1B3D] leading-[1.14]">
+                {siteContent.clientGuide?.heading || 'Sudah Memesan? Atur Tamu dengan Mudah.'}
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 border-t border-b border-[#DED7CB]">
-              <div className="py-7 md:py-9 md:pr-8 border-b md:border-b-0 md:border-r border-[#DED7CB] space-y-3">
-                <span className="font-mono-data text-xs tracking-[0.18em] text-[#8F713D] block">
-                  01
-                </span>
-                <h3 className="font-display text-xl font-medium text-[#181715]">
-                  Terima Akses via WhatsApp
-                </h3>
-                <p className="text-sm text-[#57524A] leading-relaxed">
-                  Setelah undangan aktif, admin mengirimkan akun login atau Magic Link pribadi.
-                </p>
-              </div>
-
-              <div className="py-7 md:py-9 md:px-8 border-b md:border-b-0 md:border-r border-[#DED7CB] space-y-3">
-                <span className="font-mono-data text-xs tracking-[0.18em] text-[#8F713D] block">
-                  02
-                </span>
-                <h3 className="font-display text-xl font-medium text-[#181715]">
-                  Sebar Link Personal
-                </h3>
-                <p className="text-sm text-[#57524A] leading-relaxed">
-                  Masuk ke panel untuk menambah nama tamu otomatis (?to=) dan salin pesan WhatsApp.
-                </p>
-              </div>
-
-              <div className="py-7 md:py-9 md:pl-8 space-y-3">
-                <span className="font-mono-data text-xs tracking-[0.18em] text-[#8F713D] block">
-                  03
-                </span>
-                <h3 className="font-display text-xl font-medium text-[#181715]">
-                  Pantau RSVP Real-Time
-                </h3>
-                <p className="text-sm text-[#57524A] leading-relaxed">
-                  Lihat konfirmasi kehadiran, doa restu, dan akses QR check-in di hari H.
-                </p>
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
+              {(siteContent.clientGuide?.steps && siteContent.clientGuide.steps.length > 0
+                ? siteContent.clientGuide.steps
+                : [
+                    {
+                      id: 'cg-1',
+                      num: '01',
+                      title: 'Terima Akses via WhatsApp',
+                      desc: 'Setelah undangan aktif, admin mengirimkan akun login atau Magic Link pribadi.',
+                    },
+                    {
+                      id: 'cg-2',
+                      num: '02',
+                      title: 'Sebar Link Personal',
+                      desc: 'Masuk ke panel untuk menambah nama tamu otomatis (?to=) dan salin pesan WhatsApp.',
+                    },
+                    {
+                      id: 'cg-3',
+                      num: '03',
+                      title: 'Pantau RSVP Real-Time',
+                      desc: 'Lihat konfirmasi kehadiran, doa restu, dan akses QR check-in di hari H.',
+                    },
+                  ]
+              ).map((step) => (
+                <div
+                  key={step.id || step.num}
+                  className="group relative rounded-xl yc-elevated-card yc-elevated-card-interactive bg-gradient-to-b from-white to-[#F4F7FC] p-4 sm:p-5 space-y-2"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="block h-[2.5px] w-7 rounded-full bg-gradient-to-r from-[#192D73] to-[#2352C4] mb-1 transition-all duration-200 group-hover:w-10"
+                  />
+                  <span className="font-mono-data text-xs tracking-[0.18em] text-[#2352C4] font-semibold block">
+                    {step.num}
+                  </span>
+                  <h3 className="font-display text-xl font-medium tracking-[-0.01em] text-[#0F1B3D]">
+                    {step.title}
+                  </h3>
+                  <p className="text-sm text-[#52607D] leading-relaxed">
+                    {step.desc}
+                  </p>
+                </div>
+              ))}
             </div>
 
-            <div className="mt-10 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-7">
+            <div className="mt-6 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
               <a
                 href="/client-admin"
                 onClick={(e) => {
@@ -888,9 +970,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onNavigateClientPortal();
                   }
                 }}
-                className="inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs sm:text-sm font-medium hover:bg-[#2F2D29] transition-colors w-full sm:w-auto"
+                className="inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-lg yc-brand-btn text-xs sm:text-sm font-medium w-full sm:w-auto"
               >
-                <span>Masuk ke Client Portal</span>
+                <span>{siteContent.clientGuide?.ctaLabel || 'Masuk ke Client Portal'}</span>
                 <ArrowRight className="w-4 h-4" />
               </a>
 
@@ -898,51 +980,52 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 href={waAccessHelpUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs sm:text-sm text-[#57524A] hover:text-[#181715] underline underline-offset-4 decoration-[#C9C1B3] hover:decoration-[#181715] transition-colors text-center sm:text-left"
+                className="text-xs sm:text-sm text-[#52607D] hover:text-[#192D73] underline underline-offset-4 decoration-[#DCE5F4] hover:decoration-[#2352C4] transition-colors text-center sm:text-left"
               >
-                Lupa link / belum dapat akses? Hubungi Admin
+                {siteContent.clientGuide?.helpLabel || 'Lupa link / belum dapat akses? Hubungi Admin'}
               </a>
             </div>
           </ScrollReveal>
         </div>
       </section>
+      )}
 
       {/* Footer — Strictly client navigation (no admin links) */}
-      <footer className="border-t border-[#E5DFD5] bg-[var(--yc-alt)]">
+      <footer className="border-t border-[#DCE5F4] bg-white">
         <ScrollReveal variant="fade-up" duration={680} distance={20} bidirectional>
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-8 lg:px-12 py-12 flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-3 max-w-md">
+        <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-5 sm:py-6 flex flex-col md:flex-row items-center justify-between gap-2.5 md:gap-4 text-center md:text-left">
+          <div className="w-full md:w-auto flex flex-col md:flex-row items-center justify-center md:justify-start gap-1.5 md:gap-3 md:max-w-md min-w-0">
             {siteContent.studioLogoUrl?.trim() && !logoImgFailed ? (
               <img
                 src={siteContent.studioLogoUrl.trim()}
                 alt={`Logo ${siteContent.studioName}`}
                 referrerPolicy="no-referrer"
                 onError={() => setLogoImgFailed(true)}
-                className="h-8 w-auto max-w-[72px] object-contain shrink-0"
+                className="h-7 sm:h-8 w-auto max-w-[64px] sm:max-w-[72px] object-contain shrink-0"
               />
             ) : (
-              <span className="w-8 h-8 rounded-lg bg-[#181715] text-[#FAF9F6] font-display font-semibold flex items-center justify-center text-sm shrink-0">
+              <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-[#192D73] to-[#2352C4] text-white font-display font-semibold flex items-center justify-center text-xs sm:text-sm shrink-0 shadow-[0_4px_12px_-2px_rgba(25,45,115,0.3)]">
                 {(siteContent.studioName || 'YC')[0]}
               </span>
             )}
-            <div className="min-w-0">
-              <p className="font-display text-lg font-medium text-[var(--yc-text)]">
+            <div className="min-w-0 text-center md:text-left">
+              <p className="font-display text-base sm:text-lg font-medium tracking-[-0.01em] text-[#0F1B3D] leading-tight">
                 {siteContent.studioName}
               </p>
               {siteContent.footer.description && (
-                <p className="text-xs text-[#665F55] leading-relaxed mt-0.5 line-clamp-2">
+                <p className="text-[11px] sm:text-xs text-[#52607D] leading-snug mt-0.5 line-clamp-1 sm:line-clamp-2 max-w-[260px] md:max-w-none mx-auto md:mx-0">
                   {siteContent.footer.description}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 text-xs text-[var(--yc-muted)]">
+          <div className="w-full md:w-auto flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs font-medium text-[#52607D]">
             {siteContent.catalog.visible !== false && (
               <button
                 type="button"
                 onClick={() => scrollToSection('katalog')}
-                className="hover:text-[var(--yc-text)] cursor-pointer"
+                className="hover:text-[#192D73] transition-colors cursor-pointer whitespace-nowrap"
               >
                 {siteContent.nav.catalogLabel}
               </button>
@@ -951,7 +1034,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToSection('harga')}
-                className="hover:text-[var(--yc-text)] cursor-pointer"
+                className="hover:text-[#192D73] transition-colors cursor-pointer whitespace-nowrap"
               >
                 {siteContent.nav.pricingLabel}
               </button>
@@ -959,15 +1042,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigateInvitation(featuredSlug)}
-              className="hover:text-[var(--yc-text)] cursor-pointer"
+              className="hover:text-[#192D73] transition-colors cursor-pointer whitespace-nowrap"
             >
               {siteContent.nav.demoLabel}
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center md:justify-end gap-3.5 text-xs text-[#736C62]">
-            <span>{siteContent.footer.copyrightText}</span>
-            <span className="text-[#D2CBC0]" aria-hidden="true">·</span>
+          <div className="w-full md:w-auto pt-2 md:pt-0 border-t border-[#EEF3FB] md:border-t-0 flex flex-col sm:flex-row items-center justify-center md:justify-end gap-y-0.5 sm:gap-x-3 text-[11px] sm:text-xs text-[#52607D] text-center">
+            <span className="max-w-[240px] sm:max-w-none">{siteContent.footer.copyrightText}</span>
+            <span className="hidden sm:inline text-[#DCE5F4]" aria-hidden="true">·</span>
             <a
               href="/client-admin"
               onClick={(e) => {
@@ -976,16 +1059,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   onNavigateClientPortal();
                 }
               }}
-              className="text-[#736C62] hover:text-[var(--yc-text)] transition-colors underline underline-offset-4 decoration-[#D8D1C6] hover:decoration-[var(--yc-text)]"
+              className="text-[#52607D] hover:text-[#192D73] transition-colors underline underline-offset-4 decoration-[#DCE5F4] hover:decoration-[#2352C4] whitespace-nowrap"
             >
-              Client Portal
+              {siteContent.footer.portalLabel || 'Client Portal'}
             </a>
           </div>
         </div>
         </ScrollReveal>
       </footer>
 
-      {/* Floating Order Button */}
+      {/* Floating Order Button — compact circle on mobile, full pill on tablet/desktop */}
       {siteContent.showFloatingWa !== false && (
       <button
         type="button"
@@ -994,16 +1077,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           setOrderModalPackage(defaultPackageName);
           setOrderModalOpen(true);
         }}
-        className="fixed bottom-5 right-5 z-30 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-[#181715] text-[#FAF9F6] border border-white/15 hover:bg-[#2F2D29] transition-colors duration-200 max-w-[calc(100vw-2.5rem)] cursor-pointer"
+        className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-30 inline-flex items-center justify-center gap-2 w-12 h-12 sm:w-auto sm:h-auto sm:px-4 sm:py-3 rounded-full yc-brand-btn border border-white/20 backdrop-blur-md shadow-[0_10px_28px_-6px_rgba(25,45,115,0.4)] cursor-pointer hover:-translate-y-0.5"
+        aria-label={
+          selectedThemeName
+            ? `Pesan tema ${selectedThemeName}`
+            : siteContent.floatingWaLabel
+        }
         title={
           selectedThemeName
             ? `Pesan tema ${selectedThemeName}`
             : siteContent.floatingWaLabel
         }
       >
-        <MessageCircle className="w-4 h-4 shrink-0 text-[var(--yc-highlight)]" />
-        <span className="text-xs font-medium truncate max-w-[200px]">
-          {selectedThemeName ? `Pesan: ${selectedThemeName}` : siteContent.floatingWaLabel}
+        <MessageCircle className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 text-[#DCE8FF]" />
+        <span className="hidden sm:inline text-xs font-medium truncate max-w-[200px]">
+          {selectedThemeName
+            ? `${siteContent.floatingWaSelectedPrefix ?? 'Pesan: '}${selectedThemeName}`
+            : siteContent.floatingWaLabel}
         </span>
       </button>
       )}
