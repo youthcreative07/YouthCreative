@@ -17,8 +17,55 @@ import {
   fetchLivePublicEventBySlug,
   submitGuestRsvpToSupabase,
 } from './lib/supabaseEvents';
+import {
+  buildInvitationSeoMetadata,
+  buildPrivateSeoMetadata,
+  buildPublicHomeSeoMetadata,
+  getClientSiteUrl,
+  isPrivateNoindexRoute,
+  type SeoMetadataPayload,
+} from './lib/seo';
 import { formatRupiah, loadDatabase, mergeSiteContent, resetDatabase, saveDatabase, STORAGE_KEY } from './lib/storage';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
+
+function upsertMetaTag(attr: 'name' | 'property', key: string, content: string): void {
+  let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute('content', content);
+}
+
+function upsertCanonicalLink(href: string): void {
+  let el = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+  if (!el) {
+    el = document.createElement('link');
+    el.setAttribute('rel', 'canonical');
+    document.head.appendChild(el);
+  }
+  el.setAttribute('href', href);
+}
+
+function applySeoToDocument(seo: SeoMetadataPayload): void {
+  document.title = seo.title;
+  upsertCanonicalLink(seo.url);
+  upsertMetaTag('name', 'description', seo.description);
+  upsertMetaTag('name', 'robots', seo.robots);
+  upsertMetaTag('property', 'og:type', 'website');
+  upsertMetaTag('property', 'og:site_name', seo.siteName);
+  upsertMetaTag('property', 'og:title', seo.title);
+  upsertMetaTag('property', 'og:description', seo.description);
+  upsertMetaTag('property', 'og:url', seo.url);
+  upsertMetaTag('property', 'og:image', seo.image);
+  upsertMetaTag('property', 'og:image:width', String(seo.imageWidth));
+  upsertMetaTag('property', 'og:image:height', String(seo.imageHeight));
+  upsertMetaTag('name', 'twitter:card', seo.twitterCard);
+  upsertMetaTag('name', 'twitter:title', seo.title);
+  upsertMetaTag('name', 'twitter:description', seo.description);
+  upsertMetaTag('name', 'twitter:image', seo.image);
+}
 
 interface RouteState {
   pathname: string;
@@ -198,6 +245,60 @@ export default function App() {
       cancelled = true;
     };
   }, [isPublicSlugPath, route.pathname, db.themes]);
+
+  // Synchronize document title, robots (noindex on private routes), and dynamic OG/WhatsApp tags
+  useEffect(() => {
+    const siteUrl = getClientSiteUrl();
+    const pathname = route.pathname || '/';
+
+    if (isPrivateNoindexRoute(pathname)) {
+      applySeoToDocument(buildPrivateSeoMetadata(pathname, siteUrl));
+      return;
+    }
+
+    if (pathname === '/' || pathname === '/catalog') {
+      applySeoToDocument(buildPublicHomeSeoMetadata(pathname, siteUrl));
+      return;
+    }
+
+    const activeSlug = safeDecodeURIComponent(pathname.slice(1));
+    const remoteInv =
+      remotePublicEvent.slug === activeSlug ? remotePublicEvent.invitation : null;
+    const matchedInvitation =
+      remoteInv ?? db.invitations.find((inv) => inv.slug === activeSlug) ?? null;
+
+    const coupleNames = matchedInvitation
+      ? [matchedInvitation.groom?.nickname, matchedInvitation.bride?.nickname]
+          .filter(Boolean)
+          .join(' & ') || 'Mempelai'
+      : activeSlug
+          .split('-')
+          .filter(Boolean)
+          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+          .join(' & ');
+
+    const venueName =
+      matchedInvitation?.resepsi?.venue || matchedInvitation?.akad?.venue || '';
+    const coverImageUrl =
+      matchedInvitation?.heroPhoto || matchedInvitation?.galleryPhotos?.[0] || '';
+
+    applySeoToDocument(
+      buildInvitationSeoMetadata({
+        slug: activeSlug,
+        coupleNames,
+        venueName,
+        coverImageUrl,
+        guestName: route.guestName,
+        siteUrl,
+      })
+    );
+  }, [
+    route.pathname,
+    route.guestName,
+    remotePublicEvent.slug,
+    remotePublicEvent.invitation,
+    db.invitations,
+  ]);
 
   const handleSubmitRsvp = useCallback(
     (entry: Omit<RsvpEntry, 'id' | 'createdAt'>) => {

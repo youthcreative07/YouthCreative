@@ -1,2 +1,9 @@
 User-agent: *
+Allow: /
+Disallow: /client-admin
+Disallow: /manage
+Disallow: /dashboard
 Disallow: /admin
+Disallow: /api
+
+Sitemap: https://youthcreative.id/sitemap.xml

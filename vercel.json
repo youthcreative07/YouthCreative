@@ -5,8 +5,39 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/robots.txt",
+      "destination": "/api?__vercel_path=robots"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api?__vercel_path=sitemap"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api?__vercel_path=$1"
+    },
+    {
+      "source": "/assets/(.*)",
+      "destination": "/assets/$1"
+    },
+    {
+      "source": "/src/(.*)",
+      "destination": "/src/$1"
+    },
+    {
+      "source": "/og-default.jpg",
+      "destination": "/og-default.jpg"
+    },
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|Slackbot|LinkedInBot|Discordbot|Pinterest|Embedly|Googlebot|bingbot).*"
+        }
+      ],
+      "destination": "/api?__vercel_path=og&path=/$1"
     },
     {
       "source": "/(.*)",
@@ -14,6 +45,60 @@
     }
   ],
   "headers": [
+    {
+      "source": "/client-admin",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive, nocache"
+        }
+      ]
+    },
+    {
+      "source": "/client-admin/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive, nocache"
+        }
+      ]
+    },
+    {
+      "source": "/manage/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive, nocache"
+        }
+      ]
+    },
+    {
+      "source": "/dashboard",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive, nocache"
+        }
+      ]
+    },
+    {
+      "source": "/dashboard/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive, nocache"
+        }
+      ]
+    },
+    {
+      "source": "/admin",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive, nocache"
+        }
+      ]
+    },
     {
       "source": "/assets/(.*)",
       "headers": [

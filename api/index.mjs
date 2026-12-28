@@ -163,6 +163,8 @@ function verifyBearerToken(authHeader) {
   }
 }
 
+const DEFAULT_SITE_URL = 'https://youthcreative.id';
+
 function getServerSupabase() {
   const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
     .trim()
@@ -178,6 +180,335 @@ function getServerSupabase() {
       autoRefreshToken: false,
     },
   });
+}
+
+function getPublicReadSupabase() {
+  const serviceClient = getServerSupabase();
+  if (serviceClient) return serviceClient;
+
+  const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
+  const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!rawUrl || !anonKey || rawUrl.includes('your-project.supabase.co')) {
+    return null;
+  }
+  return createClient(rawUrl, anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
+export function getConfiguredSiteUrl() {
+  const raw = (process.env.NEXT_PUBLIC_SITE_URL || process.env.VITE_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return DEFAULT_SITE_URL;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Fallback to default site URL
+  }
+  return DEFAULT_SITE_URL;
+}
+
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function isPrivateNoindexPath(pathname) {
+  const clean = String(pathname || '/').replace(/\/+$/, '') || '/';
+  return (
+    clean === '/client-admin' ||
+    clean.startsWith('/client-admin/') ||
+    clean === '/manage' ||
+    clean.startsWith('/manage/') ||
+    clean === '/dashboard' ||
+    clean.startsWith('/dashboard/') ||
+    clean === '/admin' ||
+    clean.startsWith('/admin/') ||
+    /^\/[^/]+\/kelola$/.test(clean)
+  );
+}
+
+export function formatCloudinaryOgImage(rawUrl, siteUrl = getConfiguredSiteUrl()) {
+  const fallback = `${siteUrl}/og-default.jpg`;
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return fallback;
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return `${siteUrl}${trimmed}`;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return fallback;
+    }
+  } catch {
+    return fallback;
+  }
+
+  const transformation = '/upload/f_jpg,q_auto,w_1200,h_630,c_fill/';
+  if (trimmed.includes('/upload/')) {
+    if (trimmed.includes(transformation)) {
+      return trimmed;
+    }
+    return trimmed.replace('/upload/', transformation);
+  }
+
+  return trimmed;
+}
+
+export function buildRobotsTxt(siteUrl = getConfiguredSiteUrl()) {
+  return [
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /client-admin',
+    'Disallow: /manage',
+    'Disallow: /dashboard',
+    'Disallow: /admin',
+    'Disallow: /api',
+    '',
+    `Sitemap: ${siteUrl}/sitemap.xml`,
+    '',
+  ].join('\n');
+}
+
+export function buildSitemapXml(siteUrl = getConfiguredSiteUrl()) {
+  const lastMod = new Date().toISOString().split('T')[0];
+  const entries = [
+    { loc: `${siteUrl}/`, changefreq: 'weekly', priority: '1.0' },
+    { loc: `${siteUrl}/catalog`, changefreq: 'weekly', priority: '0.9' },
+  ];
+
+  const urlNodes = entries
+    .map(
+      (item) => `  <url>
+    <loc>${escapeHtml(item.loc)}</loc>
+    <lastmod>${lastMod}</lastmod>
+    <changefreq>${item.changefreq}</changefreq>
+    <priority>${item.priority}</priority>
+  </url>`
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urlNodes}
+</urlset>
+`;
+}
+
+function extractCoupleNamesFromRow(row) {
+  if (!row || typeof row !== 'object') return 'Mempelai';
+  if (typeof row.couple_names === 'string' && row.couple_names.trim()) {
+    return row.couple_names.trim();
+  }
+  if (typeof row.couple_title === 'string' && row.couple_title.trim()) {
+    return row.couple_title.trim();
+  }
+  const groom = typeof row.groom_nickname === 'string' ? row.groom_nickname.trim() : '';
+  const bride = typeof row.bride_nickname === 'string' ? row.bride_nickname.trim() : '';
+  if (groom && bride) return `${groom} & ${bride}`;
+  return groom || bride || 'Mempelai';
+}
+
+function extractCoverImageFromRow(row) {
+  if (!row || typeof row !== 'object') return '';
+  if (typeof row.cover_image_url === 'string' && row.cover_image_url.trim()) {
+    return row.cover_image_url.trim();
+  }
+  if (row.invitation_data && typeof row.invitation_data.heroPhoto === 'string' && row.invitation_data.heroPhoto.trim()) {
+    return row.invitation_data.heroPhoto.trim();
+  }
+  if (Array.isArray(row.gallery_urls) && typeof row.gallery_urls[0] === 'string' && row.gallery_urls[0].trim()) {
+    return row.gallery_urls[0].trim();
+  }
+  return '';
+}
+
+export async function resolveDynamicSeoMetadata(rawPath, guestParam = '') {
+  const siteUrl = getConfiguredSiteUrl();
+  const cleanPath = String(rawPath || '/').split('?')[0].replace(/\/+$/, '') || '/';
+  const guestName = String(guestParam || '').trim().slice(0, 100);
+
+  if (isPrivateNoindexPath(cleanPath)) {
+    const isOwner = cleanPath.startsWith('/dashboard') || cleanPath.startsWith('/admin');
+    return {
+      isPrivate: true,
+      title: isOwner ? 'Dashboard Owner — YouthCreative' : 'Client Portal — YouthCreative',
+      description: 'Area privat pengelolaan undangan dan daftar tamu YouthCreative.',
+      url: `${siteUrl}${cleanPath}`,
+      siteName: 'YouthCreative',
+      image: `${siteUrl}/og-default.jpg`,
+      imageWidth: 1200,
+      imageHeight: 630,
+      robots: 'noindex, nofollow, nocache',
+    };
+  }
+
+  if (cleanPath === '/' || cleanPath === '/catalog') {
+    const isCatalog = cleanPath === '/catalog';
+    return {
+      isPrivate: false,
+      title: isCatalog
+        ? 'Katalog Tema Undangan Digital — YouthCreative'
+        : 'YouthCreative — Undangan Pernikahan Digital Elegan',
+      description: isCatalog
+        ? 'Jelajahi koleksi tema undangan pernikahan digital editorial dan interaktif dengan paket Sora, Dalkom, dan Kintsugi dari YouthCreative.'
+        : 'Studio undangan pernikahan digital modern, elegan, dan responsif dengan katalog tema interaktif, RSVP real-time, serta galeri momen.',
+      url: `${siteUrl}${isCatalog ? '/catalog' : '/'}`,
+      siteName: 'YouthCreative',
+      image: `${siteUrl}/og-default.jpg`,
+      imageWidth: 1200,
+      imageHeight: 630,
+      robots: 'index, follow',
+    };
+  }
+
+  let slug = cleanPath.slice(1);
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    // keep raw slug
+  }
+
+  let coupleNames = '';
+  let venueName = '';
+  let coverImageUrl = '';
+
+  const supabasePublic = getPublicReadSupabase();
+  if (supabasePublic && slug && !slug.includes('/')) {
+    try {
+      const { data: eventRow } = await supabasePublic
+        .from('events')
+        .select('*')
+        .eq('slug', slug)
+        .eq('status', 'Live')
+        .maybeSingle();
+
+      if (eventRow) {
+        coupleNames = extractCoupleNamesFromRow(eventRow);
+        venueName = typeof eventRow.venue_name === 'string' ? eventRow.venue_name.trim() : '';
+        coverImageUrl = extractCoverImageFromRow(eventRow);
+      }
+    } catch {
+      // Non-fatal fallback to default metadata
+    }
+  }
+
+  if (!coupleNames) {
+    const formattedSlug = slug
+      .split('-')
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(' & ');
+    coupleNames = formattedSlug || 'Mempelai';
+  }
+
+  const title = `Undangan Pernikahan ${coupleNames} — YouthCreative`;
+  const venueSuffix = venueName ? ` di ${venueName}` : '';
+  const description = guestName
+    ? `Kepada Yth. ${guestName} — Anda diundang ke pernikahan ${coupleNames}${venueSuffix}. Buka undangan digital untuk detail acara dan konfirmasi kehadiran.`
+    : `Anda diundang ke pernikahan ${coupleNames}${venueSuffix}. Buka undangan digital untuk melihat detail acara, galeri momen, dan konfirmasi kehadiran.`;
+
+  const qs = guestName ? `?to=${encodeURIComponent(guestName)}` : '';
+  return {
+    isPrivate: false,
+    title,
+    description,
+    url: `${siteUrl}/${encodeURIComponent(slug)}${qs}`,
+    siteName: 'YouthCreative',
+    image: formatCloudinaryOgImage(coverImageUrl, siteUrl),
+    imageWidth: 1200,
+    imageHeight: 630,
+    robots: 'index, follow',
+  };
+}
+
+export function injectSeoMetadataIntoHtml(html, seo) {
+  const safeTitle = escapeHtml(seo.title);
+  const safeDesc = escapeHtml(seo.description);
+  const safeUrl = escapeHtml(seo.url);
+  const safeSiteName = escapeHtml(seo.siteName || 'YouthCreative');
+  const safeImage = escapeHtml(seo.image);
+  const safeRobots = escapeHtml(seo.robots);
+
+  const seoHeadBlock = [
+    `<!-- SEO_META_START -->`,
+    `    <title>${safeTitle}</title>`,
+    `    <meta name="description" content="${safeDesc}" />`,
+    `    <meta name="robots" content="${safeRobots}" />`,
+    `    <link rel="canonical" href="${safeUrl}" />`,
+    `    <meta property="og:type" content="website" />`,
+    `    <meta property="og:site_name" content="${safeSiteName}" />`,
+    `    <meta property="og:title" content="${safeTitle}" />`,
+    `    <meta property="og:description" content="${safeDesc}" />`,
+    `    <meta property="og:url" content="${safeUrl}" />`,
+    `    <meta property="og:image" content="${safeImage}" />`,
+    `    <meta property="og:image:width" content="${Number(seo.imageWidth) || 1200}" />`,
+    `    <meta property="og:image:height" content="${Number(seo.imageHeight) || 630}" />`,
+    `    <meta name="twitter:card" content="summary_large_image" />`,
+    `    <meta name="twitter:title" content="${safeTitle}" />`,
+    `    <meta name="twitter:description" content="${safeDesc}" />`,
+    `    <meta name="twitter:image" content="${safeImage}" />`,
+    `    <!-- SEO_META_END -->`,
+  ].join('\n');
+
+  if (html.includes('<!-- SEO_META_START -->') && html.includes('<!-- SEO_META_END -->')) {
+    return html.replace(/<!-- SEO_META_START -->[\s\S]*?<!-- SEO_META_END -->/, seoHeadBlock);
+  }
+
+  return html.replace(/<title>[\s\S]*?<\/title>/i, seoHeadBlock);
+}
+
+export function renderCrawlerOgHtml(seo) {
+  const safeTitle = escapeHtml(seo.title);
+  const safeDesc = escapeHtml(seo.description);
+  const safeUrl = escapeHtml(seo.url);
+  const safeSiteName = escapeHtml(seo.siteName || 'YouthCreative');
+  const safeImage = escapeHtml(seo.image);
+  const safeRobots = escapeHtml(seo.robots);
+
+  return `<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${safeTitle}</title>
+    <meta name="description" content="${safeDesc}" />
+    <meta name="robots" content="${safeRobots}" />
+    <link rel="canonical" href="${safeUrl}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="${safeSiteName}" />
+    <meta property="og:title" content="${safeTitle}" />
+    <meta property="og:description" content="${safeDesc}" />
+    <meta property="og:url" content="${safeUrl}" />
+    <meta property="og:image" content="${safeImage}" />
+    <meta property="og:image:width" content="${Number(seo.imageWidth) || 1200}" />
+    <meta property="og:image:height" content="${Number(seo.imageHeight) || 630}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${safeTitle}" />
+    <meta name="twitter:description" content="${safeDesc}" />
+    <meta name="twitter:image" content="${safeImage}" />
+  </head>
+  <body>
+    <main>
+      <h1>${safeTitle}</h1>
+      <p>${safeDesc}</p>
+    </main>
+  </body>
+</html>`;
 }
 
 function sha256Hex(value) {
@@ -373,6 +704,39 @@ export function createApiApp() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     next();
+  });
+
+  app.get(['/robots.txt', '/api/robots'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(buildRobotsTxt());
+  });
+
+  app.get(['/sitemap.xml', '/api/sitemap'], (_req, res) => {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(buildSitemapXml());
+  });
+
+  app.get('/api/og', async (req, res) => {
+    const rawPath =
+      typeof req.query?.path === 'string' && req.query.path.trim()
+        ? req.query.path.trim()
+        : typeof req.query?.slug === 'string' && req.query.slug.trim()
+        ? `/${req.query.slug.trim().replace(/^\/+/, '')}`
+        : '/';
+    const normalizedPath = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+    const guestName = typeof req.query?.to === 'string' ? req.query.to : '';
+
+    const seo = await resolveDynamicSeoMetadata(normalizedPath, guestName);
+    if (seo.isPrivate) {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nocache');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    } else {
+      res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderCrawlerOgHtml(seo));
   });
 
   app.get('/api/health', (_req, res) => {
