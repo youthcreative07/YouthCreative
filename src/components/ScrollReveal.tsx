@@ -116,11 +116,11 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
     if (!node) return;
     const rootEl = rootRef?.current ?? null;
 
-    // Immediately show elements already within (or right next to) the viewport so initial scroll never stalls
+    // Immediately show elements already clearly inside the initial viewport
     const rect = node.getBoundingClientRect();
     const rootTopInitial = rootEl ? rootEl.getBoundingClientRect().top : 0;
     const rootBottomInitial = rootEl ? rootEl.getBoundingClientRect().bottom : window.innerHeight;
-    if (rect.top <= rootBottomInitial + 100 && rect.bottom >= rootTopInitial - 40) {
+    if (rect.top <= rootBottomInitial - 20 && rect.bottom >= rootTopInitial - 40) {
       isVisibleRef.current = true;
       setIsVisible(true);
       if (isCompactOrTouch || !bidirectional) return;
@@ -156,7 +156,7 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
       {
         root: rootEl,
         threshold: [0, enterThreshold],
-        rootMargin: isCompactOrTouch ? '120px 0px 120px 0px' : '64px 0px 64px 0px',
+        rootMargin: isCompactOrTouch ? '40px 0px 40px 0px' : '24px 0px 24px 0px',
       }
     );
 
@@ -164,11 +164,11 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
     return () => observer.disconnect();
   }, [rootRef, bidirectional, active, threshold, prefersReducedMotion, disableTransition, isCompactOrTouch]);
 
-  const effectiveDistance = isCompactOrTouch ? Math.min(18, distance) : distance;
+  const effectiveDistance = isCompactOrTouch ? Math.min(34, distance) : distance;
   const fromAbove = exitDirection === 'above';
   let hiddenTransform = fromAbove
-    ? `translate3d(0, -${Math.round(effectiveDistance * 0.78)}px, 0)`
-    : `translate3d(0, ${effectiveDistance}px, 0)`;
+    ? `translate3d(0, -${Math.round(effectiveDistance * 0.85)}px, 0) scale(0.96)`
+    : `translate3d(0, ${effectiveDistance}px, 0) scale(0.96)`;
   let hiddenClipPath: string | undefined;
   let visibleClipPath: string | undefined;
   const useBlur =
@@ -178,42 +178,40 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   switch (effectiveVariant) {
     case 'fade-up':
       hiddenTransform = fromAbove
-        ? `translate3d(0, -${Math.round(effectiveDistance * 0.78)}px, 0) scale(0.985)`
-        : `translate3d(0, ${effectiveDistance}px, 0) scale(0.985)`;
+        ? `translate3d(0, -${Math.round(effectiveDistance * 0.85)}px, 0) scale(0.96)`
+        : `translate3d(0, ${effectiveDistance}px, 0) scale(0.96)`;
       break;
     case 'fade-down':
-      hiddenTransform = fromAbove
-        ? `translate3d(0, -${effectiveDistance}px, 0) scale(0.985)`
-        : `translate3d(0, ${Math.round(effectiveDistance * 0.78)}px, 0) scale(0.985)`;
+      hiddenTransform = `translate3d(0, -${effectiveDistance}px, 0) scale(0.96)`;
       break;
     case 'fade-left':
-      hiddenTransform = `translate3d(-${Math.round(effectiveDistance * 1.05)}px, ${fromAbove ? -8 : 8}px, 0) scale(0.98)`;
+      hiddenTransform = `translate3d(-${Math.round(effectiveDistance * 1.15)}px, ${fromAbove ? -10 : 10}px, 0) scale(0.95)`;
       break;
     case 'fade-right':
-      hiddenTransform = `translate3d(${Math.round(effectiveDistance * 1.05)}px, ${fromAbove ? -8 : 8}px, 0) scale(0.98)`;
+      hiddenTransform = `translate3d(${Math.round(effectiveDistance * 1.15)}px, ${fromAbove ? -10 : 10}px, 0) scale(0.95)`;
       break;
     case 'zoom-soft':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(0.95)`;
+      hiddenTransform = `translate3d(0, ${fromAbove ? -24 : 28}px, 0) scale(0.9)`;
       break;
     case 'blur-focus':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(0.97)`;
+      hiddenTransform = `translate3d(0, ${fromAbove ? -20 : 24}px, 0) scale(0.95)`;
       break;
     case 'kinetic-reveal':
       hiddenTransform = isCompactOrTouch
-        ? `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(0.97)`
+        ? `translate3d(0, ${fromAbove ? -20 : 24}px, 0) scale(0.95)`
         : fromAbove
-          ? `translate3d(0, -${Math.round(effectiveDistance * 0.85)}px, 0) scale(0.96) rotateX(-6deg)`
-          : `translate3d(0, ${Math.round(effectiveDistance * 1.05)}px, 0) scale(0.96) rotateX(7deg)`;
+          ? `translate3d(0, -${Math.round(effectiveDistance * 0.9)}px, 0) scale(0.94) rotateX(-8deg)`
+          : `translate3d(0, ${Math.round(effectiveDistance * 1.1)}px, 0) scale(0.94) rotateX(8deg)`;
       break;
     case 'mask-slide':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -16 : 20}px, 0)`;
+      hiddenTransform = `translate3d(0, ${fromAbove ? -20 : 26}px, 0)`;
       if (!isCompactOrTouch) {
         hiddenClipPath = fromAbove ? 'inset(0% 0% 100% 0%)' : 'inset(100% 0% 0% 0%)';
         visibleClipPath = 'inset(0% 0% 0% 0%)';
       }
       break;
     case 'clip-curtain':
-      hiddenTransform = `translate3d(0, ${fromAbove ? -10 : 12}px, 0) scale(1.02)`;
+      hiddenTransform = `translate3d(0, ${fromAbove ? -14 : 18}px, 0) scale(1.03)`;
       if (!isCompactOrTouch) {
         hiddenClipPath = fromAbove
           ? 'inset(0% 0% 24% 0% round 14px)'
@@ -229,13 +227,13 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
       break;
   }
 
-  const editorialEase = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  const effectiveDelay = isVisible ? (isCompactOrTouch ? Math.min(delay, 90) : delay) : 0;
+  const editorialEase = 'cubic-bezier(0.16, 1, 0.3, 1)';
+  const effectiveDelay = isVisible ? (isCompactOrTouch ? Math.min(delay, 120) : delay) : 0;
   const effectiveDuration = isVisible
     ? isCompactOrTouch
-      ? Math.min(duration, 480)
-      : Math.min(duration, 650)
-    : 200;
+      ? Math.min(duration, 700)
+      : Math.min(duration, 950)
+    : 260;
 
   const animatedStyle: React.CSSProperties =
     prefersReducedMotion || disableTransition

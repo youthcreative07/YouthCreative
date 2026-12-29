@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Menu,
   MessageCircle,
   Search,
@@ -72,10 +74,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     [siteContent.pricing]
   );
 
-  // Order modal state
+  // Order modal & pricing feature expansion state
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [orderModalTheme, setOrderModalTheme] = useState(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
   const [orderModalPackage, setOrderModalPackage] = useState(defaultPackageName);
+  const [expandedPricingCards, setExpandedPricingCards] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (initialSection) {
@@ -274,7 +277,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <header
         ref={headerRef}
         data-scrolled="false"
-        className="group/nav sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2 sm:pt-2.5 pointer-events-none"
+        className="group/nav sticky top-0 z-40 px-3 sm:px-6 lg:px-8 pt-2 sm:pt-2.5 pointer-events-none animate-slide-down"
       >
         <div className="pointer-events-auto relative max-w-[1380px] w-full mx-auto rounded-2xl border border-[#DCE5F4]/90 bg-white/80 backdrop-blur-md ring-1 ring-inset ring-white/80 shadow-[0_8px_28px_-10px_rgba(25,45,115,0.12),0_2px_6px_-1px_rgba(25,45,115,0.05)] transition-[background-color,border-color,box-shadow] duration-300 group-data-[scrolled=true]/nav:bg-white/90 group-data-[scrolled=true]/nav:border-[#2352C4]/25 group-data-[scrolled=true]/nav:shadow-[0_14px_34px_-12px_rgba(25,45,115,0.18),0_4px_10px_-2px_rgba(35,82,196,0.08)] overflow-hidden">
         <div className="w-full px-4 sm:px-6 lg:px-7 h-14 sm:h-[60px] flex items-center justify-between gap-5">
@@ -437,7 +440,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <section className="relative overflow-hidden yc-hero-ambient border-b border-[#DCE5F4]">
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 lg:pt-8 lg:pb-11">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-            <div className="lg:col-span-5 flex flex-col justify-center space-y-4 animate-fade-up">
+            <div className="lg:col-span-5 flex flex-col justify-center space-y-4 animate-hero-left">
               <p
                 ref={heroEyebrowRef}
                 className="text-xs font-mono-data tracking-[0.22em] uppercase text-[#2352C4]"
@@ -500,7 +503,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 animate-fade-in">
+            <div className="lg:col-span-7 animate-hero-right">
               <div
                 ref={heroVisualRef}
                 className="w-full"
@@ -534,21 +537,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {siteContent.hero.showStats !== false && siteContent.hero.stats.length > 0 && (
             <div className="mt-6 pt-5 border-t border-[#DCE5F4]/80 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {siteContent.hero.stats.map((stat, idx) => (
-                <div
+                <ScrollReveal
                   key={`${stat.label}-${idx}`}
-                  className="group relative rounded-xl yc-elevated-card yc-elevated-card-interactive px-4 py-3 sm:px-5 sm:py-3.5 bg-gradient-to-b from-white to-[#F4F7FC]"
+                  variant={idx === 0 ? 'fade-left' : idx === 3 ? 'fade-right' : 'fade-up'}
+                  delay={idx * 100}
+                  duration={780}
+                  distance={44}
+                  bidirectional
                 >
-                  <span
-                    aria-hidden="true"
-                    className="block h-[2.5px] w-7 rounded-full bg-gradient-to-r from-[#192D73] to-[#2352C4] mb-2 transition-all duration-200 group-hover:w-10"
-                  />
-                  <p className="font-display text-2xl sm:text-[28px] leading-none font-semibold tracking-[-0.02em] text-[#0F1B3D] tabular-nums">
-                    {stat.value}
-                  </p>
-                  <p className="mt-1 text-xs leading-snug text-[#52607D]">
-                    {stat.label}
-                  </p>
-                </div>
+                  <div className="group relative h-full rounded-xl yc-elevated-card yc-elevated-card-interactive px-4 py-3 sm:px-5 sm:py-3.5 bg-gradient-to-b from-white to-[#F4F7FC]">
+                    <span
+                      aria-hidden="true"
+                      className="block h-[2.5px] w-7 rounded-full bg-gradient-to-r from-[#192D73] to-[#2352C4] mb-2 transition-all duration-200 group-hover:w-10"
+                    />
+                    <p className="font-display text-2xl sm:text-[28px] leading-none font-semibold tracking-[-0.02em] text-[#0F1B3D] tabular-nums">
+                      {stat.value}
+                    </p>
+                    <p className="mt-1 text-xs leading-snug text-[#52607D]">
+                      {stat.label}
+                    </p>
+                  </div>
+                </ScrollReveal>
               ))}
             </div>
           )}
@@ -557,9 +566,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Theme Catalog Section */}
       {siteContent.catalog.visible !== false && (
-      <section id="katalog" className="scroll-mt-24 border-t border-[#DCE5F4] bg-[#EEF3FB]/70">
+      <section id="katalog" className="scroll-mt-24 overflow-x-clip border-t border-[#DCE5F4] bg-[#EEF3FB]/70">
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12 space-y-5">
-          <ScrollReveal variant="fade-up" duration={520} distance={14} bidirectional={false}>
+          <ScrollReveal variant="fade-down" duration={820} distance={42} bidirectional>
             <div className="relative overflow-hidden rounded-2xl border border-[#DCE5F4] bg-gradient-to-br from-white via-white to-[#EEF3FB]/75 p-5 sm:p-6 lg:p-7 shadow-[0_16px_38px_-14px_rgba(25,45,115,0.13),0_4px_12px_-4px_rgba(35,82,196,0.07)] ring-1 ring-inset ring-white/90">
               <div
                 aria-hidden="true"
@@ -641,11 +650,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 return (
                   <ScrollReveal
                     key={theme.id}
-                    variant="fade-up"
-                    delay={(idx % 3) * 80}
-                    duration={520}
-                    distance={14}
-                    bidirectional={false}
+                    variant={idx % 3 === 0 ? 'fade-left' : idx % 3 === 1 ? 'fade-up' : 'fade-right'}
+                    delay={(idx % 3) * 110}
+                    duration={820}
+                    distance={48}
+                    bidirectional
                   >
                     <article className="flex flex-col gap-2 w-full">
                       <ThemeMockupSpread
@@ -721,9 +730,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Pricing Section — Driven Live by siteContent.pricing */}
       {siteContent.pricing.visible !== false && activePackages.length > 0 && (
-      <section id="harga" className="scroll-mt-24 border-t border-[#DCE5F4] bg-[#F8FAFC]">
+      <section id="harga" className="scroll-mt-24 overflow-x-clip border-t border-[#DCE5F4] bg-[#F8FAFC]">
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12">
-          <ScrollReveal variant="fade-up" duration={700} distance={24} bidirectional>
+          <ScrollReveal variant="fade-down" duration={820} distance={42} bidirectional>
             <div className="relative overflow-hidden rounded-2xl border border-[#DCE5F4] bg-gradient-to-br from-white via-white to-[#EEF3FB]/75 p-5 sm:p-6 lg:p-7 mb-6 lg:mb-8 shadow-[0_16px_38px_-14px_rgba(25,45,115,0.13),0_4px_12px_-4px_rgba(35,82,196,0.07)] ring-1 ring-inset ring-white/90">
               <div
                 aria-hidden="true"
@@ -753,29 +762,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </ScrollReveal>
 
           <div
-            className={`grid gap-4 lg:gap-5 mx-auto items-stretch ${
+            className={`grid gap-4 lg:gap-6 mx-auto items-start ${
               activePackages.length === 1
                 ? 'grid-cols-1 max-w-md'
                 : activePackages.length === 2
                 ? 'grid-cols-1 md:grid-cols-2 max-w-4xl'
-                : 'grid-cols-1 lg:grid-cols-3 max-w-6xl'
+                : 'grid-cols-1 lg:grid-cols-3 w-full'
             }`}
           >
             {activePackages.map((pkg, idx) => {
               const displayBadge = pkg.badge.trim();
               const displayNormalPrice = pkg.normalPriceLabel.trim();
+              const PREVIEW_LIMIT = 5;
+              const isExpanded = Boolean(expandedPricingCards[pkg.slot]);
+              const initialFeatures = pkg.features.slice(0, PREVIEW_LIMIT);
+              const extraFeatures = pkg.features.slice(PREVIEW_LIMIT);
+              const hasExtraFeatures = extraFeatures.length > 0;
 
               return (
                 <ScrollReveal
                   key={pkg.slot}
-                  variant="fade-up"
-                  delay={idx * 75}
-                  duration={720}
-                  distance={28}
+                  variant={idx === 0 ? 'fade-left' : idx === 2 ? 'fade-right' : 'zoom-soft'}
+                  delay={idx * 120}
+                  duration={850}
+                  distance={54}
                   bidirectional
                 >
                   <div
-                    className={`h-full rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-4 transition-all duration-200 hover:-translate-y-0.5 relative ${
+                    className={`rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5 transition-all duration-200 hover:-translate-y-0.5 relative ${
                       pkg.isDarkLuxury
                         ? 'bg-gradient-to-b from-[#0F1B3D] to-[#192D73] text-white border border-[#2352C4]/35 shadow-[0_14px_34px_-8px_rgba(15,27,61,0.34)]'
                         : pkg.isBestSeller
@@ -784,11 +798,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     }`}
                   >
                     {/* Top Package Details */}
-                    <div className="space-y-3.5">
+                    <div className="space-y-4">
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center justify-between gap-2 text-xs h-7">
                           <span
-                            className={`font-mono-data tracking-wider ${
+                            className={`font-mono-data tracking-wider truncate ${
                               pkg.isDarkLuxury ? 'text-[#9DBBF8]' : 'text-[#2352C4]'
                             }`}
                           >
@@ -796,7 +810,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           </span>
                           {displayBadge && (
                             <span
-                              className={`px-2 py-0.5 rounded-md font-semibold tracking-wide ${
+                              className={`px-2 py-0.5 rounded-md font-semibold tracking-wide whitespace-nowrap shrink-0 ${
                                 pkg.isDarkLuxury
                                   ? 'bg-white/12 text-[#DCE8FF] border border-white/15'
                                   : 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white'
@@ -807,18 +821,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           )}
                         </div>
 
-                        <h3 className="font-display text-3xl font-medium tracking-[-0.02em]">
+                        <h3 className="font-display text-3xl font-medium tracking-[-0.02em] leading-tight">
                           {pkg.name}
                         </h3>
 
-                        <div className="pt-1 space-y-1 tabular-nums">
-                          <div className="flex items-baseline gap-2.5 flex-wrap">
-                            <span className="font-mono-data text-3xl font-semibold tracking-tight">
+                        <div className="pt-1 space-y-1 tabular-nums min-h-[62px]">
+                          <div className="flex items-baseline gap-2 flex-wrap">
+                            <span className="font-mono-data text-2xl xl:text-[28px] font-semibold tracking-tight whitespace-nowrap">
                               {pkg.priceLabel}
                             </span>
                             {displayNormalPrice && (
                               <span
-                                className={`font-mono-data text-xs line-through ${
+                                className={`font-mono-data text-xs line-through whitespace-nowrap ${
                                   pkg.isDarkLuxury ? 'text-[#95A7CB]' : 'text-[#52607D]/65'
                                 }`}
                               >
@@ -827,7 +841,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             )}
                             {pkg.hasPromo && pkg.discountPercent > 0 && (
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide ${
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide whitespace-nowrap ${
                                   pkg.isDarkLuxury
                                     ? 'bg-white/15 text-[#DCE8FF]'
                                     : 'bg-[#EEF3FB] text-[#2352C4] border border-[#2352C4]/20'
@@ -839,7 +853,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           </div>
                           {pkg.hasPromo && pkg.savings > 0 && (
                             <p
-                              className={`text-[11px] font-medium ${
+                              className={`text-[11px] font-medium leading-tight ${
                                 pkg.isDarkLuxury ? 'text-[#9DBBF8]' : 'text-[#2352C4]'
                               }`}
                             >
@@ -850,7 +864,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
 
                       <p
-                        className={`text-sm leading-relaxed ${
+                        className={`text-sm leading-[22px] min-h-[46px] ${
                           pkg.isDarkLuxury ? 'text-[#CBD7F0]' : 'text-[#52607D]'
                         }`}
                       >
@@ -858,12 +872,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </p>
 
                       <div
-                        className={`border-t pt-3.5 space-y-2 ${
+                        className={`border-t pt-3.5 space-y-2.5 ${
                           pkg.isDarkLuxury ? 'border-white/15' : 'border-[#DCE5F4]'
                         }`}
                       >
-                        <ul className="space-y-1.5 text-[13px] leading-snug">
-                          {pkg.features.map((feat, fIdx) => (
+                        <div className="flex items-center justify-between gap-2 h-5">
+                          <span
+                            className={`text-[11px] font-semibold uppercase tracking-[0.12em] ${
+                              pkg.isDarkLuxury ? 'text-[#9DBBF8]' : 'text-[#2352C4]'
+                            }`}
+                          >
+                            Termasuk Fitur
+                          </span>
+                          <span
+                            className={`text-[11px] font-mono-data whitespace-nowrap ${
+                              pkg.isDarkLuxury ? 'text-[#CBD7F0]/80' : 'text-[#52607D]'
+                            }`}
+                          >
+                            {pkg.features.length} fitur
+                          </span>
+                        </div>
+
+                        <ul className="space-y-2 text-[13px] leading-snug lg:min-h-[156px]">
+                          {initialFeatures.map((feat, fIdx) => (
                             <li key={`${feat}-${fIdx}`} className="flex items-start gap-2.5">
                               <Check
                                 className={`w-4 h-4 mt-0.5 shrink-0 ${
@@ -880,6 +911,70 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             </li>
                           ))}
                         </ul>
+
+                        {isExpanded && hasExtraFeatures && (
+                          <ul
+                            className={`space-y-2 text-[13px] leading-snug pt-2 border-t border-dashed animate-fade-in ${
+                              pkg.isDarkLuxury ? 'border-white/15' : 'border-[#DCE5F4]'
+                            }`}
+                          >
+                            {extraFeatures.map((feat, fIdx) => (
+                              <li key={`${feat}-extra-${fIdx}`} className="flex items-start gap-2.5">
+                                <Check
+                                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                                    pkg.isDarkLuxury ? 'text-[#89B0FF]' : 'text-[#2352C4]'
+                                  }`}
+                                />
+                                <span
+                                  className={
+                                    pkg.isDarkLuxury ? 'text-[#EEF3FB]' : 'text-[#0F1B3D]'
+                                  }
+                                >
+                                  {feat}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        <div className="pt-1 lg:min-h-[38px] flex items-center">
+                          {hasExtraFeatures ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedPricingCards((prev) => ({
+                                  ...prev,
+                                  [pkg.slot]: !prev[pkg.slot],
+                                }))
+                              }
+                              aria-expanded={isExpanded}
+                              className={`w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
+                                pkg.isDarkLuxury
+                                  ? 'border-white/15 bg-white/8 text-[#DCE8FF] hover:bg-white/15'
+                                  : 'border-[#DCE5F4] bg-[#F8FAFC] text-[#192D73] hover:bg-[#EEF3FB] hover:border-[#2352C4]/35'
+                              }`}
+                            >
+                              <span>
+                                {isExpanded
+                                  ? 'Tutup fitur lainnya'
+                                  : `Lihat ${extraFeatures.length} fitur lainnya`}
+                              </span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                            </button>
+                          ) : (
+                            <span
+                              className={`text-[11px] font-medium ${
+                                pkg.isDarkLuxury ? 'text-[#9DBBF8]/75' : 'text-[#52607D]/80'
+                              }`}
+                            >
+                              Semua fitur utama sudah tercantum
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -912,39 +1007,43 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           {/* Payment Trust Strip */}
-          <div className="mt-8 pt-6 border-t border-[#DCE5F4] flex flex-col md:flex-row items-center justify-between gap-4">
-            <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 text-center sm:text-left">
-              <span className="text-xs font-semibold text-[#0F1B3D] tracking-wide uppercase">
-                Metode Pembayaran
-              </span>
-              <span className="hidden sm:inline text-[#DCE5F4]">•</span>
-              <p className="text-xs text-[#52607D]">
-                Tersedia sistem DP &amp; Pelunasan • Konfirmasi cepat via WhatsApp
-              </p>
-            </div>
+          <ScrollReveal variant="fade-up" duration={800} distance={40} delay={120} bidirectional>
+            <div className="mt-6 rounded-2xl border border-[#DCE5F4] bg-gradient-to-br from-white via-white to-[#EEF3FB]/75 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_12px_30px_-12px_rgba(25,45,115,0.12),0_3px_10px_-3px_rgba(35,82,196,0.06)] ring-1 ring-inset ring-white/90 flex flex-col md:flex-row items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 text-center sm:text-left">
+                <span className="text-xs font-semibold text-[#0F1B3D] tracking-wide uppercase whitespace-nowrap">
+                  Metode Pembayaran
+                </span>
+                <span className="hidden sm:inline text-[#DCE5F4]" aria-hidden="true">
+                  •
+                </span>
+                <p className="text-xs text-[#52607D] leading-snug">
+                  Tersedia sistem DP &amp; Pelunasan • Konfirmasi cepat via WhatsApp
+                </p>
+              </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {(siteContent.paymentMethods?.length ? siteContent.paymentMethods : DEFAULT_PAYMENT_METHODS)
-                .filter((m) => m.active !== false && m.name.trim().length > 0)
-                .map((m) => (
-                  <div
-                    key={m.id || m.name}
-                    className="px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-[#52607D] text-xs font-semibold tracking-wide hover:text-[#2352C4] hover:border-[#2352C4]/40 hover:bg-[#EEF3FB] transition-all duration-200 select-none shadow-xs"
-                  >
-                    {m.name}
-                  </div>
-                ))}
+              <div className="flex flex-wrap items-center justify-center md:justify-end gap-1.5">
+                {(siteContent.paymentMethods?.length ? siteContent.paymentMethods : DEFAULT_PAYMENT_METHODS)
+                  .filter((m) => m.active !== false && m.name.trim().length > 0)
+                  .map((m) => (
+                    <div
+                      key={m.id || m.name}
+                      className="px-2.5 py-1 rounded-lg border border-[#DCE5F4] bg-[#F8FAFC] text-[#52607D] text-xs font-semibold tracking-wide hover:text-[#2352C4] hover:border-[#2352C4]/40 hover:bg-[#EEF3FB] transition-all duration-200 select-none"
+                    >
+                      {m.name}
+                    </div>
+                  ))}
+              </div>
             </div>
-          </div>
+          </ScrollReveal>
         </div>
       </section>
       )}
 
       {/* Section: Post-Order Client Guide ("Sudah Memesan? Kelola Undangan Anda") */}
       {siteContent.clientGuide?.visible !== false && (
-      <section className="border-t border-[#DCE5F4] bg-[#EEF3FB]/85">
+      <section className="overflow-x-clip border-t border-[#DCE5F4] bg-[#EEF3FB]/85">
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12">
-          <ScrollReveal variant="fade-up" duration={680} distance={22} bidirectional>
+          <ScrollReveal variant="fade-left" duration={800} distance={46} bidirectional>
             <div className="max-w-2xl space-y-1.5 mb-5 lg:mb-6">
               <p className="text-[11px] font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
                 {siteContent.clientGuide?.eyebrow || 'Sudah Memesan? Kelola Undangan Anda'}
@@ -953,35 +1052,41 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {siteContent.clientGuide?.heading || 'Sudah Memesan? Atur Tamu dengan Mudah.'}
               </h2>
             </div>
+          </ScrollReveal>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
-              {(siteContent.clientGuide?.steps && siteContent.clientGuide.steps.length > 0
-                ? siteContent.clientGuide.steps
-                : [
-                    {
-                      id: 'cg-1',
-                      num: '01',
-                      title: 'Terima Akses via WhatsApp',
-                      desc: 'Setelah undangan aktif, admin mengirimkan akun login atau Magic Link pribadi.',
-                    },
-                    {
-                      id: 'cg-2',
-                      num: '02',
-                      title: 'Sebar Link Personal',
-                      desc: 'Masuk ke panel untuk menambah nama tamu otomatis (?to=) dan salin pesan WhatsApp.',
-                    },
-                    {
-                      id: 'cg-3',
-                      num: '03',
-                      title: 'Pantau RSVP Real-Time',
-                      desc: 'Lihat konfirmasi kehadiran, doa restu, dan akses QR check-in di hari H.',
-                    },
-                  ]
-              ).map((step) => (
-                <div
-                  key={step.id || step.num}
-                  className="group relative rounded-xl yc-elevated-card yc-elevated-card-interactive bg-gradient-to-b from-white to-[#F4F7FC] p-4 sm:p-5 space-y-2"
-                >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
+            {(siteContent.clientGuide?.steps && siteContent.clientGuide.steps.length > 0
+              ? siteContent.clientGuide.steps
+              : [
+                  {
+                    id: 'cg-1',
+                    num: '01',
+                    title: 'Terima Akses via WhatsApp',
+                    desc: 'Setelah undangan aktif, admin mengirimkan akun login atau Magic Link pribadi.',
+                  },
+                  {
+                    id: 'cg-2',
+                    num: '02',
+                    title: 'Sebar Link Personal',
+                    desc: 'Masuk ke panel untuk menambah nama tamu otomatis (?to=) dan salin pesan WhatsApp.',
+                  },
+                  {
+                    id: 'cg-3',
+                    num: '03',
+                    title: 'Pantau RSVP Real-Time',
+                    desc: 'Lihat konfirmasi kehadiran, doa restu, dan akses QR check-in di hari H.',
+                  },
+                ]
+            ).map((step, idx) => (
+              <ScrollReveal
+                key={step.id || step.num}
+                variant={idx % 3 === 0 ? 'fade-left' : idx % 3 === 1 ? 'fade-up' : 'fade-right'}
+                delay={idx * 120}
+                duration={820}
+                distance={48}
+                bidirectional
+              >
+                <div className="group relative h-full rounded-xl yc-elevated-card yc-elevated-card-interactive bg-gradient-to-b from-white to-[#F4F7FC] p-4 sm:p-5 space-y-2">
                   <span
                     aria-hidden="true"
                     className="block h-[2.5px] w-7 rounded-full bg-gradient-to-r from-[#192D73] to-[#2352C4] mb-1 transition-all duration-200 group-hover:w-10"
@@ -996,9 +1101,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     {step.desc}
                   </p>
                 </div>
-              ))}
-            </div>
+              </ScrollReveal>
+            ))}
+          </div>
 
+          <ScrollReveal variant="fade-up" duration={780} distance={34} delay={160} bidirectional>
             <div className="mt-6 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
               <a
                 href="/client-admin"
@@ -1029,8 +1136,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       )}
 
       {/* Footer — Strictly client navigation (no admin links) */}
-      <footer className="border-t border-[#DCE5F4] bg-white">
-        <ScrollReveal variant="fade-up" duration={680} distance={20} bidirectional>
+      <footer className="overflow-x-clip border-t border-[#DCE5F4] bg-white">
+        <ScrollReveal variant="fade-up" duration={760} distance={32} bidirectional>
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-5 sm:py-6 flex flex-col md:flex-row items-center justify-between gap-2.5 md:gap-4 text-center md:text-left">
           <div className="w-full md:w-auto flex flex-col md:flex-row items-center justify-center md:justify-start gap-1.5 md:gap-3 md:max-w-md min-w-0">
             {siteContent.studioLogoUrl?.trim() && !logoImgFailed ? (

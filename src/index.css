@@ -107,11 +107,44 @@
 @keyframes yc-fade-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 18px, 0);
+    transform: translate3d(0, 36px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes yc-slide-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes yc-hero-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-52px, 0, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes yc-hero-right {
+  from {
+    opacity: 0;
+    transform: translate3d(52px, 0, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -127,7 +160,7 @@
 @keyframes yc-scale-in {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.94);
   }
   to {
     opacity: 1;
@@ -199,15 +232,27 @@
 }
 
 .animate-fade-up {
-  animation: yc-fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: yc-fade-up 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-slide-down {
+  animation: yc-slide-down 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hero-left {
+  animation: yc-hero-left 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-hero-right {
+  animation: yc-hero-right 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
 }
 
 .animate-fade-in {
-  animation: yc-fade-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: yc-fade-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-scale-in {
-  animation: yc-scale-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: yc-scale-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-spin-slow {
