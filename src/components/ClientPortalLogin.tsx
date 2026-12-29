@@ -182,7 +182,9 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
     }
 
     if (!isSupabaseConfigured || !supabase) {
-      setErrorMsg('Autentikasi portal belum dikonfigurasi di server production.');
+      setErrorMsg(
+        'Koneksi Supabase belum aktif. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diisi dengan nilai asli proyek Anda.'
+      );
       return;
     }
 

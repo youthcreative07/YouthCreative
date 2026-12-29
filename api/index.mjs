@@ -227,6 +227,42 @@ function resolveServerSupabaseAnonKey() {
   ]);
 }
 
+function describeServerSupabaseMissingError({ requireServiceRole = true } = {}) {
+  const urlInfo = resolveServerSupabaseUrlInfo();
+  const serviceKey = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  const anonKey = resolveServerSupabaseAnonKey();
+  const missing = [];
+
+  if (!urlInfo.valid) {
+    if (urlInfo.reason === 'placeholder') {
+      missing.push('VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL (masih nilai contoh)');
+    } else if (urlInfo.reason === 'missing_protocol') {
+      missing.push('VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL (harus diawali https://)');
+    } else if (urlInfo.reason === 'invalid_url') {
+      missing.push('VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL (format URL tidak valid)');
+    } else {
+      missing.push('VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL');
+    }
+  }
+
+  if (requireServiceRole) {
+    if (!serviceKey || serviceKey.includes('your-supabase')) {
+      missing.push('SUPABASE_SERVICE_ROLE_KEY');
+    }
+  } else {
+    const hasService = Boolean(serviceKey && !serviceKey.includes('your-supabase'));
+    const hasAnon = Boolean(anonKey && !anonKey.includes('your-supabase-anon-key'));
+    if (!hasService && !hasAnon) {
+      missing.push('VITE_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY atau SUPABASE_SERVICE_ROLE_KEY');
+    }
+  }
+
+  if (missing.length === 0) {
+    return 'Konfigurasi server Supabase belum aktif di environment.';
+  }
+  return `Konfigurasi server Supabase belum lengkap: ${missing.join(' dan ')}.`;
+}
+
 function getServerSupabase() {
   const urlInfo = resolveServerSupabaseUrlInfo();
   const serviceKey = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
@@ -846,7 +882,7 @@ async function resolveAuthorizedClientEvent(req, res) {
   if (!supabaseAdmin) {
     res.status(503).json({
       unconfigured: true,
-      error: 'Konfigurasi server Supabase belum tersedia.',
+      error: describeServerSupabaseMissingError({ requireServiceRole: true }),
     });
     return null;
   }
@@ -1703,7 +1739,7 @@ export function createApiApp() {
     if (!supabaseAdmin) {
       res.status(503).json({
         unconfigured: true,
-        error: 'Konfigurasi server Supabase (SUPABASE_SERVICE_ROLE_KEY) belum aktif di environment.',
+        error: describeServerSupabaseMissingError({ requireServiceRole: true }),
       });
       return;
     }
@@ -1785,7 +1821,10 @@ export function createApiApp() {
   app.get('/api/client/my-event', async (req, res) => {
     const supabaseAdmin = getAdminWriteSupabase(req);
     if (!supabaseAdmin) {
-      res.status(503).json({ unconfigured: true, error: 'Konfigurasi Supabase belum aktif.' });
+      res.status(503).json({
+        unconfigured: true,
+        error: describeServerSupabaseMissingError({ requireServiceRole: false }),
+      });
       return;
     }
     const authHeader = req.headers.authorization;
@@ -1844,7 +1883,10 @@ export function createApiApp() {
   app.get('/api/client/kelola/event', async (req, res) => {
     const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
     if (!supabaseAdmin) {
-      res.status(503).json({ unconfigured: true, error: 'Konfigurasi Supabase belum aktif.' });
+      res.status(503).json({
+        unconfigured: true,
+        error: describeServerSupabaseMissingError({ requireServiceRole: false }),
+      });
       return;
     }
     const slug = typeof req.query?.slug === 'string' ? req.query.slug.trim() : '';
@@ -1873,7 +1915,10 @@ export function createApiApp() {
   app.post('/api/client/kelola/update', async (req, res) => {
     const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
     if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Konfigurasi Supabase belum aktif.' });
+      res.status(503).json({
+        ok: false,
+        error: describeServerSupabaseMissingError({ requireServiceRole: false }),
+      });
       return;
     }
     const slug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
@@ -2033,7 +2078,10 @@ export function createApiApp() {
     if (kelolaSlug && kelolaKey) {
       const supabaseAdmin = getServerSupabase();
       if (!supabaseAdmin) {
-        res.status(503).json({ unconfigured: true, error: 'Konfigurasi server Supabase belum aktif.' });
+        res.status(503).json({
+          unconfigured: true,
+          error: describeServerSupabaseMissingError({ requireServiceRole: true }),
+        });
         return;
       }
       const resolved = await resolveKelolaAuthorizedEvent(supabaseAdmin, kelolaSlug, kelolaKey);
