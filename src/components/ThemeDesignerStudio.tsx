@@ -46,7 +46,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { ANIMATION_LABEL_MAP } from '../data/seed';
+import { ANIMATION_LABEL_MAP, SEED_DATABASE } from '../data/seed';
 import { getDefaultThemeStationery } from '../lib/themeStationery';
 import type {
   BlockTransform,
@@ -91,7 +91,12 @@ import { ElementAnimationEditor } from './ElementAnimationEditor';
 import { FEATURE_WIDGET_CATALOG } from './FeatureWidgetView';
 import { InvitationView } from './InvitationView';
 import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
-import { hasRealCanvasOverrides, isCoreThemeId } from './themes/themeRegistry';
+import {
+  CORE_THEMES,
+  hasRealCanvasOverrides,
+  isCoreThemeId,
+  syncThemesWithCore,
+} from './themes/themeRegistry';
 
 interface ThemeDesignerStudioProps {
   existingThemes: ThemeTemplate[];
@@ -132,68 +137,12 @@ const FONT_OPTIONS = [
   { label: 'JetBrains Mono (Monospace)', value: 'JetBrains Mono, monospace' },
 ];
 
-const QUICK_PALETTES: Array<{ label: string; palette: ThemePalette }> = [
-  {
-    label: 'Jawa Keraton',
-    palette: {
-      bg: '#F7F1E5',
-      surface: '#FFFDF8',
-      surfaceAlt: '#EFE6D5',
-      text: '#3B281B',
-      muted: '#7A634E',
-      border: '#D8C39E',
-      accent: '#A67C37',
-      accentInk: '#FFFDF8',
-      coverOverlay: 'linear-gradient(to top, rgba(247,241,229,0.92) 0%, rgba(247,241,229,0.4) 50%, transparent 100%)',
-      isDark: false,
-    },
-  },
-  {
-    label: 'Betawi Gading',
-    palette: {
-      bg: '#F6F1E8',
-      surface: '#FFFDF9',
-      surfaceAlt: '#ECE3D5',
-      text: '#4A1A21',
-      muted: '#7C5C58',
-      border: '#D6C2AA',
-      accent: '#6E1D28',
-      accentInk: '#FFFBF5',
-      coverOverlay: 'linear-gradient(to top, rgba(246,241,232,0.92) 0%, rgba(246,241,232,0.38) 50%, transparent 100%)',
-      isDark: false,
-    },
-  },
-  {
-    label: 'Botani Rose',
-    palette: {
-      bg: '#F9F5EE',
-      surface: '#FFFFFF',
-      surfaceAlt: '#F1EAE0',
-      text: '#3A332D',
-      muted: '#7D7168',
-      border: '#DED0BC',
-      accent: '#A66E78',
-      accentInk: '#FFFFFF',
-      coverOverlay: 'linear-gradient(to top, rgba(249,245,238,0.92) 0%, rgba(249,245,238,0.4) 50%, transparent 100%)',
-      isDark: false,
-    },
-  },
-  {
-    label: 'Starlight Navy',
-    palette: {
-      bg: '#0F1D33',
-      surface: '#162742',
-      surfaceAlt: '#1E3252',
-      text: '#F7F2E8',
-      muted: '#B2BDCF',
-      border: '#C7A463',
-      accent: '#D4AF6A',
-      accentInk: '#0F1D33',
-      coverOverlay: 'linear-gradient(to top, rgba(15,29,51,0.95) 0%, rgba(15,29,51,0.5) 50%, rgba(15,29,51,0.2) 100%)',
-      isDark: true,
-    },
-  },
-];
+const QUICK_PALETTES: Array<{ label: string; palette: ThemePalette }> = CORE_THEMES.map(
+  (theme) => ({
+    label: theme.name,
+    palette: structuredClone(theme.palette),
+  })
+);
 
 const STICKER_PRESETS = ['✦', '❖', '❀', '✧', '♡', '◈', '☾', '★', '❦', '❊', '❖', '❂'];
 const DIVIDER_PRESETS = ['─── ✦ ───', '═══ ❖ ═══', '· · · ◈ · · ·', '—— ♡ ——', '──────────'];
@@ -374,7 +323,18 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   onBackToAdmin,
   onNavigateHome,
 }) => {
-  const firstTheme = existingThemes[0];
+  const syncedThemes = useMemo(
+    () => syncThemesWithCore(existingThemes),
+    [existingThemes]
+  );
+  const previewInvitations = useMemo(
+    () =>
+      existingInvitations.length > 0
+        ? existingInvitations
+        : SEED_DATABASE.invitations,
+    [existingInvitations]
+  );
+  const firstTheme = syncedThemes[0];
   const makeFallbackTheme = (): ThemeTemplate => ({
     id: `theme-custom-${Date.now()}`,
     name: 'Tema Kustom Baru',
@@ -382,10 +342,10 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     priceBasic: 150000,
     priceExclusive: 299000,
     description: '',
-    thumbnail: '',
-    swatches: ['#F9F5EE', '#A66E78', '#3A332D'],
-    palette: QUICK_PALETTES[2].palette,
-    sampleSlug: existingInvitations[0]?.slug ?? 'dimas-nadia',
+    thumbnail: CORE_THEMES[0].thumbnail,
+    swatches: [...CORE_THEMES[0].swatches],
+    palette: structuredClone(CORE_THEMES[0].palette),
+    sampleSlug: previewInvitations[0]?.slug ?? 'dimas-nadia',
     typographyStyle: 'serif-clean',
     animationPreset: 'gold-dust',
     motionLevel: 'Dinamis',
@@ -453,8 +413,8 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const initialMatchedInv =
-    existingInvitations.find((inv) => inv.slug === (firstTheme?.sampleSlug ?? '')) ??
-    existingInvitations[0] ??
+    previewInvitations.find((inv) => inv.slug === (firstTheme?.sampleSlug ?? '')) ??
+    previewInvitations[0] ??
     null;
   const [selectedInvSlug, setSelectedInvSlug] = useState<string>(initialMatchedInv?.slug ?? '');
   const [originalInvSlug, setOriginalInvSlug] = useState<string | undefined>(initialMatchedInv?.slug);
@@ -507,18 +467,18 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const syncInvitationBySlug = useCallback(
     (slug?: string) => {
       const matched =
-        existingInvitations.find((inv) => inv.slug === slug) ??
-        existingInvitations[0] ??
+        previewInvitations.find((inv) => inv.slug === slug) ??
+        previewInvitations[0] ??
         null;
       setSelectedInvSlug(matched?.slug ?? '');
       setOriginalInvSlug(matched?.slug);
       setInvDraft(matched ? structuredClone(matched) : null);
     },
-    [existingInvitations]
+    [previewInvitations]
   );
 
   const handleSelectTheme = (themeId: string) => {
-    const target = existingThemes.find((t) => t.id === themeId);
+    const target = syncedThemes.find((t) => t.id === themeId);
     if (!target) return;
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${target.id}|${target.updatedAt ?? ''}|${target.name}`;
@@ -541,10 +501,10 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   };
 
   useEffect(() => {
-    if (existingThemes.length === 0) return;
-    const matched = existingThemes.find((t) => t.id === selectedThemeId);
+    if (syncedThemes.length === 0) return;
+    const matched = syncedThemes.find((t) => t.id === selectedThemeId);
     if (!matched) {
-      const next = existingThemes[0];
+      const next = syncedThemes[0];
       isDirtyRef.current = false;
       lastSyncedThemeSigRef.current = `${next.id}|${next.updatedAt ?? ''}|${next.name}`;
       setSelectedThemeId(next.id);
@@ -569,23 +529,23 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
           : 'canvas'
       );
     }
-  }, [existingThemes, selectedThemeId, syncInvitationBySlug]);
+  }, [syncedThemes, selectedThemeId, syncInvitationBySlug]);
 
   useEffect(() => {
     if (isDirtyRef.current || !selectedInvSlug) return;
-    const matchedInv = existingInvitations.find((inv) => inv.slug === selectedInvSlug);
+    const matchedInv = previewInvitations.find((inv) => inv.slug === selectedInvSlug);
     if (!matchedInv) return;
     if (invDraft && matchedInv.updatedAt && matchedInv.updatedAt !== invDraft.updatedAt) {
       setInvDraft(structuredClone(matchedInv));
     }
-  }, [existingInvitations, selectedInvSlug, invDraft]);
+  }, [previewInvitations, selectedInvSlug, invDraft]);
 
   const activeInvitation = useMemo(
     () =>
-      existingInvitations.find((inv) => inv.slug === (selectedInvSlug || draft.sampleSlug)) ??
-      existingInvitations[0] ??
+      previewInvitations.find((inv) => inv.slug === (selectedInvSlug || draft.sampleSlug)) ??
+      previewInvitations[0] ??
       null,
-    [existingInvitations, selectedInvSlug, draft.sampleSlug]
+    [previewInvitations, selectedInvSlug, draft.sampleSlug]
   );
   const effectiveInvitation = invDraft ?? activeInvitation;
 
@@ -1761,7 +1721,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             className="max-w-[180px] sm:max-w-[230px] px-2.5 py-1.5 rounded-lg bg-[#1e2228] border border-[#353b44] text-xs font-medium text-white focus:outline-none focus:border-[#00c4cc] cursor-pointer"
             aria-label="Pilih tema untuk diedit"
           >
-            {existingThemes.map((t) => (
+            {syncedThemes.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.category})
               </option>
@@ -5378,7 +5338,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                   />
                 </div>
               </div>
-              {existingInvitations.length > 0 && (
+              {previewInvitations.length > 0 && (
                 <div className="space-y-1 pt-2 border-t border-[#32363e]">
                   <label className="text-[11px] text-[#aeb4bc]">Contoh Data Undangan</label>
                   <select
@@ -5390,7 +5350,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                     }}
                     className="w-full px-2 py-2 rounded-lg bg-[#26282c] border border-[#353941] text-xs text-white"
                   >
-                    {existingInvitations.map((inv) => (
+                    {previewInvitations.map((inv) => (
                       <option key={inv.id} value={inv.slug}>
                         /{inv.slug} — {inv.groom.nickname} &amp; {inv.bride.nickname}
                       </option>

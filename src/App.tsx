@@ -1168,8 +1168,8 @@ export default function App() {
     return (
       <ThemeDesignerStudio
         fullViewport
-        existingThemes={db.themes}
-        existingInvitations={db.invitations}
+        existingThemes={syncThemesWithCore(db.themes)}
+        existingInvitations={db.invitations.length > 0 ? db.invitations : SEED_DATABASE.invitations}
         onSaveTheme={handleSaveTheme}
         onSaveInvitation={handleSaveInvitation}
         onSetAsHeroMockup={async (theme) => {

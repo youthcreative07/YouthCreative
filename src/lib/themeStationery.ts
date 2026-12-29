@@ -71,10 +71,13 @@ const STATIONERY_MAP: Record<StationeryVariant, ThemeStationery> = {
 export function getDefaultThemeStationery(theme: ThemeTemplate): ThemeStationery {
   if (theme.id === 'kintsugi-obsidian') return STATIONERY_MAP.starlight;
   if (theme.id === 'kintsugi-ivory') return { ...STATIONERY_MAP.floral, coverEyebrow: 'The Royal Wedding of' };
+  if (theme.id === 'kintsugi-jawa') return STATIONERY_MAP.jawa;
   if (theme.id === 'dalkom-sage') return STATIONERY_MAP.floral;
   if (theme.id === 'dalkom-terracotta') return { ...STATIONERY_MAP.floral, coverEyebrow: 'Save The Date' };
+  if (theme.id === 'dalkom-jawa') return STATIONERY_MAP.jawa;
   if (theme.id === 'sora-minimal') return { ...STATIONERY_MAP.floral, coverEyebrow: 'The Wedding Celebration of' };
   if (theme.id === 'sora-cloud') return { ...STATIONERY_MAP.floral, coverEyebrow: 'Wedding Invitation' };
+  if (theme.id === 'sora-jawa') return STATIONERY_MAP.jawa;
 
   const lowerName = theme.name.toLowerCase();
   if (lowerName.includes('obsidian') || theme.palette.isDark) return STATIONERY_MAP.starlight;
