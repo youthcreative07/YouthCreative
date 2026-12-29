@@ -79,7 +79,7 @@ interface SiteContentEditorProps {
 
 type EditorSection = 'brand' | 'hero' | 'catalog' | 'pricing' | 'guide' | 'footer';
 
-const THEME_CATEGORIES: ThemeCategory[] = ['Minimalis', 'Adat', 'Animasi', 'Modern', 'Luxury'];
+const THEME_CATEGORIES: ThemeCategory[] = ['Sora', 'Dalkom', 'Kintsugi'];
 const MOTION_LEVELS: ThemeMotionLevel[] = ['Tenang', 'Dinamis', 'Kaya Animasi'];
 const COVER_VARIANTS: ThemeCoverVariant[] = [
   'arch', 'oval', 'double-frame', 'minimal-line', 'heritage-gate',
@@ -1713,7 +1713,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 <label className="block text-xs text-[#52607D]">Kategori Filter yang Ditampilkan</label>
                 <div className="flex flex-wrap gap-2">
                   {THEME_CATEGORIES.map((cat) => {
-                    const currentCats = draft.catalog.filterCategories ?? ['Minimalis', 'Adat', 'Animasi'];
+                    const currentCats = draft.catalog.filterCategories ?? ['Sora', 'Dalkom', 'Kintsugi'];
                     const checked = currentCats.includes(cat);
                     return (
                       <label

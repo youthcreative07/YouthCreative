@@ -3,16 +3,25 @@ import { Eye, Sparkles } from 'lucide-react';
 import type { CanvasSectionId, Invitation, ThemeTemplate } from '../types';
 import { CanvasElementsOverlay } from './CanvasElementRenderer';
 import { CanvasSectionPreview } from './CanvasSectionPreview';
-import mockupJawaKeraton from '../assets/images/mockup_jawa_keraton_uniform.jpg';
-import mockupBetawiHeritage from '../assets/images/mockup_betawi_heritage_uniform.jpg';
-import mockupMinimalisFloral from '../assets/images/mockup_minimalis_floral_uniform.jpg';
-import mockupStarlightRomance from '../assets/images/mockup_starlight_romance_uniform.jpg';
+import { resolveCoreThemeId } from './themes/themeRegistry';
+import {
+  ThemeCatalogShowcaseCard,
+  hasMatchedCatalogSpec,
+} from './ThemeCatalogShowcaseCard';
+import mockupSoraMinimal from '../assets/images/mockup_sora_minimal_1798541009329.jpg';
+import mockupSoraCloud from '../assets/images/mockup_sora_cloud_v2_1798541261006.jpg';
+import mockupDalkomSage from '../assets/images/mockup_dalkom_sage_v2_1798541263375.jpg';
+import mockupDalkomTerracotta from '../assets/images/mockup_dalkom_terracotta_v2_1798541263907.jpg';
+import mockupKintsugiObsidian from '../assets/images/mockup_kintsugi_obsidian_v2_1798541265385.jpg';
+import mockupKintsugiIvory from '../assets/images/mockup_kintsugi_ivory_v2_1798541267614.jpg';
 
 const THEME_MOCKUP_IMAGES: Record<string, string> = {
-  'theme-jawa-mataram': mockupJawaKeraton,
-  'theme-betawi-pengantin': mockupBetawiHeritage,
-  'theme-minimalist-chic': mockupMinimalisFloral,
-  'theme-animasi-starlight': mockupStarlightRomance,
+  'sora-minimal': mockupSoraMinimal,
+  'sora-cloud': mockupSoraCloud,
+  'dalkom-sage': mockupDalkomSage,
+  'dalkom-terracotta': mockupDalkomTerracotta,
+  'kintsugi-obsidian': mockupKintsugiObsidian,
+  'kintsugi-ivory': mockupKintsugiIvory,
 };
 
 export function resolveMockupImage(theme: ThemeTemplate, variantIndex = 0): string {
@@ -22,17 +31,18 @@ export function resolveMockupImage(theme: ThemeTemplate, variantIndex = 0): stri
   const byId = THEME_MOCKUP_IMAGES[theme.id];
   if (byId) return byId;
 
-  const lowerName = theme.name.toLowerCase();
-  if (lowerName.includes('jawa') || theme.adatRegion === 'jawa') return mockupJawaKeraton;
-  if (lowerName.includes('betawi') || theme.adatRegion === 'betawi') return mockupBetawiHeritage;
-  if (lowerName.includes('starlight') || theme.category === 'Animasi') return mockupStarlightRomance;
-  if (lowerName.includes('minimalis') || theme.category === 'Minimalis') return mockupMinimalisFloral;
+  const mappedCore = resolveCoreThemeId(theme.id || theme.name, theme.category);
+  if (THEME_MOCKUP_IMAGES[mappedCore]) {
+    return THEME_MOCKUP_IMAGES[mappedCore];
+  }
 
   const fallbacks = [
-    mockupMinimalisFloral,
-    mockupJawaKeraton,
-    mockupBetawiHeritage,
-    mockupStarlightRomance,
+    mockupSoraMinimal,
+    mockupSoraCloud,
+    mockupDalkomSage,
+    mockupDalkomTerracotta,
+    mockupKintsugiObsidian,
+    mockupKintsugiIvory,
   ];
   return fallbacks[variantIndex % fallbacks.length];
 }
@@ -87,6 +97,7 @@ export function resolveThemeInvitation(
 
 interface ThemeMockupSpreadProps {
   theme: ThemeTemplate;
+  invitation?: Invitation | null;
   coupleLabel?: string;
   dateLabel?: string;
   onOpenPreview?: () => void;
@@ -97,13 +108,20 @@ interface ThemeMockupSpreadProps {
 
 export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
   theme,
+  invitation,
+  coupleLabel,
+  dateLabel,
   onOpenPreview,
   badgeLabel = 'Baru',
   isActive = false,
   variantIndex = 0,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [tilt, setTilt] = useState({ active: false, rx: 0, ry: 0, gx: 50, gy: 50 });
+  const btnRef = useRef<HTMLButtonElement | null>(null);
   const mockupSrc = resolveMockupImage(theme, variantIndex);
+  const hasCustomMockup = Boolean(theme.customDesign?.mockupImageUrl?.trim());
+  const useLiveMatchedShowcase = !hasCustomMockup && hasMatchedCatalogSpec(theme);
   const effectiveBadge =
     theme.customDesign?.badgeLabel !== undefined ? theme.customDesign.badgeLabel : badgeLabel;
 
@@ -111,61 +129,118 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
     setImgFailed(false);
   }, [mockupSrc]);
 
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const el = btnRef.current;
+    if (!el || e.pointerType === 'touch') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    setTilt({
+      active: true,
+      rx: (0.5 - py) * 14,
+      ry: (px - 0.5) * 16,
+      gx: px * 100,
+      gy: py * 100,
+    });
+  };
+
+  const handlePointerLeave = () => {
+    setTilt({ active: false, rx: 0, ry: 0, gx: 50, gy: 50 });
+  };
+
   return (
-    <button
-      type="button"
-      onClick={onOpenPreview}
-      aria-label={`Lihat contoh tema ${theme.name}`}
-      className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] ${
-        isActive
-          ? 'border border-[#2352C4]/55 ring-1 ring-[#2352C4]/25 shadow-[0_10px_28px_-6px_rgba(25,45,115,0.16)]'
-          : 'border border-[#DCE5F4] shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 hover:-translate-y-1 hover:shadow-[0_16px_36px_-10px_rgba(25,45,115,0.12)] hover:ring-1 hover:ring-[#2352C4]/30'
-      }`}
-      style={{ backgroundColor: theme.palette.bg || '#D6CFC7' }}
-    >
-      {/* Full-bleed studio-photographed mockup showcase */}
-      {!imgFailed && mockupSrc?.trim() ? (
-        <img
-          src={mockupSrc.trim()}
-          alt={`Mockup pratinjau undangan digital tema ${theme.name}`}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover object-center transition-transform duration-350 ease-out group-hover:scale-[1.03]"
-        />
-      ) : (
-        <div
-          className="w-full h-full flex flex-col items-center justify-center p-6 text-center"
-          style={{
-            background: `linear-gradient(135deg, ${theme.palette.bg} 0%, ${theme.palette.surfaceAlt} 100%)`,
-            color: theme.palette.text,
-          }}
-        >
-          <p className="font-display text-2xl font-medium">{theme.name}</p>
-          <p className="mt-1 text-xs opacity-75">{theme.regionLabel ?? theme.category}</p>
-        </div>
-      )}
-
-      {/* Subtle bottom vignette only on hover/focus */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/25 via-black/10 to-transparent transition-opacity duration-300 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-      />
-
-      {/* Crisp top-left corner badge */}
-      {effectiveBadge && (
-        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-white/90 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] text-[11px] font-medium leading-none shadow-[0_2px_8px_-2px_rgba(25,45,115,0.1)]">
-          {effectiveBadge}
-        </span>
-      )}
-
-      {/* Centered quick action badge only on hover/focus */}
-      <span
-        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-medium leading-none border border-[#DCE5F4] shadow-[0_6px_18px_-4px_rgba(25,45,115,0.18)] whitespace-nowrap transition-all duration-300 ease-out opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0"
+    <div style={{ perspective: '1050px' }} className="w-full">
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={onOpenPreview}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        aria-label={`Lihat contoh tema ${theme.name}`}
+        className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] theme-card-shimmer ${
+          isActive
+            ? 'border border-[#2352C4]/55 ring-1 ring-[#2352C4]/25 shadow-[0_14px_34px_-6px_rgba(25,45,115,0.22)]'
+            : 'border border-[#DCE5F4] shadow-[0_8px_26px_-6px_rgba(25,45,115,0.12)] hover:border-[#2352C4]/45 hover:shadow-[0_26px_48px_-14px_rgba(25,45,115,0.26)] hover:ring-1 hover:ring-[#2352C4]/30'
+        }`}
+        style={{
+          backgroundColor: theme.palette.bg || '#D6CFC7',
+          transformStyle: 'preserve-3d',
+          transform: tilt.active
+            ? `rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) translateZ(14px) scale(1.025)`
+            : 'rotateX(0deg) rotateY(0deg) translateZ(0px) scale(1)',
+          transition: tilt.active
+            ? 'transform 110ms ease-out, box-shadow 250ms ease, border-color 250ms ease'
+            : 'transform 540ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 350ms ease, border-color 300ms ease',
+        }}
       >
-        <Eye className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
-        <span>Live Preview</span>
-      </span>
-    </button>
+        {/* Live-matched 3D studio showcase reflecting exact redesigned theme preview */}
+        {useLiveMatchedShowcase ? (
+          <ThemeCatalogShowcaseCard
+            theme={theme}
+            invitation={invitation}
+            coupleLabel={coupleLabel}
+            dateLabel={dateLabel}
+          />
+        ) : !imgFailed && mockupSrc?.trim() ? (
+          <img
+            src={mockupSrc.trim()}
+            alt={`Mockup pratinjau undangan digital tema ${theme.name}`}
+            referrerPolicy="no-referrer"
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.06]"
+          />
+        ) : (
+          <div
+            className="w-full h-full flex flex-col items-center justify-center p-6 text-center"
+            style={{
+              background: `linear-gradient(135deg, ${theme.palette.bg} 0%, ${theme.palette.surfaceAlt} 100%)`,
+              color: theme.palette.text,
+            }}
+          >
+            <p className="font-display text-2xl font-medium">{theme.name}</p>
+            <p className="mt-1 text-xs opacity-75">{theme.regionLabel ?? theme.category}</p>
+          </div>
+        )}
+
+        {/* Cursor-tracking glossy 3D specular reflection */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10"
+          style={{
+            opacity: tilt.active ? 0.45 : 0,
+            transition: 'opacity 260ms ease',
+            background: `radial-gradient(circle at ${tilt.gx.toFixed(1)}% ${tilt.gy.toFixed(1)}%, rgba(255,255,255,0.68) 0%, rgba(35,82,196,0.12) 28%, transparent 62%)`,
+          }}
+        />
+
+        {/* Subtle bottom vignette only on hover/focus */}
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/35 via-black/12 to-transparent transition-opacity duration-300 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+        />
+
+        {/* Crisp top-left corner badge lifted in 3D */}
+        {effectiveBadge && (
+          <span
+            className="pointer-events-none absolute top-3.5 left-3.5 z-20 inline-flex items-center px-2.5 py-1 rounded-md bg-white/92 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] text-[11px] font-medium leading-none shadow-[0_6px_14px_-4px_rgba(25,45,115,0.22)]"
+            style={{ transform: 'translateZ(26px)' }}
+          >
+            {effectiveBadge}
+          </span>
+        )}
+
+        {/* Centered quick action badge lifted in 3D on hover/focus */}
+        <span
+          className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-medium leading-none border border-[#DCE5F4] shadow-[0_12px_24px_-6px_rgba(25,45,115,0.28)] whitespace-nowrap transition-all duration-300 ease-out opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0"
+          style={{ transform: 'translateZ(30px)' }}
+        >
+          <Eye className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
+          <span>Live Preview</span>
+        </span>
+      </button>
+    </div>
   );
 };
 
@@ -215,6 +290,8 @@ export const HeroLatestMockupShowcase: React.FC<HeroLatestMockupShowcaseProps> =
     !custom?.sections &&
     !custom?.backdropImageUrl;
 
+  const useLiveMatchedHeroShowcase =
+    !hasExplicitMockupImage && isUnmodifiedStockMockup && hasMatchedCatalogSpec(theme);
   const usePhotoMockup = hasExplicitMockupImage || isUnmodifiedStockMockup;
   const mockupSrc = resolveMockupImage(theme, 0);
 
@@ -299,7 +376,13 @@ export const HeroLatestMockupShowcase: React.FC<HeroLatestMockupShowcaseProps> =
       }`}
     >
       <div ref={containerRef} className="relative w-full h-full">
-        {usePhotoMockup && !imgFailed && mockupSrc?.trim() ? (
+        {useLiveMatchedHeroShowcase ? (
+          <ThemeCatalogShowcaseCard
+            theme={theme}
+            invitation={invitation}
+            heroMode
+          />
+        ) : usePhotoMockup && !imgFailed && mockupSrc?.trim() ? (
           <img
             src={mockupSrc.trim()}
             alt={`Mockup desain terbaru ${theme.name}`}

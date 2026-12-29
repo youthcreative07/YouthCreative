@@ -416,7 +416,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const makeFallbackTheme = (): ThemeTemplate => ({
     id: `theme-custom-${Date.now()}`,
     name: 'Tema Kustom Baru',
-    category: 'Minimalis',
+    category: 'Sora',
     priceBasic: 150000,
     priceExclusive: 299000,
     description: '',
@@ -5239,11 +5239,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                     onChange={(e) => applyDraft((prev) => ({ ...prev, category: e.target.value as ThemeCategory }))}
                     className="w-full px-2 py-2 rounded-lg bg-[#26282c] border border-[#353941] text-xs text-white"
                   >
-                    <option value="Adat">Adat</option>
-                    <option value="Minimalis">Minimalis</option>
-                    <option value="Animasi">Animasi</option>
-                    <option value="Modern">Modern</option>
-                    <option value="Luxury">Luxury</option>
+                    <option value="Sora">Sora</option>
+                    <option value="Dalkom">Dalkom</option>
+                    <option value="Kintsugi">Kintsugi</option>
                   </select>
                 </div>
                 <div className="space-y-1">

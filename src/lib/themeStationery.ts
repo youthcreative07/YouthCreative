@@ -69,15 +69,17 @@ const STATIONERY_MAP: Record<StationeryVariant, ThemeStationery> = {
 };
 
 export function getDefaultThemeStationery(theme: ThemeTemplate): ThemeStationery {
-  if (theme.id === 'theme-jawa-mataram') return STATIONERY_MAP.jawa;
-  if (theme.id === 'theme-betawi-pengantin') return STATIONERY_MAP.betawi;
-  if (theme.id === 'theme-minimalist-chic') return STATIONERY_MAP.floral;
-  if (theme.id === 'theme-animasi-starlight') return STATIONERY_MAP.starlight;
+  if (theme.id === 'kintsugi-obsidian') return STATIONERY_MAP.starlight;
+  if (theme.id === 'kintsugi-ivory') return { ...STATIONERY_MAP.floral, coverEyebrow: 'The Royal Wedding of' };
+  if (theme.id === 'dalkom-sage') return STATIONERY_MAP.floral;
+  if (theme.id === 'dalkom-terracotta') return { ...STATIONERY_MAP.floral, coverEyebrow: 'Save The Date' };
+  if (theme.id === 'sora-minimal') return { ...STATIONERY_MAP.floral, coverEyebrow: 'The Wedding Celebration of' };
+  if (theme.id === 'sora-cloud') return { ...STATIONERY_MAP.floral, coverEyebrow: 'Wedding Invitation' };
 
   const lowerName = theme.name.toLowerCase();
+  if (lowerName.includes('obsidian') || theme.palette.isDark) return STATIONERY_MAP.starlight;
   if (lowerName.includes('jawa') || theme.adatRegion === 'jawa') return STATIONERY_MAP.jawa;
   if (lowerName.includes('betawi') || theme.adatRegion === 'betawi') return STATIONERY_MAP.betawi;
-  if (lowerName.includes('starlight') || theme.category === 'Animasi') return STATIONERY_MAP.starlight;
   return STATIONERY_MAP.floral;
 }
 

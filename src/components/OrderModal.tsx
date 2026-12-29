@@ -63,7 +63,7 @@ const QUICK_INQUIRY_PROMPTS = [
 export const OrderModal: React.FC<OrderModalProps> = ({
   isOpen,
   onClose,
-  defaultTheme = 'Modern Minimalis',
+  defaultTheme = 'Sora Minimal',
   defaultPackage = 'Dalkom',
   whatsappNumber,
   studioName = STUDIO_NAME,
@@ -87,7 +87,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   };
 
   const resolveThemeId = (themeName?: string): string => {
-    if (!themes.length) return 'modern-minimalis';
+    if (!themes.length) return 'sora-minimal';
     const found = themes.find(
       (t) => t.name.toLowerCase() === String(themeName ?? '').trim().toLowerCase()
     );
@@ -104,7 +104,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     const initialPkg = resolveInitialPackage(defaultPackage);
     return createBlankOrderInvitationDraft({
       themeId: resolveThemeId(defaultTheme),
-      temaPilihan: defaultTheme || 'Modern Minimalis',
+      temaPilihan: defaultTheme || 'Sora Minimal',
       packageTier: initialPkg.tier,
       paketPilihan: initialPkg.name,
     });
@@ -113,7 +113,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   // Opsi 2: Tanya Perihal Undangan
   const [inquiryName, setInquiryName] = useState('');
   const [inquiryWa, setInquiryWa] = useState('');
-  const [inquiryTheme, setInquiryTheme] = useState(defaultTheme || 'Modern Minimalis');
+  const [inquiryTheme, setInquiryTheme] = useState(defaultTheme || 'Sora Minimal');
   const [inquiryPackage, setInquiryPackage] = useState(() => resolveInitialPackage(defaultPackage).name);
   const [inquiryQuestion, setInquiryQuestion] = useState('');
 
@@ -134,11 +134,11 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     setDraft((prev) => ({
       ...prev,
       themeId: matchedThemeId,
-      temaPilihan: defaultTheme || themes[0]?.name || 'Modern Minimalis',
+      temaPilihan: defaultTheme || themes[0]?.name || 'Sora Minimal',
       packageTier: initialPkg.tier,
       paketPilihan: initialPkg.name,
     }));
-    setInquiryTheme(defaultTheme || themes[0]?.name || 'Modern Minimalis');
+    setInquiryTheme(defaultTheme || themes[0]?.name || 'Sora Minimal');
     setInquiryPackage(initialPkg.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, defaultPackage, defaultTheme, pricing]);
@@ -482,7 +482,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           type="text"
                           value={draft.temaPilihan}
                           onChange={(e) => updateDraft({ temaPilihan: e.target.value })}
-                          placeholder="cth: Modern Minimalis"
+                          placeholder="cth: Sora Minimal"
                           className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                         />
                       )}

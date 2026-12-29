@@ -66,6 +66,7 @@ import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
 import { ResilientImage } from './ResilientImage';
 import { renderOrnamentSvg, ThemeArtwork } from './ThemeArtwork';
 import { ScrollReveal, ScrollTransitionProvider } from './ScrollReveal';
+import { getThemeComponentById, isCoreThemeId } from './themes';
 
 interface InvitationViewProps {
   invitation: Invitation;
@@ -153,7 +154,47 @@ const OrnamentalDivider: React.FC<OrnamentalDividerProps> = ({
   </ScrollReveal>
 );
 
-export const InvitationView: React.FC<InvitationViewProps> = ({
+export const InvitationView: React.FC<InvitationViewProps> = (props) => {
+  const hasStudioCanvasOverrides = Boolean(
+    props.focusSectionId ||
+      props.theme.customDesign?.blankBackdrop ||
+      props.theme.customDesign?.canvasElements?.length ||
+      props.theme.customDesign?.sections ||
+      props.theme.customDesign?.customPages?.length
+  );
+
+  const shouldUseCoreComponent =
+    !hasStudioCanvasOverrides &&
+    (isCoreThemeId(props.theme.id) || !props.theme.id.startsWith('theme-scratch-'));
+
+  if (shouldUseCoreComponent) {
+    const CoreThemeComponent = getThemeComponentById(
+      props.theme.id || props.theme.name,
+      props.invitation.packageTier
+    );
+    return (
+      <CoreThemeComponent
+        invitation={props.invitation}
+        theme={props.theme}
+        guestName={props.guestName}
+        rsvps={props.rsvps}
+        onSubmitRsvp={props.onSubmitRsvp}
+        onReplyRsvp={props.onReplyRsvp}
+        embedded={props.embedded}
+        externalCoverOpen={props.externalCoverOpen}
+        onCoverOpenChange={props.onCoverOpenChange}
+        externalPlaying={props.externalPlaying}
+        onPlayingChange={props.onPlayingChange}
+        scrollContainerRef={props.scrollContainerRef}
+        onNavigateHome={props.onNavigateHome}
+      />
+    );
+  }
+
+  return <LegacyStudioInvitationView {...props} />;
+};
+
+const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
   invitation,
   theme,
   guestName,

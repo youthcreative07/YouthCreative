@@ -29,6 +29,7 @@ import {
 } from './lib/seo';
 import { resolveThemePricing } from './lib/packages';
 import { formatRupiah, loadDatabase, mergeSiteContent, resetDatabase, saveDatabase, STORAGE_KEY } from './lib/storage';
+import { resolveCatalogTheme } from './components/themes/themeRegistry';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
 
 function upsertMetaTag(attr: 'name' | 'property', key: string, content: string): void {
@@ -894,7 +895,7 @@ export default function App() {
   }
 
   const theme =
-    db.themes.find((t) => t.id === invitation.themeId) ?? db.themes[0] ?? null;
+    resolveCatalogTheme(invitation.themeId, db.themes, invitation.packageTier) ?? db.themes[0] ?? null;
 
   if (!theme) {
     return (

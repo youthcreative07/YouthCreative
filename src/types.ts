@@ -1,4 +1,12 @@
-export type ThemeCategory = 'Minimalis' | 'Adat' | 'Animasi' | 'Modern' | 'Luxury';
+export type ThemeCategory =
+  | 'Sora'
+  | 'Dalkom'
+  | 'Kintsugi'
+  | 'Minimalis'
+  | 'Adat'
+  | 'Animasi'
+  | 'Modern'
+  | 'Luxury';
 
 export type ThemeAnimationPreset =
   | 'none'
@@ -345,6 +353,7 @@ export interface ThemeCustomDesign {
   rsvpCardTextColor?: string;
   rsvpCardMutedColor?: string;
   rsvpCardBorderColor?: string;
+  accentColor?: string;
   backdropOpacity?: number;
   scrollTransition?: SectionScrollTransition;
   photoMotion?: PhotoMotionPreset;

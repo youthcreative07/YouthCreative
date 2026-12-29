@@ -1,4 +1,5 @@
 import { BUSINESS_WHATSAPP, DEFAULT_SITE_CONTENT, deriveFeaturesFromComparisonRows, SEED_DATABASE } from '../data/seed';
+import { resolveCoreThemeId } from '../components/themes/themeRegistry';
 import type { AppDatabase, ComparisonFeatureRow, Invitation, PackageTier, RsvpEntry, SiteContent } from '../types';
 
 export const STORAGE_KEY = 'youthcreative_db_v1';
@@ -243,59 +244,11 @@ export function loadDatabase(): AppDatabase {
     }
     let mergedThemes = parsed.themes.length > 0 ? parsed.themes : structuredClone(SEED_DATABASE.themes);
     const savedSchemaVersion = parsed.schemaVersion ?? 1;
-    const seedById = new Map(SEED_DATABASE.themes.map((t) => [t.id, t]));
-    if (savedSchemaVersion < 8) {
-      const existingIds = new Set(mergedThemes.map((t) => t.id));
-      // Upgrade existing seed themes with matching palettes, swatches, and archetypes
-      mergedThemes = mergedThemes.map((t) => {
-        const updatedSeed = seedById.get(t.id);
-        if (!updatedSeed) return t;
-        return {
-          ...t,
-          category: updatedSeed.category,
-          description: updatedSeed.description,
-          swatches: updatedSeed.swatches,
-          palette: updatedSeed.palette,
-          animationPreset: updatedSeed.animationPreset,
-          motionLevel: updatedSeed.motionLevel,
-          animationLabel: updatedSeed.animationLabel,
-          coverVariant: t.coverVariant ?? updatedSeed.coverVariant,
-          ornamentStyle: updatedSeed.ornamentStyle,
-          patternStyle: updatedSeed.patternStyle,
-          layoutArchetype: updatedSeed.layoutArchetype,
-          adatRegion: updatedSeed.adatRegion ?? t.adatRegion,
-          regionLabel: updatedSeed.regionLabel ?? t.regionLabel,
-          thumbnail: updatedSeed.thumbnail,
-          customDesign: t.customDesign,
-        };
-      });
-      // Append any newly introduced seed themes (up to 62+)
-      for (const seedTheme of SEED_DATABASE.themes) {
-        if (!existingIds.has(seedTheme.id)) {
-          mergedThemes.push(structuredClone(seedTheme));
-        }
-      }
-    } else {
-      // Safety net: always ensure known Adat themes carry their regional key
-      mergedThemes = mergedThemes.map((t) => {
-        const updatedSeed = seedById.get(t.id);
-        if (!updatedSeed || !updatedSeed.adatRegion || t.adatRegion) return t;
-        return {
-          ...t,
-          adatRegion: updatedSeed.adatRegion,
-          regionLabel: t.regionLabel ?? updatedSeed.regionLabel,
-          motionLevel: updatedSeed.motionLevel,
-        };
-      });
-    }
 
-    // Filter out any Adat themes that are not Jawa or Betawi
-    mergedThemes = mergedThemes.filter((t) => {
-      if (t.category === 'Adat') {
-        return t.adatRegion === 'jawa' || t.adatRegion === 'betawi';
-      }
-      return true;
-    });
+    if (savedSchemaVersion < 14) {
+      // Replace all legacy catalog themes cleanly with the exact 6 new themes (2 Sora, 2 Dalkom, 2 Kintsugi)
+      mergedThemes = structuredClone(SEED_DATABASE.themes);
+    }
 
     const mergedSiteContent = mergeSiteContent(parsed.siteContent);
     if (savedSchemaVersion < 9) {
@@ -353,19 +306,41 @@ export function loadDatabase(): AppDatabase {
       }
     }
 
+    if (savedSchemaVersion < 14) {
+      mergedSiteContent.catalog = {
+        ...mergedSiteContent.catalog,
+        filterCategories: structuredClone(DEFAULT_SITE_CONTENT.catalog.filterCategories),
+        searchPlaceholder: DEFAULT_SITE_CONTENT.catalog.searchPlaceholder,
+        description: DEFAULT_SITE_CONTENT.catalog.description,
+      };
+      if (
+        mergedSiteContent.hero.stats?.some((st) => st.value === '50+' && st.label.includes('Adat'))
+      ) {
+        mergedSiteContent.hero.stats = structuredClone(DEFAULT_SITE_CONTENT.hero.stats);
+      }
+    }
+
     return {
-      schemaVersion: 13,
+      schemaVersion: 14,
       siteContent: mergedSiteContent,
       themes: mergedThemes,
-      invitations: parsed.invitations.map((inv) => ({
-        ...inv,
-        packageTier: normalizePackageTier(inv.packageTier),
-        clientAccessKey:
-          typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
-            ? inv.clientAccessKey
-            : generateClientAccessKey(),
-        guestList: Array.isArray(inv.guestList) ? inv.guestList : [],
-      })),
+      invitations: parsed.invitations.map((inv) => {
+        const pkg = normalizePackageTier(inv.packageTier);
+        const mappedThemeId =
+          mergedThemes.some((t) => t.id === inv.themeId)
+            ? inv.themeId
+            : resolveCoreThemeId(inv.themeId, pkg);
+        return {
+          ...inv,
+          themeId: mappedThemeId,
+          packageTier: pkg,
+          clientAccessKey:
+            typeof inv.clientAccessKey === 'string' && inv.clientAccessKey.trim().length >= 8
+              ? inv.clientAccessKey
+              : generateClientAccessKey(),
+          guestList: Array.isArray(inv.guestList) ? inv.guestList : [],
+        };
+      }),
       rsvps: parsed.rsvps,
     };
   } catch {
@@ -401,17 +376,15 @@ export function validateImportedDatabase(rawText: string): {
     if (!Array.isArray(parsed.invitations) || !Array.isArray(parsed.rsvps)) {
       return { error: 'Struktur JSON harus memiliki array "invitations" dan "rsvps".' };
     }
-    let themes =
-      Array.isArray(parsed.themes) && parsed.themes.length > 0
-        ? parsed.themes
-        : structuredClone(SEED_DATABASE.themes);
+    const coreThemeIds = new Set(SEED_DATABASE.themes.map((t) => t.id));
+    const hasOnlyCoreThemes =
+      Array.isArray(parsed.themes) &&
+      parsed.themes.length > 0 &&
+      parsed.themes.some((t) => coreThemeIds.has(t.id));
 
-    themes = themes.filter((t) => {
-      if (t.category === 'Adat') {
-        return t.adatRegion === 'jawa' || t.adatRegion === 'betawi';
-      }
-      return true;
-    });
+    const themes = hasOnlyCoreThemes
+      ? parsed.themes!
+      : structuredClone(SEED_DATABASE.themes);
 
     // Light integrity check on invitations
     const validInvitations = parsed.invitations

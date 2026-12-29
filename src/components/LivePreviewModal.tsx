@@ -4,7 +4,9 @@ import {
   MailOpen,
   MessageCircle,
   MessageSquare,
+  Monitor,
   RotateCcw,
+  Smartphone,
   Volume2,
   VolumeX,
   X,
@@ -44,6 +46,7 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
   const [guestName, setGuestName] = useState(() => initialGuestName?.trim() || 'Budi Santoso');
   const [coverOpen, setCoverOpen] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [viewportMode, setViewportMode] = useState<'mobile' | 'desktop'>('mobile');
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useBodyScrollLock(Boolean(theme && invitation));
@@ -85,9 +88,14 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
       const container = scrollRef.current;
       const target = container?.querySelector('#preview-rsvp-section');
       if (container && target instanceof HTMLElement) {
-        container.scrollTo({ top: target.offsetTop - 16, behavior: 'smooth' });
+        const containerTop = container.getBoundingClientRect().top;
+        const targetTop = target.getBoundingClientRect().top;
+        container.scrollTo({
+          top: Math.max(0, container.scrollTop + (targetTop - containerTop) - 20),
+          behavior: 'smooth',
+        });
       }
-    }, 180);
+    }, 240);
   };
 
   const handleToggleAudio = () => {
@@ -111,11 +119,13 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
       aria-label={`Live Preview tema ${theme.name}`}
     >
       <div
-        className="w-full max-w-5xl max-h-[94dvh] bg-white/95 backdrop-blur-md text-[#0F1B3D] rounded-2xl border border-[#DCE5F4] shadow-[0_24px_64px_-12px_rgba(15,27,61,0.28)] overflow-y-auto lg:overflow-hidden modal-scroll flex flex-col lg:flex-row animate-scale-in"
+        className={`w-full ${
+          viewportMode === 'desktop' ? 'max-w-6xl' : 'max-w-5xl'
+        } max-h-[94dvh] bg-white/95 backdrop-blur-md text-[#0F1B3D] rounded-2xl border border-[#DCE5F4] shadow-[0_24px_64px_-12px_rgba(15,27,61,0.28)] overflow-y-auto lg:overflow-hidden modal-scroll flex flex-col lg:flex-row animate-scale-in transition-[max-width] duration-300`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left: Controls Panel */}
-        <div className="w-full lg:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#DCE5F4] p-5 sm:p-7 flex flex-col justify-between gap-6 lg:overflow-y-auto lg:modal-scroll bg-white/80">
+        <div className="w-full lg:w-[360px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#DCE5F4] p-5 sm:p-7 flex flex-col justify-between gap-6 lg:overflow-y-auto lg:modal-scroll bg-white/80">
           <div className="space-y-6">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
@@ -290,30 +300,97 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
           </div>
         </div>
 
-        {/* Right: Realistic White Mobile Phone Mockup matching catalog cards */}
-        <div className="flex-1 shrink-0 lg:shrink bg-[#EEF3FB] flex items-center justify-center p-4 sm:p-8 min-h-[560px] lg:min-h-[680px]">
-          <div className="relative w-[304px] sm:w-[344px] h-[548px] sm:h-[640px] lg:h-[664px] rounded-[42px] bg-[#FAF9F7] p-[9px] shadow-[0_24px_60px_rgba(15,27,61,0.18)] border border-white ring-1 ring-[#0F1B3D]/10">
-            {/* Subtle top earpiece speaker & camera notch */}
-            <div className="absolute top-[15px] left-1/2 -translate-x-1/2 w-24 h-4 bg-[#FAF9F7] border border-black/5 rounded-b-xl z-50 pointer-events-none flex items-center justify-center gap-2">
-              <span className="w-8 h-1 rounded-full bg-black/15" />
-              <span className="w-1.5 h-1.5 rounded-full bg-black/20" />
-            </div>
-            <div className="w-full h-full rounded-[33px] overflow-hidden relative bg-white border border-black/5">
-              <InvitationView
-                invitation={invitation}
-                theme={theme}
-                guestName={guestName}
-                rsvps={rsvps}
-                onSubmitRsvp={onSubmitRsvp}
-                embedded
-                externalCoverOpen={coverOpen}
-                onCoverOpenChange={setCoverOpen}
-                externalPlaying={isPlaying}
-                onPlayingChange={setIsPlaying}
-                scrollContainerRef={scrollRef}
+        {/* Right: Interactive HP & Desktop Preview Stage */}
+        <div className="flex-1 shrink-0 lg:shrink bg-[#EEF3FB] flex flex-col items-center justify-center gap-3 p-4 sm:p-6 min-h-[560px] lg:min-h-[680px]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/90 border border-[#DCE5F4] shadow-sm">
+            <button
+              type="button"
+              onClick={() => setViewportMode('mobile')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                viewportMode === 'mobile'
+                  ? 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white shadow-sm'
+                  : 'text-[#52607D] hover:text-[#0F1B3D]'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>HP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewportMode('desktop')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                viewportMode === 'desktop'
+                  ? 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white shadow-sm'
+                  : 'text-[#52607D] hover:text-[#0F1B3D]'
+              }`}
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>Desktop</span>
+            </button>
+          </div>
+
+          {viewportMode === 'mobile' ? (
+            <div className="relative w-[316px] sm:w-[360px] h-[590px] sm:h-[636px] lg:h-[656px] rounded-[46px] bg-gradient-to-b from-[#2A3142] via-[#171C28] to-[#0F131D] p-[10px] shadow-[0_28px_70px_-14px_rgba(15,27,61,0.34),0_6px_18px_rgba(15,27,61,0.18)] ring-1 ring-white/25">
+              {/* Sleek Dynamic Island pill (compact & clean above cover padding) */}
+              <div
+                aria-hidden="true"
+                className="absolute top-[16px] left-1/2 -translate-x-1/2 w-[78px] h-[18px] rounded-full bg-[#090C14] z-50 pointer-events-none flex items-center justify-end pr-2 shadow-inner ring-1 ring-white/10"
+              >
+                <span className="w-2 h-2 rounded-full bg-[#1C2742] ring-1 ring-[#3D5280]/40" />
+              </div>
+              <div className="w-full h-full rounded-[36px] overflow-hidden relative bg-white shadow-inner">
+                <InvitationView
+                  invitation={invitation}
+                  theme={theme}
+                  guestName={guestName}
+                  rsvps={rsvps}
+                  onSubmitRsvp={onSubmitRsvp}
+                  embedded
+                  externalCoverOpen={coverOpen}
+                  onCoverOpenChange={setCoverOpen}
+                  externalPlaying={isPlaying}
+                  onPlayingChange={setIsPlaying}
+                  scrollContainerRef={scrollRef}
+                />
+              </div>
+              {/* Bottom home indicator bar */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-[15px] left-1/2 -translate-x-1/2 w-24 h-1 rounded-full bg-black/25 mix-blend-difference z-50"
               />
             </div>
-          </div>
+          ) : (
+            <div className="w-full max-w-[780px] h-[590px] sm:h-[636px] lg:h-[656px] rounded-2xl border border-[#DCE5F4] bg-white shadow-[0_24px_60px_rgba(15,27,61,0.18)] flex flex-col overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-[#DCE5F4] flex items-center gap-3 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0" aria-hidden="true">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]/75" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]/75" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F]/75" />
+                </div>
+                <div className="flex-1 min-w-0 text-center">
+                  <span className="inline-block max-w-full truncate px-3 py-0.5 rounded-md bg-white border border-[#DCE5F4] text-[11px] font-mono-data text-[#52607D] align-middle">
+                    /{invitation.slug}?to={encodeURIComponent(guestName || 'Tamu Undangan')}
+                  </span>
+                </div>
+                <span className="w-10 shrink-0" aria-hidden="true" />
+              </div>
+              <div className="relative flex-1 min-h-0 overflow-hidden bg-white">
+                <InvitationView
+                  invitation={invitation}
+                  theme={theme}
+                  guestName={guestName}
+                  rsvps={rsvps}
+                  onSubmitRsvp={onSubmitRsvp}
+                  embedded
+                  externalCoverOpen={coverOpen}
+                  onCoverOpenChange={setCoverOpen}
+                  externalPlaying={isPlaying}
+                  onPlayingChange={setIsPlaying}
+                  scrollContainerRef={scrollRef}
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -32,7 +32,7 @@ interface CreateFromScratchModalProps {
   onCreate: (newTheme: ThemeTemplate, newInvitation: Invitation) => void;
 }
 
-const CATEGORIES: ThemeCategory[] = ['Minimalis', 'Modern', 'Adat', 'Animasi', 'Luxury'];
+const CATEGORIES: ThemeCategory[] = ['Sora', 'Dalkom', 'Kintsugi'];
 const PACKAGE_TIERS: PackageTier[] = ['Sora', 'Dalkom', 'Kintsugi'];
 
 const TYPOGRAPHY_OPTIONS: Array<{
@@ -129,7 +129,7 @@ export const CreateFromScratchModal: React.FC<CreateFromScratchModalProps> = ({
   onCreate,
 }) => {
   const [themeName, setThemeName] = useState('Undangan Kustom Baru');
-  const [category, setCategory] = useState<ThemeCategory>('Modern');
+  const [category, setCategory] = useState<ThemeCategory>('Sora');
   const [groomNick, setGroomNick] = useState('Rama');
   const [brideNick, setBrideNick] = useState('Sinta');
   const [slugInput, setSlugInput] = useState('rama-sinta');

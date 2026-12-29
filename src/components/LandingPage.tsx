@@ -26,6 +26,7 @@ import {
   resolveThemeInvitation,
   ThemeMockupSpread,
 } from './ThemeMockupSpread';
+import { PublicHero3DBackdrop, Theme3DTiltCard } from './themes/ThemeMotion3D';
 
 interface LandingPageProps {
   siteContent: SiteContent;
@@ -40,7 +41,7 @@ interface LandingPageProps {
   onNavigateClientPortal?: () => void;
 }
 
-const DEFAULT_FILTER_CATEGORIES: ThemeCategory[] = ['Minimalis', 'Adat', 'Animasi'];
+const DEFAULT_FILTER_CATEGORIES: ThemeCategory[] = ['Sora', 'Dalkom', 'Kintsugi'];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   siteContent,
@@ -76,7 +77,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   // Order modal & pricing feature expansion state
   const [orderModalOpen, setOrderModalOpen] = useState(false);
-  const [orderModalTheme, setOrderModalTheme] = useState(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
+  const [orderModalTheme, setOrderModalTheme] = useState(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
   const [orderModalPackage, setOrderModalPackage] = useState(defaultPackageName);
   const [expandedPricingCards, setExpandedPricingCards] = useState<Record<string, boolean>>({});
 
@@ -221,7 +222,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         onNavigateInvitation(featuredSlug);
         break;
       case 'order':
-        setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
+        setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
         setOrderModalPackage(defaultPackageName);
         setOrderModalOpen(true);
         break;
@@ -354,7 +355,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => {
-                setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
+                setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
                 setOrderModalPackage(defaultPackageName);
                 setOrderModalOpen(true);
               }}
@@ -438,7 +439,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       {/* Hero Section — Ambient Navy/Cobalt Depth */}
       <section className="relative overflow-hidden yc-hero-ambient border-b border-[#DCE5F4]">
-        <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 lg:pt-8 lg:pb-11">
+        <PublicHero3DBackdrop reducedMotion={prefersReducedMotion} />
+        <div className="relative z-10 max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 lg:pt-8 lg:pb-11">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
             <div className="lg:col-span-5 flex flex-col justify-center space-y-4 animate-hero-left">
               <p
@@ -503,12 +505,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-7 animate-hero-right">
+            <div className="lg:col-span-7 animate-hero-right" style={{ perspective: '1400px' }}>
               <div
                 ref={heroVisualRef}
-                className="w-full"
+                className="w-full yc-3d-hero-breathe"
               >
-                <div className="w-full h-[270px] sm:h-[360px] lg:h-[420px] rounded-2xl overflow-hidden border border-[#DCE5F4] bg-[#EEF3FB] shadow-[0_12px_36px_-10px_rgba(25,45,115,0.12)]">
+                <Theme3DTiltCard
+                  accent="#2352C4"
+                  maxTilt={7}
+                  gentle
+                  className="rounded-2xl"
+                >
+                <div className="w-full h-[270px] sm:h-[360px] lg:h-[420px] rounded-2xl overflow-hidden border border-[#DCE5F4] bg-[#EEF3FB] shadow-[0_22px_52px_-12px_rgba(25,45,115,0.22)]">
                   {siteContent.hero.visualMode === 'image' ? (
                     <ResilientImage
                       src={siteContent.hero.imageUrl}
@@ -530,6 +538,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     )
                   )}
                 </div>
+                </Theme3DTiltCard>
               </div>
             </div>
           </div>
@@ -545,6 +554,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   distance={44}
                   bidirectional
                 >
+                  <Theme3DTiltCard accent="#2352C4" maxTilt={8} gentle className="h-full rounded-xl">
                   <div className="group relative h-full rounded-xl yc-elevated-card yc-elevated-card-interactive px-4 py-3 sm:px-5 sm:py-3.5 bg-gradient-to-b from-white to-[#F4F7FC]">
                     <span
                       aria-hidden="true"
@@ -557,6 +567,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       {stat.label}
                     </p>
                   </div>
+                  </Theme3DTiltCard>
                 </ScrollReveal>
               ))}
             </div>
@@ -659,6 +670,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <article className="flex flex-col gap-2 w-full">
                       <ThemeMockupSpread
                         theme={theme}
+                        invitation={resolveThemeInvitation(theme, invitations)}
                         badgeLabel={autoBadge}
                         isActive={isSelected}
                         variantIndex={idx}
@@ -788,12 +800,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   distance={54}
                   bidirectional
                 >
+                  <Theme3DTiltCard
+                    accent={pkg.isDarkLuxury ? '#89B0FF' : '#2352C4'}
+                    maxTilt={6}
+                    gentle
+                    isDark={pkg.isDarkLuxury}
+                    className="rounded-2xl"
+                  >
                   <div
-                    className={`rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5 transition-all duration-200 hover:-translate-y-0.5 relative ${
+                    className={`rounded-2xl p-5 sm:p-6 flex flex-col justify-between space-y-5 transition-all duration-200 relative ${
                       pkg.isDarkLuxury
-                        ? 'bg-gradient-to-b from-[#0F1B3D] to-[#192D73] text-white border border-[#2352C4]/35 shadow-[0_14px_34px_-8px_rgba(15,27,61,0.34)]'
+                        ? 'bg-gradient-to-b from-[#0F1B3D] to-[#192D73] text-white border border-[#2352C4]/35 shadow-[0_18px_40px_-8px_rgba(15,27,61,0.38)]'
                         : pkg.isBestSeller
-                        ? 'bg-gradient-to-b from-white to-[#EEF3FB] text-[#0F1B3D] border border-[#2352C4]/45 shadow-[0_10px_30px_-6px_rgba(35,82,196,0.14)]'
+                        ? 'bg-gradient-to-b from-white to-[#EEF3FB] text-[#0F1B3D] border border-[#2352C4]/45 shadow-[0_14px_34px_-6px_rgba(35,82,196,0.18)]'
                         : 'yc-elevated-card yc-elevated-card-interactive text-[#0F1B3D]'
                     }`}
                   >
@@ -893,7 +912,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           </span>
                         </div>
 
-                        <ul className="space-y-2 text-[13px] leading-snug lg:min-h-[156px]">
+                        <ul className="space-y-2 text-[13px] leading-snug">
                           {initialFeatures.map((feat, fIdx) => (
                             <li key={`${feat}-${fIdx}`} className="flex items-start gap-2.5">
                               <Check
@@ -910,16 +929,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               </span>
                             </li>
                           ))}
-                        </ul>
-
-                        {isExpanded && hasExtraFeatures && (
-                          <ul
-                            className={`space-y-2 text-[13px] leading-snug pt-2 border-t border-dashed animate-fade-in ${
-                              pkg.isDarkLuxury ? 'border-white/15' : 'border-[#DCE5F4]'
-                            }`}
-                          >
-                            {extraFeatures.map((feat, fIdx) => (
-                              <li key={`${feat}-extra-${fIdx}`} className="flex items-start gap-2.5">
+                          {isExpanded &&
+                            hasExtraFeatures &&
+                            extraFeatures.map((feat, fIdx) => (
+                              <li
+                                key={`${feat}-extra-${fIdx}`}
+                                className="flex items-start gap-2.5 animate-fade-in"
+                              >
                                 <Check
                                   className={`w-4 h-4 mt-0.5 shrink-0 ${
                                     pkg.isDarkLuxury ? 'text-[#89B0FF]' : 'text-[#2352C4]'
@@ -934,8 +950,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                                 </span>
                               </li>
                             ))}
-                          </ul>
-                        )}
+                        </ul>
 
                         <div className="pt-1 lg:min-h-[38px] flex items-center">
                           {hasExtraFeatures ? (
@@ -984,7 +999,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         type="button"
                         onClick={() => {
                           setOrderModalTheme(
-                            selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis'
+                            selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal'
                           );
                           setOrderModalPackage(pkg.name);
                           setOrderModalOpen(true);
@@ -1001,6 +1016,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </button>
                     </div>
                   </div>
+                  </Theme3DTiltCard>
                 </ScrollReveal>
               );
             })}
@@ -1086,6 +1102,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 distance={48}
                 bidirectional
               >
+                <Theme3DTiltCard accent="#2352C4" maxTilt={7} gentle className="h-full rounded-xl">
                 <div className="group relative h-full rounded-xl yc-elevated-card yc-elevated-card-interactive bg-gradient-to-b from-white to-[#F4F7FC] p-4 sm:p-5 space-y-2">
                   <span
                     aria-hidden="true"
@@ -1101,6 +1118,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     {step.desc}
                   </p>
                 </div>
+                </Theme3DTiltCard>
               </ScrollReveal>
             ))}
           </div>
@@ -1218,7 +1236,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <button
         type="button"
         onClick={() => {
-          setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Modern Minimalis');
+          setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
           setOrderModalPackage(defaultPackageName);
           setOrderModalOpen(true);
         }}

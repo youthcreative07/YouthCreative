@@ -72,8 +72,8 @@ export function createBlankOrderInvitationDraft(params: {
 }): OrderInvitationDraftData {
   return {
     slug: '',
-    themeId: params.themeId || 'modern-minimalis',
-    temaPilihan: params.temaPilihan || 'Modern Minimalis',
+    themeId: params.themeId || 'sora-minimal',
+    temaPilihan: params.temaPilihan || 'Sora Minimal',
     packageTier: params.packageTier || 'Dalkom',
     paketPilihan: params.paketPilihan || 'Dalkom',
     groom: {

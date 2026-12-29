@@ -2,6 +2,7 @@ import type { MockClientEvent, MockClientGuest, MockOrderPipelineItem } from '..
 import { INITIAL_CLIENT_EVENT } from '../data/mockData';
 import { SEED_DATABASE } from '../data/seed';
 import type { AttendanceStatus, Invitation, RsvpEntry } from '../types';
+import { resolveCatalogTheme } from '../components/themes/themeRegistry';
 import { normalizePackageTierToCanonical } from './packages';
 import { formatRupiah } from './storage';
 import {
@@ -207,11 +208,11 @@ export function mapEventRowToInvitation(
   const names = splitCoupleNames(row);
   const pkg = normalizePackageTierToCanonical(row.package_tier ?? row.package_name);
   const galleryFromRow = sanitizeGalleryUrls(row.gallery_urls);
-  const matchedTheme =
-    availableThemes?.find((t) => t.id === row.theme_id) ??
-    availableThemes?.find(
-      (t) => t.name.toLowerCase() === String(row.theme_name ?? '').toLowerCase()
-    );
+  const matchedTheme = resolveCatalogTheme(
+    row.theme_id || row.theme_name || extra.themeId,
+    availableThemes,
+    pkg
+  );
 
   const eventDate =
     row.wedding_date || row.event_date || extra.akad?.date || base.akad.date;
@@ -231,7 +232,7 @@ export function mapEventRowToInvitation(
     ...extra,
     id: row.id,
     slug: row.slug,
-    themeId: matchedTheme?.id || row.theme_id || extra.themeId || base.themeId,
+    themeId: matchedTheme.id,
     packageTier: pkg,
     isPublished: normalizePipelineStatus(row.status) === 'Live',
     heroPhoto: extra.heroPhoto || photos[0] || base.heroPhoto,
@@ -301,7 +302,11 @@ export function mapEventRowToPipelineOrder(
     phone: row.client_phone || linkedOrder?.no_wa || '-',
     email: row.client_email || '-',
     packageName: pkg,
-    themeName: row.theme_name || linkedOrder?.tema_pilihan || 'Modern Minimalis Seoul',
+    themeName: resolveCatalogTheme(
+      row.theme_name || row.theme_id || linkedOrder?.tema_pilihan,
+      undefined,
+      pkg
+    ).name,
     eventDate:
       row.wedding_date || row.event_date || linkedOrder?.tanggal_acara || '2027-11-20',
     amount,

@@ -72,9 +72,9 @@ export const DEMO_PREVIEW_ORDERS: OrderItem[] = [
     nama_klien: 'Aditya Pratama & Sarah Jessica',
     no_wa: '081234567890',
     paket_pilihan: 'Kintsugi',
-    tema_pilihan: 'Modern Minimalis',
+    tema_pilihan: 'Kintsugi Ivory',
     tanggal_acara: '2027-11-20',
-    catatan: 'Tolong ornamen floral gold dipertegas dan bismillah pakai kaligrafi elegan.',
+    catatan: 'Tolong ornamen editorial gold dipertegas dan bismillah pakai kaligrafi elegan.',
     status: 'Pesanan Baru',
     created_at: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
   },
@@ -83,9 +83,9 @@ export const DEMO_PREVIEW_ORDERS: OrderItem[] = [
     nama_klien: 'Bima Satria & Raisa Maharani',
     no_wa: '085712345678',
     paket_pilihan: 'Dalkom',
-    tema_pilihan: 'Jawa Klasik Kasunanan',
+    tema_pilihan: 'Dalkom Sage',
     tanggal_acara: '2027-12-05',
-    catatan: 'Nuansa cokelat tembaga khas keraton, musik latar gendhing ladrang pengantin.',
+    catatan: 'Nuansa botani sage green & brass, dilengkapi Love Story dan galeri HD.',
     status: 'Menunggu DP',
     created_at: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
   },
@@ -94,7 +94,7 @@ export const DEMO_PREVIEW_ORDERS: OrderItem[] = [
     nama_klien: 'Rian Hidayat & Nadia Salsabila',
     no_wa: '081398765432',
     paket_pilihan: 'Sora',
-    tema_pilihan: 'Bunga Sakura Jepang',
+    tema_pilihan: 'Sora Minimal',
     tanggal_acara: '2028-01-15',
     catatan: 'Paket Sora dengan countdown timer dan amplop digital aktif.',
     status: 'Diproses',
@@ -104,8 +104,8 @@ export const DEMO_PREVIEW_ORDERS: OrderItem[] = [
     id: 'ord-demo-04',
     nama_klien: 'Fajar Nugraha & Putri Ayuningtyas',
     no_wa: '082155557788',
-    paket_pilihan: 'Kintsugi',
-    tema_pilihan: 'Minang Rumah Gadang',
+    paket_pilihan: 'Dalkom',
+    tema_pilihan: 'Dalkom Terracotta',
     tanggal_acara: '2027-10-18',
     catatan: 'Sudah DP 50%, link draft sudah di-share dan disetujui pihak keluarga.',
     status: 'Selesai',
@@ -590,7 +590,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleStartCreate = () => {
     setFormError('');
     setOriginalSlug(null);
-    setEditing(createBlankInvitation(db.themes[0]?.id ?? 'modern-minimalis'));
+    setEditing(createBlankInvitation(db.themes[0]?.id ?? 'sora-minimal'));
   };
 
   const handleCreateInvitationFromOrder = (
@@ -604,7 +604,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       ) ??
       db.themes[0];
 
-    const blank = createBlankInvitation(matchedTheme?.id ?? 'modern-minimalis');
+    const blank = createBlankInvitation(matchedTheme?.id ?? 'sora-minimal');
     const resolvedSlug = slugify(
       draft.slug || `${draft.groom.nickname}-${draft.bride.nickname}`
     );
