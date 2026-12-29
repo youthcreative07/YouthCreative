@@ -18,7 +18,6 @@ import {
   buildDirectOrderConfirmWhatsAppUrl,
   buildInquiryWhatsAppUrl,
   createBlankOrderInvitationDraft,
-  DEMO_ORDERS_STORAGE_KEY,
   serializeOrderDraftToCatatan,
   type OrderInvitationDraftData,
 } from '../lib/orderPayload';
@@ -236,7 +235,25 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
     setSubmitting(true);
     try {
-      if (supabase) {
+      let savedViaApi = false;
+      let apiErrorMsg = '';
+      try {
+        const apiRes = await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(orderPayload),
+        });
+        const apiData = await apiRes.json().catch(() => null);
+        if (apiRes.ok && apiData?.ok) {
+          savedViaApi = true;
+        } else if (apiData?.error) {
+          apiErrorMsg = String(apiData.error);
+        }
+      } catch {
+        // Fallback to client SDK
+      }
+
+      if (!savedViaApi && supabase) {
         const { error } = await supabase.from('orders').insert([
           {
             nama_klien: orderPayload.nama_klien,
@@ -250,20 +267,15 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         ]);
 
         if (error) {
-          setErrorMsg(error.message || 'Gagal menyimpan pesanan ke database Supabase.');
+          setErrorMsg(apiErrorMsg || error.message || 'Gagal menyimpan pesanan ke database Supabase.');
           return;
         }
-      } else if (typeof window !== 'undefined') {
-        try {
-          const existingRaw = window.localStorage.getItem(DEMO_ORDERS_STORAGE_KEY);
-          const existing = existingRaw ? (JSON.parse(existingRaw) as OrderItem[]) : [];
-          window.localStorage.setItem(
-            DEMO_ORDERS_STORAGE_KEY,
-            JSON.stringify([orderPayload, ...(Array.isArray(existing) ? existing : [])])
-          );
-        } catch {
-          // Non-fatal localStorage fallback
-        }
+        savedViaApi = true;
+      }
+
+      if (!savedViaApi && apiErrorMsg) {
+        setErrorMsg(apiErrorMsg);
+        return;
       }
 
       const waConfirmUrl = buildDirectOrderConfirmWhatsAppUrl({

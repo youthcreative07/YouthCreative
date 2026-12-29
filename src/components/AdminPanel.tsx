@@ -31,7 +31,6 @@ import {
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, STUDIO_NAME } from '../data/seed';
 import { MUSIC_PRESETS } from '../lib/audio';
 import {
-  DEMO_ORDERS_STORAGE_KEY,
   getOrderCatatanDisplayText,
   type OrderInvitationDraftData,
 } from '../lib/orderPayload';
@@ -132,11 +131,11 @@ export function buildOrderWhatsAppUrl(order: OrderItem, studioName = STUDIO_NAME
 
 interface AdminPanelProps {
   db: AppDatabase;
-  onSaveSiteContent: (content: SiteContent) => boolean | void;
-  onSaveInvitation: (inv: Invitation, previousSlug?: string) => void;
-  onSaveTheme: (theme: ThemeTemplate) => void;
-  onDeleteTheme: (themeId: string) => void;
-  onDeleteInvitation: (slug: string) => void;
+  onSaveSiteContent: (content: SiteContent) => boolean | void | Promise<boolean | void>;
+  onSaveInvitation: (inv: Invitation, previousSlug?: string) => boolean | void | Promise<boolean | void>;
+  onSaveTheme: (theme: ThemeTemplate) => boolean | void | Promise<boolean | void>;
+  onDeleteTheme: (themeId: string) => boolean | void | Promise<boolean | void>;
+  onDeleteInvitation: (slug: string) => boolean | void | Promise<boolean | void>;
   onReplaceDatabase: (nextDb: AppDatabase) => void;
   onResetDatabase: () => void;
   onNavigateHome: () => void;
@@ -174,7 +173,10 @@ function buildClientDeliveryMessage(params: {
 }
 
 function createBlankInvitation(defaultThemeId: string): Invitation {
-  const uid = `inv-${Date.now()}`;
+  const uid =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `inv-${Date.now()}`;
   return {
     id: uid,
     slug: '',
@@ -318,26 +320,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string>('');
 
+  const buildAdminHeaders = (withJson = true): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    if (withJson) headers['Content-Type'] = 'application/json';
+    if (adminSession.token && adminSession.token.split('.').length === 3) {
+      headers.Authorization = `Bearer ${adminSession.token}`;
+    }
+    return headers;
+  };
+
   const fetchOrders = async () => {
     setOrdersLoading(true);
     setOrdersError('');
     try {
-      if (!adminSession.configuredViaEnv) {
-        let localDemoOrders: OrderItem[] = [];
-        try {
-          const raw = window.localStorage.getItem(DEMO_ORDERS_STORAGE_KEY);
-          const parsed = raw ? (JSON.parse(raw) as OrderItem[]) : [];
-          if (Array.isArray(parsed)) localDemoOrders = parsed;
-        } catch {
-          localDemoOrders = [];
+      let apiErrorMsg = '';
+      try {
+        const res = await fetch('/api/admin/orders', { headers: buildAdminHeaders(false) });
+        const resData = await res.json().catch(() => null);
+        if (res.ok && resData?.ok && Array.isArray(resData.orders)) {
+          setOrders(resData.orders as OrderItem[]);
+          return;
         }
-        setOrders([...localDemoOrders, ...DEMO_PREVIEW_ORDERS]);
+        if (resData?.error) {
+          apiErrorMsg = String(resData.error);
+        }
+      } catch {
+        // Fallback to client SDK or preview
+      }
+
+      if (!adminSession.configuredViaEnv) {
+        setOrders([...DEMO_PREVIEW_ORDERS]);
         return;
       }
       if (!supabase) {
         setOrders([]);
         setOrdersError(
-          'Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY telah diatur.'
+          apiErrorMsg ||
+            'Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY telah diatur.'
         );
         return;
       }
@@ -347,7 +366,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         .order('created_at', { ascending: false });
 
       if (error) {
-        setOrdersError(error.message || 'Gagal memuat daftar pesanan dari tabel Supabase.');
+        setOrdersError(apiErrorMsg || error.message || 'Gagal memuat daftar pesanan dari tabel Supabase.');
         setOrders([]);
       } else if (data) {
         setOrders(data as OrderItem[]);
@@ -372,20 +391,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setSelectedOrderDetail((prev) => (prev ? { ...prev, status: newStatus } : null));
     }
 
-    if (!adminSession.configuredViaEnv) {
-      showToast(`Status pesanan (Demo) diubah menjadi "${newStatus}".`, 'success');
-      return;
+    let apiOk = false;
+    let errMsg = '';
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: buildAdminHeaders(true),
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        apiOk = true;
+      } else if (data?.error) {
+        errMsg = String(data.error);
+      }
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : '';
     }
 
-    if (supabase) {
-      try {
-        await supabase
-          .from('orders')
-          .update({ status: newStatus })
-          .eq('id', id);
-      } catch {
-        // Silently fallback to local state
+    if (!apiOk && supabase) {
+      const { error } = await supabase
+        .from('orders')
+        .update({ status: newStatus })
+        .eq('id', id);
+      if (!error) {
+        apiOk = true;
+      } else {
+        errMsg = error.message;
       }
+    }
+
+    if (!apiOk && adminSession.configuredViaEnv) {
+      if (previousStatus) {
+        setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: previousStatus } : o)));
+        if (selectedOrderDetail?.id === id) {
+          setSelectedOrderDetail((prev) => (prev ? { ...prev, status: previousStatus } : null));
+        }
+      }
+      showToast(`Gagal memperbarui status pesanan: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
+      return;
     }
     showToast(`Status pesanan berhasil diubah menjadi "${newStatus}".`, 'success');
   };
@@ -404,27 +448,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       );
     }
 
-    if (!adminSession.configuredViaEnv) {
-      showToast(`Status pembayaran (Demo) diubah menjadi "${newPaymentStatus}".`, 'success');
-      return;
+    let apiOk = false;
+    let errMsg = '';
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: buildAdminHeaders(true),
+        body: JSON.stringify({ payment_status: newPaymentStatus }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        apiOk = true;
+      } else if (data?.error) {
+        errMsg = String(data.error);
+      }
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : '';
     }
 
-    if (!supabase) return;
+    if (!apiOk && supabase) {
+      const { error } = await supabase
+        .from('orders')
+        .update({ payment_status: newPaymentStatus })
+        .eq('id', id);
 
-    const { error } = await supabase
-      .from('orders')
-      .update({ payment_status: newPaymentStatus })
-      .eq('id', id);
-
-    if (error) {
-      const msg = error.message.toLowerCase();
-      if (msg.includes('column') && msg.includes('payment_status')) {
-        showToast(
-          `Status pembayaran "${newPaymentStatus}" disimpan lokal (jalankan SQL migration untuk menyimpan permanen ke Supabase).`,
-          'success'
-        );
-        return;
+      if (!error) {
+        apiOk = true;
+      } else {
+        errMsg = error.message;
       }
+    }
+
+    if (!apiOk && adminSession.configuredViaEnv) {
       if (previousPaymentStatus) {
         setOrders((prev) =>
           prev.map((o) => (o.id === id ? { ...o, payment_status: previousPaymentStatus } : o))
@@ -435,7 +490,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           );
         }
       }
-      showToast(`Gagal memperbarui status pembayaran: ${error.message}`, 'error');
+      showToast(`Gagal memperbarui status pembayaran: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
       return;
     }
     showToast(`Status pembayaran diperbarui menjadi "${newPaymentStatus}".`, 'success');
@@ -455,27 +510,38 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       );
     }
 
-    if (!adminSession.configuredViaEnv) {
-      showToast(`Metode pembayaran (Demo) diubah menjadi "${newPaymentMethod}".`, 'success');
-      return;
+    let apiOk = false;
+    let errMsg = '';
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: buildAdminHeaders(true),
+        body: JSON.stringify({ payment_method: newPaymentMethod }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        apiOk = true;
+      } else if (data?.error) {
+        errMsg = String(data.error);
+      }
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : '';
     }
 
-    if (!supabase) return;
+    if (!apiOk && supabase) {
+      const { error } = await supabase
+        .from('orders')
+        .update({ payment_method: newPaymentMethod })
+        .eq('id', id);
 
-    const { error } = await supabase
-      .from('orders')
-      .update({ payment_method: newPaymentMethod })
-      .eq('id', id);
-
-    if (error) {
-      const msg = error.message.toLowerCase();
-      if (msg.includes('column') && msg.includes('payment_method')) {
-        showToast(
-          `Metode "${newPaymentMethod}" disimpan lokal (jalankan SQL migration untuk menyimpan permanen ke Supabase).`,
-          'success'
-        );
-        return;
+      if (!error) {
+        apiOk = true;
+      } else {
+        errMsg = error.message;
       }
+    }
+
+    if (!apiOk && adminSession.configuredViaEnv) {
       if (previousPaymentMethod) {
         setOrders((prev) =>
           prev.map((o) => (o.id === id ? { ...o, payment_method: previousPaymentMethod } : o))
@@ -486,7 +552,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           );
         }
       }
-      showToast(`Gagal memperbarui metode pembayaran: ${error.message}`, 'error');
+      showToast(`Gagal memperbarui metode pembayaran: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
       return;
     }
     showToast(`Metode pembayaran diperbarui menjadi "${newPaymentMethod}".`, 'success');
@@ -494,34 +560,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleConfirmDeleteOrder = async () => {
     if (!orderToDelete) return;
-    const targetId = orderToDelete.id;
+    const targetOrder = orderToDelete;
+    const targetId = targetOrder.id;
     setDeletingOrder(true);
-    const previousOrders = [...orders];
+
+    let apiOk = false;
+    let errMsg = '';
+    try {
+      const res = await fetch(`/api/admin/orders/${encodeURIComponent(targetId)}`, {
+        method: 'DELETE',
+        headers: buildAdminHeaders(false),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        apiOk = true;
+      } else if (data?.error) {
+        errMsg = String(data.error);
+      }
+    } catch (err) {
+      errMsg = err instanceof Error ? err.message : '';
+    }
+
+    if (!apiOk && supabase) {
+      const { error } = await supabase.from('orders').delete().eq('id', targetId);
+      if (!error) {
+        apiOk = true;
+      } else {
+        errMsg = error.message;
+      }
+    }
+
+    setDeletingOrder(false);
+    if (!apiOk && adminSession.configuredViaEnv) {
+      showToast(`Gagal menghapus pesanan: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
+      return;
+    }
+
     setOrders((prev) => prev.filter((o) => o.id !== targetId));
     if (selectedOrderDetail?.id === targetId) {
       setSelectedOrderDetail(null);
     }
-
-    if (!adminSession.configuredViaEnv) {
-      setDeletingOrder(false);
-      setOrderToDelete(null);
-      showToast('Pesanan (Demo) berhasil dihapus.', 'success');
-      return;
-    }
-
-    if (supabase) {
-      try {
-        await supabase
-          .from('orders')
-          .delete()
-          .eq('id', targetId);
-      } catch {
-        // Silently fallback to local state
-      }
-    }
-    setDeletingOrder(false);
     setOrderToDelete(null);
-    showToast('Pesanan berhasil dihapus.', 'success');
+    showToast('Pesanan berhasil dihapus dari database.', 'success');
   };
 
   const getWhatsAppUrl = (order: OrderItem) =>
@@ -662,7 +742,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setEditing(cloned);
   };
 
-  const handleSaveEditor = (e: React.FormEvent) => {
+  const handleSaveEditor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing) return;
     setFormError('');
@@ -714,10 +794,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       updatedAt: new Date().toISOString(),
     };
 
-    onSaveInvitation(finalInvitation, originalSlug ?? undefined);
-    setEditing(null);
-    setOriginalSlug(null);
-    showToast(`Undangan "/${cleanSlug}" berhasil disimpan.`);
+    try {
+      await onSaveInvitation(finalInvitation, originalSlug ?? undefined);
+      setEditing(null);
+      setOriginalSlug(null);
+      showToast(`Undangan "/${cleanSlug}" berhasil disimpan ke database Supabase.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan undangan ke Supabase.';
+      setFormError(msg);
+      showToast(msg, 'error');
+    }
   };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -772,17 +858,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <div
           className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl border shadow-2xl text-xs flex items-center gap-2.5 animate-fade-in backdrop-blur-md ${
             toast.type === 'error'
-              ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
+              ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
               : toast.type === 'info'
                 ? 'bg-white/95 border-[#2352C4]/40 text-[#2352C4]'
-                : 'bg-emerald-50/95 border-emerald-500/40 text-emerald-200'
+                : 'bg-emerald-50/95 border-emerald-500/40 text-emerald-900'
           }`}
           role="status"
         >
           {toast.type === 'error' ? (
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : (
-            <Check className="w-4 h-4 text-[#2352C4] shrink-0" />
+            <Check className={`w-4 h-4 shrink-0 ${toast.type === 'info' ? 'text-[#2352C4]' : 'text-emerald-600'}`} />
           )}
           <span className="font-medium">{toast.message}</span>
           <button
@@ -1296,17 +1382,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 onSaveTheme={onSaveTheme}
                 onSaveInvitation={onSaveInvitation}
                 onSelectCreatedTheme={(name) => showToast(`Tema "${name}" berhasil dibuat.`)}
-                onSetAsHeroMockup={(theme) => {
-                  onSaveTheme(theme);
-                  onSaveSiteContent({
-                    ...siteContent,
-                    hero: {
-                      ...siteContent.hero,
-                      visualMode: 'latest-mockup',
-                      mockupThemeId: 'latest',
-                    },
-                  });
-                  showToast(`Mockup "${theme.name}" aktif ditampilkan di Hero utama!`);
+                onSetAsHeroMockup={async (theme) => {
+                  try {
+                    await onSaveTheme(theme);
+                    await onSaveSiteContent({
+                      ...siteContent,
+                      hero: {
+                        ...siteContent.hero,
+                        visualMode: 'latest-mockup',
+                        mockupThemeId: 'latest',
+                      },
+                    });
+                    showToast(`Mockup "${theme.name}" aktif ditampilkan di Hero utama!`);
+                  } catch (err) {
+                    showToast(
+                      err instanceof Error ? err.message : 'Gagal menyimpan Hero Mockup ke Supabase.',
+                      'error'
+                    );
+                  }
                 }}
               />
             </div>
@@ -1509,13 +1602,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => {
+                                      onClick={async () => {
                                         if (db.invitations.length <= 1) {
                                           showToast('Minimal harus ada 1 undangan aktif.');
                                           return;
                                         }
-                                        onDeleteInvitation(inv.slug);
-                                        showToast(`Undangan "/${inv.slug}" dihapus.`);
+                                        try {
+                                          await onDeleteInvitation(inv.slug);
+                                          showToast(`Undangan "/${inv.slug}" dihapus dari database.`);
+                                        } catch (err) {
+                                          showToast(
+                                            err instanceof Error ? err.message : 'Gagal menghapus undangan.',
+                                            'error'
+                                          );
+                                        }
                                       }}
                                       className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCE5F4] bg-white text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 cursor-pointer"
                                       title="Hapus undangan"
@@ -1546,7 +1646,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   {originalSlug ? `Edit Undangan /${originalSlug}` : 'Tambah Undangan Klien'}
                 </h2>
                 <p className="text-xs text-[#665F55]">
-                  Semua perubahan langsung tersimpan di state &amp; localStorage aplikasi.
+                  Semua perubahan langsung tersimpan permanen ke database Supabase.
                 </p>
               </div>
               <button

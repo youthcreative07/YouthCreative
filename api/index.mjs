@@ -203,6 +203,35 @@ function getPublicReadSupabase() {
   });
 }
 
+function getAdminWriteSupabase(req) {
+  const serviceClient = getServerSupabase();
+  if (serviceClient) return serviceClient;
+
+  const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
+  const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!rawUrl || !anonKey || rawUrl.includes('your-project.supabase.co')) {
+    return null;
+  }
+
+  const authHeader = req?.headers?.authorization;
+  const bearer =
+    typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+  const hasJwt = bearer.split('.').length === 3;
+
+  return createClient(rawUrl, anonKey, {
+    ...(hasJwt ? { global: { headers: { Authorization: `Bearer ${bearer}` } } } : {}),
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
 export function getConfiguredSiteUrl() {
   const raw = (process.env.NEXT_PUBLIC_SITE_URL || process.env.VITE_SITE_URL || '').trim().replace(/\/+$/, '');
   if (!raw) return DEFAULT_SITE_URL;
@@ -921,18 +950,20 @@ export function createApiApp() {
     next();
   });
 
-  const jsonParser = express.json({ limit: '16kb' });
-  const uploadJsonParser = express.json({ limit: '8mb' });
+  const jsonParser = express.json({ limit: '20mb' });
+  const urlencodedParser = express.urlencoded({ extended: true, limit: '20mb' });
   app.use((req, res, next) => {
     if (req.body !== undefined && req.readableEnded) {
       next();
       return;
     }
-    if (req.path === '/api/client/media/upload' && req.method === 'POST') {
-      uploadJsonParser(req, res, next);
-      return;
-    }
-    jsonParser(req, res, next);
+    jsonParser(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ ok: false, error: 'Ukuran payload melebihi batas atau format data tidak valid.' });
+        return;
+      }
+      urlencodedParser(req, res, next);
+    });
   });
 
   // Security headers suitable for standalone & embedded iframe usage
@@ -1676,6 +1707,334 @@ export function createApiApp() {
     }
 
     res.json({ ok: true });
+  });
+
+  const PUBLIC_EVENT_COLUMNS =
+    'id, slug, status, package_tier, theme_id, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
+
+  const isUuidLike = (val) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || '').trim());
+
+  // Get Site Content, Themes & Invitations from Supabase
+  app.get('/api/site-content', async (req, res) => {
+    const serviceClient = getServerSupabase();
+    const supabase = serviceClient || getAdminWriteSupabase(req) || getPublicReadSupabase();
+    if (!supabase) {
+      res.json({ ok: false, unconfigured: true });
+      return;
+    }
+    const authHeader = req?.headers?.authorization;
+    const hasJwt =
+      typeof authHeader === 'string' &&
+      authHeader.startsWith('Bearer ') &&
+      authHeader.slice(7).trim().split('.').length === 3;
+    const selectCols = serviceClient || hasJwt ? '*' : PUBLIC_EVENT_COLUMNS;
+    try {
+      const { data: configRow, error: configError } = await supabase
+        .from('events')
+        .select(selectCols)
+        .eq('slug', '_site_config_')
+        .maybeSingle();
+
+      const { data: eventRows, error: eventsError } = await supabase
+        .from('events')
+        .select(selectCols)
+        .neq('slug', '_site_config_')
+        .order('updated_at', { ascending: false });
+
+      if (configError && eventsError) {
+        res.status(500).json({ ok: false, error: configError.message || eventsError.message });
+        return;
+      }
+
+      const siteData = configRow?.invitation_data;
+      res.json({
+        ok: true,
+        siteContent: siteData?.siteContent || null,
+        themes: siteData?.themes || null,
+        events: Array.isArray(eventRows) ? eventRows : [],
+      });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: String(err) });
+    }
+  });
+
+  // Save Site Content & Themes to Supabase
+  app.post('/api/site-content', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi di server.' });
+      return;
+    }
+    try {
+      const { siteContent, themes } = req.body || {};
+      const baseFields = {
+        slug: '_site_config_',
+        status: 'Live',
+        couple_title: 'Site Configuration',
+        invitation_data: {
+          siteContent,
+          themes,
+        },
+        updated_at: new Date().toISOString(),
+      };
+
+      const { data: existing } = await supabaseAdmin
+        .from('events')
+        .select('id')
+        .eq('slug', '_site_config_')
+        .maybeSingle();
+
+      if (existing?.id) {
+        const { error } = await supabaseAdmin
+          .from('events')
+          .update(baseFields)
+          .eq('id', existing.id);
+        if (error) {
+          res.status(500).json({ ok: false, error: error.message });
+          return;
+        }
+        res.json({ ok: true });
+        return;
+      }
+
+      let insertRes = await supabaseAdmin.from('events').insert(baseFields).select('id').maybeSingle();
+      if (insertRes.error && /null value in column "id"|id/i.test(insertRes.error.message || '')) {
+        insertRes = await supabaseAdmin
+          .from('events')
+          .insert({ id: crypto.randomUUID(), ...baseFields })
+          .select('id')
+          .maybeSingle();
+      }
+      if (insertRes.error && (insertRes.error.code === '23505' || /duplicate/i.test(insertRes.error.message || ''))) {
+        const { error: retryErr } = await supabaseAdmin
+          .from('events')
+          .update(baseFields)
+          .eq('slug', '_site_config_');
+        if (retryErr) {
+          res.status(500).json({ ok: false, error: retryErr.message });
+          return;
+        }
+        res.json({ ok: true });
+        return;
+      }
+      if (insertRes.error) {
+        res.status(500).json({ ok: false, error: insertRes.error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal menyimpan ke Supabase' });
+    }
+  });
+
+  // Create order in Supabase
+  app.post('/api/orders', async (req, res) => {
+    const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi di server.' });
+      return;
+    }
+    try {
+      const order = req.body;
+      if (!order || !order.nama_klien || !order.no_wa) {
+        res.status(400).json({ ok: false, error: 'Nama klien dan nomor WhatsApp wajib diisi.' });
+        return;
+      }
+      const { data, error } = await supabaseAdmin.from('orders').insert([
+        {
+          nama_klien: order.nama_klien,
+          no_wa: order.no_wa,
+          paket_pilihan: order.paket_pilihan,
+          tema_pilihan: order.tema_pilihan,
+          tanggal_acara: order.tanggal_acara,
+          catatan: order.catatan,
+          status: 'Pesanan Baru',
+        },
+      ]).select();
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true, data: data?.[0] });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal membuat pesanan' });
+    }
+  });
+
+  // Save or update invitation to Supabase
+  app.post('/api/admin/invitations', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
+      return;
+    }
+    try {
+      const inv = req.body;
+      if (!inv || !inv.slug) {
+        res.status(400).json({ ok: false, error: 'Data undangan tidak valid.' });
+        return;
+      }
+      const baseFields = {
+        slug: inv.slug,
+        status: inv.isPublished ? 'Live' : 'Draft',
+        package_tier: inv.packageTier,
+        theme_id: inv.themeId,
+        couple_title: `${inv.groom?.nickname || 'Mempelai Pria'} & ${inv.bride?.nickname || 'Mempelai Wanita'}`,
+        groom_name: inv.groom?.fullName || '',
+        groom_nickname: inv.groom?.nickname || '',
+        bride_name: inv.bride?.fullName || '',
+        bride_nickname: inv.bride?.nickname || '',
+        wedding_date: inv.akad?.date || '',
+        wedding_time: inv.akad?.startTime || '',
+        venue_name: inv.akad?.venue || '',
+        venue_address: inv.akad?.address || '',
+        maps_url: inv.akad?.mapsUrl || '',
+        gallery_urls: Array.isArray(inv.galleryPhotos) ? inv.galleryPhotos : [],
+        invitation_data: inv,
+        updated_at: new Date().toISOString(),
+      };
+
+      let existingId = null;
+      if (isUuidLike(inv.id)) {
+        const { data: byId } = await supabaseAdmin
+          .from('events')
+          .select('id')
+          .eq('id', inv.id)
+          .maybeSingle();
+        if (byId?.id) existingId = byId.id;
+      }
+      if (!existingId && typeof inv.previousSlug === 'string' && inv.previousSlug.trim()) {
+        const { data: byPrevSlug } = await supabaseAdmin
+          .from('events')
+          .select('id')
+          .eq('slug', inv.previousSlug.trim())
+          .maybeSingle();
+        if (byPrevSlug?.id) existingId = byPrevSlug.id;
+      }
+      if (!existingId) {
+        const { data: bySlug } = await supabaseAdmin
+          .from('events')
+          .select('id')
+          .eq('slug', inv.slug)
+          .maybeSingle();
+        if (bySlug?.id) existingId = bySlug.id;
+      }
+
+      if (existingId) {
+        const { error } = await supabaseAdmin.from('events').update(baseFields).eq('id', existingId);
+        if (error) {
+          res.status(500).json({ ok: false, error: error.message });
+          return;
+        }
+        res.json({ ok: true, id: existingId });
+        return;
+      }
+
+      const initialInsert = isUuidLike(inv.id) ? { id: inv.id, ...baseFields } : baseFields;
+      let insertRes = await supabaseAdmin.from('events').insert(initialInsert).select('id').maybeSingle();
+      if (insertRes.error && /null value in column "id"|id/i.test(insertRes.error.message || '')) {
+        insertRes = await supabaseAdmin
+          .from('events')
+          .insert({ id: crypto.randomUUID(), ...baseFields })
+          .select('id')
+          .maybeSingle();
+      }
+      if (insertRes.error) {
+        res.status(500).json({ ok: false, error: insertRes.error.message });
+        return;
+      }
+      res.json({ ok: true, id: insertRes.data?.id });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal menyimpan undangan' });
+    }
+  });
+
+  // Delete invitation from Supabase
+  app.delete('/api/admin/invitations/:slug', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
+      return;
+    }
+    try {
+      const slug = String(req.params.slug || '').trim();
+      const { error } = await supabaseAdmin.from('events').delete().eq('slug', slug);
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal menghapus undangan' });
+    }
+  });
+
+  // Get all orders from Supabase
+  app.get('/api/admin/orders', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
+      return;
+    }
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('orders')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true, orders: data || [] });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal memuat pesanan' });
+    }
+  });
+
+  // Update order in Supabase
+  app.patch('/api/admin/orders/:id', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
+      return;
+    }
+    try {
+      const id = String(req.params.id || '').trim();
+      const patch = {};
+      if (req.body?.status !== undefined) patch.status = req.body.status;
+      if (req.body?.payment_status !== undefined) patch.payment_status = req.body.payment_status;
+      if (req.body?.payment_method !== undefined) patch.payment_method = req.body.payment_method;
+
+      const { error } = await supabaseAdmin.from('orders').update(patch).eq('id', id);
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal memperbarui pesanan' });
+    }
+  });
+
+  // Delete order in Supabase
+  app.delete('/api/admin/orders/:id', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
+      return;
+    }
+    try {
+      const id = String(req.params.id || '').trim();
+      const { error } = await supabaseAdmin.from('orders').delete().eq('id', id);
+      if (error) {
+        res.status(500).json({ ok: false, error: error.message });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal menghapus pesanan' });
+    }
   });
 
   // Unknown API routes return clean JSON 404

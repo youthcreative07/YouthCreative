@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Lock } from 'lucide-react';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import type { AdminSession } from './components/AdminLoginGate';
@@ -29,7 +29,7 @@ import {
   type SeoMetadataPayload,
 } from './lib/seo';
 import { resolveThemePricing, syncThemesPricingWithPackages } from './lib/packages';
-import { formatRupiah, loadDatabase, mergeSiteContent, resetDatabase, saveDatabase, STORAGE_KEY } from './lib/storage';
+import { createInitialDatabase, formatRupiah, mergeSiteContent, resetDatabase } from './lib/storage';
 import { resolveCatalogTheme } from './components/themes/themeRegistry';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
 
@@ -101,8 +101,27 @@ function readRouteFromWindow(): RouteState {
   };
 }
 
+const PUBLIC_EVENT_COLUMNS =
+  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
+
+function buildAdminAuthHeaders(token?: string | null): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token && token.split('.').length === 3) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+function isUuidLike(val?: string | null): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    String(val ?? '').trim()
+  );
+}
+
 export default function App() {
-  const [db, setDb] = useState<AppDatabase>(() => loadDatabase());
+  const [db, setDb] = useState<AppDatabase>(() => createInitialDatabase());
+  const dbRef = useRef<AppDatabase>(db);
+  dbRef.current = db;
   const [route, setRoute] = useState<RouteState>(() => readRouteFromWindow());
   const [selectedThemeName, setSelectedThemeName] = useState<string | null>(null);
   const [previewTheme, setPreviewTheme] = useState<ThemeTemplate | null>(null);
@@ -125,50 +144,75 @@ export default function App() {
     rsvps: [],
   });
 
-  // Sync DB to localStorage
+  // Load site content, themes, and invitations exclusively from Supabase (/api/site-content or RLS-safe query)
   useEffect(() => {
-    saveDatabase(db);
-  }, [db]);
-
-  // Load from Supabase if configured
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
     let isCancelled = false;
-    async function loadFromSupabase() {
-      if (!supabase) return;
+    async function loadFromRemote() {
+      const headers: Record<string, string> = {};
+      if (adminSession?.token && adminSession.token.split('.').length === 3) {
+        headers.Authorization = `Bearer ${adminSession.token}`;
+      }
       try {
-        const { data: eventsData } = await supabase
-          .from('events')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (isCancelled) return;
-        if (Array.isArray(eventsData) && eventsData.length > 0) {
-          const remoteInvitations = eventsData.map((row) => mapEventRowToInvitation(row));
+        const res = await fetch('/api/site-content', { headers });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (!isCancelled && data?.ok) {
+            setDb((prev) => ({
+              ...prev,
+              siteContent: data.siteContent ? mergeSiteContent(data.siteContent) : prev.siteContent,
+              themes: Array.isArray(data.themes) && data.themes.length > 0 ? data.themes : prev.themes,
+              invitations:
+                Array.isArray(data.events) && data.events.length > 0
+                  ? data.events.map((row: any) => mapEventRowToInvitation(row))
+                  : prev.invitations,
+            }));
+            return;
+          }
+        }
+      } catch {
+        // Fallback to direct supabase client
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const [configRes, eventsRes] = await Promise.all([
+            supabase
+              .from('events')
+              .select(PUBLIC_EVENT_COLUMNS)
+              .eq('slug', '_site_config_')
+              .maybeSingle(),
+            supabase
+              .from('events')
+              .select(PUBLIC_EVENT_COLUMNS)
+              .neq('slug', '_site_config_')
+              .order('updated_at', { ascending: false }),
+          ]);
+          if (isCancelled) return;
+          const siteData = (configRes.data as { invitation_data?: { siteContent?: Partial<SiteContent>; themes?: ThemeTemplate[] } } | null)
+            ?.invitation_data;
+          const eventsData = eventsRes.data;
           setDb((prev) => ({
             ...prev,
-            invitations: remoteInvitations,
+            siteContent: siteData?.siteContent ? mergeSiteContent(siteData.siteContent) : prev.siteContent,
+            themes:
+              Array.isArray(siteData?.themes) && siteData.themes.length > 0
+                ? siteData.themes
+                : prev.themes,
+            invitations:
+              Array.isArray(eventsData) && eventsData.length > 0
+                ? eventsData.map((row: any) => mapEventRowToInvitation(row))
+                : prev.invitations,
           }));
+        } catch {
+          // ignore
         }
-      } catch (err) {
-        console.warn('Supabase load error:', err);
       }
     }
-    void loadFromSupabase();
+    void loadFromRemote();
     return () => {
       isCancelled = true;
     };
-  }, []);
-
-  // Keep open tabs (e.g. / and /admin) synced live via storage event
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
-        setDb(loadDatabase());
-      }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [adminSession?.token]);
 
   // Listen to browser back/forward
   useEffect(() => {
@@ -395,97 +439,266 @@ export default function App() {
     []
   );
 
-  const handleSaveInvitation = useCallback(async (inv: Invitation, previousSlug?: string) => {
-    setDb((prev) => {
-      const idx = prev.invitations.findIndex((i) => i.id === inv.id);
-      const nextRsvps =
-        previousSlug && previousSlug !== inv.slug
-          ? prev.rsvps.map((r) =>
-              r.invitationSlug === previousSlug ? { ...r, invitationSlug: inv.slug } : r
-            )
-          : prev.rsvps;
-      if (idx >= 0) {
-        const next = [...prev.invitations];
-        next[idx] = inv;
-        return { ...prev, invitations: next, rsvps: nextRsvps };
-      }
-      return { ...prev, invitations: [inv, ...prev.invitations], rsvps: nextRsvps };
-    });
+  const handleSaveInvitation = useCallback(
+    async (inv: Invitation, previousSlug?: string): Promise<boolean> => {
+      let persistedId = inv.id;
+      let savedViaApi = false;
+      let lastErrorMsg = '';
 
-    if (isSupabaseConfigured && supabase) {
       try {
-        const payload = {
-          id: inv.id,
-          slug: inv.slug,
-          status: inv.isPublished ? 'Live' : 'Draft',
-          package_tier: inv.packageTier,
-          theme_id: inv.themeId,
-          couple_title: `${inv.groom.nickname} & ${inv.bride.nickname}`,
-          groom_name: inv.groom.fullName,
-          groom_nickname: inv.groom.nickname,
-          bride_name: inv.bride.fullName,
-          bride_nickname: inv.bride.nickname,
-          wedding_date: inv.akad.date,
-          wedding_time: inv.akad.startTime,
-          venue_name: inv.akad.venue,
-          venue_address: inv.akad.address,
-          maps_url: inv.akad.mapsUrl,
-          gallery_urls: inv.galleryPhotos,
-          invitation_data: inv,
-          updated_at: new Date().toISOString(),
-        };
-        await supabase.from('events').upsert(payload);
+        const res = await fetch('/api/admin/invitations', {
+          method: 'POST',
+          headers: buildAdminAuthHeaders(adminSession?.token),
+          body: JSON.stringify({ ...inv, previousSlug }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok) {
+          savedViaApi = true;
+          if (typeof data.id === 'string' && data.id.trim()) {
+            persistedId = data.id.trim();
+          }
+        } else {
+          lastErrorMsg = data?.error || `HTTP ${res.status}`;
+        }
+      } catch (e) {
+        lastErrorMsg = e instanceof Error ? e.message : 'Gagal menghubungi server.';
+      }
+
+      if (!savedViaApi && isSupabaseConfigured && supabase) {
+        try {
+          const baseFields = {
+            slug: inv.slug,
+            status: inv.isPublished ? 'Live' : 'Draft',
+            package_tier: inv.packageTier,
+            theme_id: inv.themeId,
+            couple_title: `${inv.groom.nickname} & ${inv.bride.nickname}`,
+            groom_name: inv.groom.fullName,
+            groom_nickname: inv.groom.nickname,
+            bride_name: inv.bride.fullName,
+            bride_nickname: inv.bride.nickname,
+            wedding_date: inv.akad.date,
+            wedding_time: inv.akad.startTime,
+            venue_name: inv.akad.venue,
+            venue_address: inv.akad.address,
+            maps_url: inv.akad.mapsUrl,
+            gallery_urls: inv.galleryPhotos,
+            invitation_data: inv,
+            updated_at: new Date().toISOString(),
+          };
+          const lookupSlug = previousSlug?.trim() || inv.slug;
+          const { data: existing } = await supabase
+            .from('events')
+            .select('id')
+            .eq('slug', lookupSlug)
+            .maybeSingle();
+
+          if (existing?.id) {
+            const { error } = await supabase.from('events').update(baseFields).eq('id', existing.id);
+            if (error) throw new Error(error.message);
+            persistedId = existing.id;
+            savedViaApi = true;
+          } else {
+            const insertBody = isUuidLike(inv.id) ? { id: inv.id, ...baseFields } : baseFields;
+            const { data: inserted, error } = await supabase
+              .from('events')
+              .insert(insertBody)
+              .select('id')
+              .maybeSingle();
+            if (error) throw new Error(error.message);
+            if (inserted?.id) persistedId = inserted.id;
+            savedViaApi = true;
+          }
+        } catch (err) {
+          lastErrorMsg = err instanceof Error ? err.message : 'Gagal menyimpan undangan ke Supabase.';
+        }
+      }
+
+      if (!savedViaApi) {
+        throw new Error(lastErrorMsg || 'Gagal menyimpan undangan ke database Supabase.');
+      }
+
+      const finalInv: Invitation = { ...inv, id: persistedId };
+      setDb((prev) => {
+        const idx = prev.invitations.findIndex(
+          (i) => i.id === inv.id || i.id === persistedId || (previousSlug && i.slug === previousSlug) || i.slug === inv.slug
+        );
+        const nextRsvps =
+          previousSlug && previousSlug !== inv.slug
+            ? prev.rsvps.map((r) =>
+                r.invitationSlug === previousSlug ? { ...r, invitationSlug: inv.slug } : r
+              )
+            : prev.rsvps;
+        if (idx >= 0) {
+          const next = [...prev.invitations];
+          next[idx] = finalInv;
+          return { ...prev, invitations: next, rsvps: nextRsvps };
+        }
+        return { ...prev, invitations: [finalInv, ...prev.invitations], rsvps: nextRsvps };
+      });
+      return true;
+    },
+    [adminSession?.token]
+  );
+
+  const persistSiteConfigRemote = useCallback(
+    async (siteContentPayload: SiteContent, themesPayload: ThemeTemplate[]): Promise<void> => {
+      let saved = false;
+      let lastErrorMsg = '';
+
+      try {
+        const res = await fetch('/api/site-content', {
+          method: 'POST',
+          headers: buildAdminAuthHeaders(adminSession?.token),
+          body: JSON.stringify({
+            siteContent: siteContentPayload,
+            themes: themesPayload,
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok) {
+          saved = true;
+        } else {
+          lastErrorMsg = data?.error || `Server mengembalikan status ${res.status}`;
+        }
       } catch (err) {
-        console.warn('Supabase save invitation error:', err);
+        lastErrorMsg = err instanceof Error ? err.message : 'Gagal terhubung ke server.';
       }
-    }
-  }, []);
 
-  const handleSaveTheme = useCallback((theme: ThemeTemplate) => {
-    const stamped: ThemeTemplate = {
-      ...theme,
-      updatedAt: theme.updatedAt ?? new Date().toISOString(),
-    };
-    setDb((prev) => {
-      const idx = prev.themes.findIndex((t) => t.id === stamped.id);
-      if (idx >= 0) {
-        const next = [...prev.themes];
-        next[idx] = { ...stamped, updatedAt: new Date().toISOString() };
-        return { ...prev, themes: next };
+      if (!saved && isSupabaseConfigured && supabase) {
+        try {
+          const baseFields = {
+            slug: '_site_config_',
+            status: 'Live',
+            couple_title: 'Site Configuration',
+            invitation_data: {
+              siteContent: siteContentPayload,
+              themes: themesPayload,
+            },
+            updated_at: new Date().toISOString(),
+          };
+          const { data: existing } = await supabase
+            .from('events')
+            .select('id')
+            .eq('slug', '_site_config_')
+            .maybeSingle();
+
+          if (existing?.id) {
+            const { error } = await supabase.from('events').update(baseFields).eq('id', existing.id);
+            if (error) throw new Error(error.message);
+            saved = true;
+          } else {
+            const { error } = await supabase.from('events').insert(baseFields);
+            if (error) throw new Error(error.message);
+            saved = true;
+          }
+        } catch (err) {
+          lastErrorMsg = err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi ke Supabase.';
+        }
       }
-      return { ...prev, themes: [stamped, ...prev.themes] };
-    });
-  }, []);
 
-  const handleDeleteTheme = useCallback((themeId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      themes: prev.themes.filter((t) => t.id !== themeId),
-    }));
-  }, []);
+      if (!saved) {
+        throw new Error(lastErrorMsg || 'Koneksi Supabase belum terkonfigurasi.');
+      }
+    },
+    [adminSession?.token]
+  );
+
+  const handleSaveTheme = useCallback(
+    async (theme: ThemeTemplate): Promise<boolean> => {
+      const nowIso = new Date().toISOString();
+      const stamped: ThemeTemplate = {
+        ...theme,
+        updatedAt: nowIso,
+      };
+      const currentDb = dbRef.current;
+      const idx = currentDb.themes.findIndex((t) => t.id === stamped.id);
+      const nextThemes =
+        idx >= 0
+          ? currentDb.themes.map((t, i) => (i === idx ? stamped : t))
+          : [stamped, ...currentDb.themes];
+
+      await persistSiteConfigRemote(mergeSiteContent(currentDb.siteContent), nextThemes);
+      const updatedDb = { ...currentDb, themes: nextThemes };
+      dbRef.current = updatedDb;
+      setDb(updatedDb);
+      return true;
+    },
+    [persistSiteConfigRemote]
+  );
+
+  const handleDeleteTheme = useCallback(
+    async (themeId: string): Promise<boolean> => {
+      const currentDb = dbRef.current;
+      const nextThemes = currentDb.themes.filter((t) => t.id !== themeId);
+      await persistSiteConfigRemote(mergeSiteContent(currentDb.siteContent), nextThemes);
+      const updatedDb = { ...currentDb, themes: nextThemes };
+      dbRef.current = updatedDb;
+      setDb(updatedDb);
+      return true;
+    },
+    [persistSiteConfigRemote]
+  );
 
   const handleSaveSiteContent = useCallback(
-    (content: SiteContent): boolean => {
-      const nextThemes = syncThemesPricingWithPackages(db.themes, content.pricing);
+    async (content: SiteContent): Promise<boolean> => {
+      const currentDb = dbRef.current;
+      const nextThemes = syncThemesPricingWithPackages(currentDb.themes, content.pricing);
       const nextDb: AppDatabase = {
-        ...db,
+        ...currentDb,
         siteContent: content,
         themes: nextThemes,
       };
-      const savedOk = saveDatabase(nextDb);
+      await persistSiteConfigRemote(content, nextThemes);
+      dbRef.current = nextDb;
       setDb(nextDb);
-      return savedOk;
+      return true;
     },
-    [db]
+    [persistSiteConfigRemote]
   );
 
-  const handleDeleteInvitation = useCallback((slug: string) => {
-    setDb((prev) => ({
-      ...prev,
-      invitations: prev.invitations.filter((i) => i.slug !== slug),
-      rsvps: prev.rsvps.filter((r) => r.invitationSlug !== slug),
-    }));
-  }, []);
+  const handleDeleteInvitation = useCallback(
+    async (slug: string): Promise<boolean> => {
+      let deleted = false;
+      let lastErrorMsg = '';
+
+      try {
+        const res = await fetch(`/api/admin/invitations/${encodeURIComponent(slug)}`, {
+          method: 'DELETE',
+          headers: buildAdminAuthHeaders(adminSession?.token),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.ok) {
+          deleted = true;
+        } else {
+          lastErrorMsg = data?.error || `HTTP ${res.status}`;
+        }
+      } catch (e) {
+        lastErrorMsg = e instanceof Error ? e.message : 'Gagal menghubungi server.';
+      }
+
+      if (!deleted && isSupabaseConfigured && supabase) {
+        try {
+          const { error } = await supabase.from('events').delete().eq('slug', slug);
+          if (error) throw new Error(error.message);
+          deleted = true;
+        } catch (err) {
+          lastErrorMsg = err instanceof Error ? err.message : 'Gagal menghapus undangan di Supabase.';
+        }
+      }
+
+      if (!deleted) {
+        throw new Error(lastErrorMsg || 'Gagal menghapus undangan dari database Supabase.');
+      }
+
+      setDb((prev) => ({
+        ...prev,
+        invitations: prev.invitations.filter((i) => i.slug !== slug),
+        rsvps: prev.rsvps.filter((r) => r.invitationSlug !== slug),
+      }));
+      return true;
+    },
+    [adminSession?.token]
+  );
 
   const handleReplaceDatabase = useCallback((nextDb: AppDatabase) => {
     setDb(nextDb);
@@ -775,16 +988,20 @@ export default function App() {
         existingInvitations={db.invitations}
         onSaveTheme={handleSaveTheme}
         onSaveInvitation={handleSaveInvitation}
-        onSetAsHeroMockup={(theme) => {
-          handleSaveTheme(theme);
-          handleSaveSiteContent({
-            ...siteContent,
-            hero: {
-              ...siteContent.hero,
-              visualMode: 'latest-mockup',
-              mockupThemeId: 'latest',
-            },
-          });
+        onSetAsHeroMockup={async (theme) => {
+          try {
+            await handleSaveTheme(theme);
+            await handleSaveSiteContent({
+              ...siteContent,
+              hero: {
+                ...siteContent.hero,
+                visualMode: 'latest-mockup',
+                mockupThemeId: 'latest',
+              },
+            });
+          } catch (err) {
+            console.warn('Failed to set hero mockup:', err);
+          }
         }}
         onBackToAdmin={() => navigate('/admin')}
         onNavigateHome={() => navigate('/')}

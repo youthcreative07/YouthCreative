@@ -228,6 +228,10 @@ function hydrateSeedDatabase(): AppDatabase {
   return fresh;
 }
 
+export function createInitialDatabase(): AppDatabase {
+  return hydrateSeedDatabase();
+}
+
 export function loadDatabase(): AppDatabase {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -386,9 +390,12 @@ export function saveDatabase(db: AppDatabase): boolean {
 }
 
 export function resetDatabase(): AppDatabase {
-  const fresh = hydrateSeedDatabase();
-  saveDatabase(fresh);
-  return fresh;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  return hydrateSeedDatabase();
 }
 
 export function validateImportedDatabase(rawText: string): {

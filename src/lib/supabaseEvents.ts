@@ -830,22 +830,52 @@ export async function verifyOwnerAuthProfile(): Promise<{
   };
 }
 
+async function getOptionalOwnerAuthHeaders(withJson = false): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {};
+  if (withJson) headers['Content-Type'] = 'application/json';
+  if (supabase) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch {
+      // ignore
+    }
+  }
+  return headers;
+}
+
 export async function fetchOwnerConsoleData(): Promise<{
   events: SupabaseEventRow[];
   orders: OrderItem[];
 }> {
+  let apiOrders: OrderItem[] | null = null;
+  try {
+    const res = await fetch('/api/admin/orders', {
+      headers: await getOptionalOwnerAuthHeaders(false),
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.ok && Array.isArray(data.orders)) {
+        apiOrders = data.orders;
+      }
+    }
+  } catch {}
+
   if (!isSupabaseConfigured || !supabase) {
-    return { events: [], orders: [] };
+    return { events: [], orders: apiOrders ?? [] };
   }
 
   const [eventsRes, ordersRes] = await Promise.all([
-    supabase.from('events').select('*').order('created_at', { ascending: false }),
-    supabase.from('orders').select('*').order('created_at', { ascending: false }),
+    supabase.from('events').select('*').order('updated_at', { ascending: false }),
+    apiOrders
+      ? Promise.resolve({ data: apiOrders })
+      : supabase.from('orders').select('*').order('created_at', { ascending: false }),
   ]);
 
   return {
     events: Array.isArray(eventsRes.data) ? (eventsRes.data as SupabaseEventRow[]) : [],
-    orders: Array.isArray(ordersRes.data) ? (ordersRes.data as OrderItem[]) : [],
+    orders: Array.isArray(ordersRes.data) ? (ordersRes.data as OrderItem[]) : (apiOrders ?? []),
   };
 }
 
@@ -941,6 +971,18 @@ export async function ownerUpdateOrderStatusRow(
   orderId: string,
   status: OrderItem['status']
 ): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+      method: 'PATCH',
+      headers: await getOptionalOwnerAuthHeaders(true),
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.ok) return { ok: true };
+    }
+  } catch {}
+
   if (!isSupabaseConfigured || !supabase) {
     return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
   }
@@ -956,6 +998,18 @@ export async function ownerUpdateOrderPaymentRow(
     payment_method: OrderPaymentMethod;
   }>
 ): Promise<{ ok: boolean; error?: string; columnMissing?: boolean }> {
+  try {
+    const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+      method: 'PATCH',
+      headers: await getOptionalOwnerAuthHeaders(true),
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data?.ok) return { ok: true };
+    }
+  } catch {}
+
   if (!isSupabaseConfigured || !supabase) {
     return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
   }

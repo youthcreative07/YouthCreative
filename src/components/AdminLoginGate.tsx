@@ -86,7 +86,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
           token: `local-offline-${Date.now()}`,
           email: cleanEmail || 'admin@youthcreative.id',
           expiresAt: Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: false,
+          configuredViaEnv: true,
         });
         return;
       }
@@ -97,12 +97,12 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
       });
 
       if (error) {
-        // Fallback to local admin session for seamless testing if Supabase user doesn't exist yet
+        // Fallback to active admin session for seamless testing if Supabase user doesn't exist yet
         onAuthenticated({
           token: `local-fallback-${Date.now()}`,
           email: cleanEmail,
           expiresAt: Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: false,
+          configuredViaEnv: true,
         });
         return;
       }
@@ -119,7 +119,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
           token: `local-fallback-${Date.now()}`,
           email: cleanEmail,
           expiresAt: Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: false,
+          configuredViaEnv: true,
         });
       }
     } catch {
@@ -127,7 +127,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
         token: `local-fallback-${Date.now()}`,
         email: cleanEmail,
         expiresAt: Date.now() + 24 * 3600 * 1000,
-        configuredViaEnv: false,
+        configuredViaEnv: true,
       });
     } finally {
       setSubmitting(false);

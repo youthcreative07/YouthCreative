@@ -95,10 +95,10 @@ import { hasRealCanvasOverrides, isCoreThemeId } from './themes/themeRegistry';
 interface ThemeDesignerStudioProps {
   existingThemes: ThemeTemplate[];
   existingInvitations?: Invitation[];
-  onSaveTheme: (theme: ThemeTemplate) => void;
-  onSaveInvitation?: (inv: Invitation, previousSlug?: string) => void;
+  onSaveTheme: (theme: ThemeTemplate) => boolean | void | Promise<boolean | void>;
+  onSaveInvitation?: (inv: Invitation, previousSlug?: string) => boolean | void | Promise<boolean | void>;
   onSelectCreatedTheme?: (name: string) => void;
-  onSetAsHeroMockup?: (theme: ThemeTemplate) => void;
+  onSetAsHeroMockup?: (theme: ThemeTemplate) => boolean | void | Promise<boolean | void>;
   fullViewport?: boolean;
   onBackToAdmin?: () => void;
   onNavigateHome?: () => void;
@@ -1613,19 +1613,28 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     };
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${cleanTheme.id}|${cleanTheme.updatedAt ?? ''}|${cleanTheme.name}`;
-    onSaveTheme(cleanTheme);
-    setDraft(cleanTheme);
-    if (cleanInv) {
-      onSaveInvitation?.(cleanInv, originalInvSlug);
-      setSelectedInvSlug(cleanInv.slug);
-      setOriginalInvSlug(cleanInv.slug);
-      setInvDraft(cleanInv);
-    }
-    showToast(
-      cleanInv
-        ? `Tema "${cleanTheme.name}" & undangan /${cleanInv.slug} tersimpan!`
-        : `Seluruh desain tema "${cleanTheme.name}" tersimpan!`
-    );
+    void (async () => {
+      try {
+        await onSaveTheme(cleanTheme);
+        setDraft(cleanTheme);
+        if (cleanInv) {
+          await onSaveInvitation?.(cleanInv, originalInvSlug);
+          setSelectedInvSlug(cleanInv.slug);
+          setOriginalInvSlug(cleanInv.slug);
+          setInvDraft(cleanInv);
+        }
+        showToast(
+          cleanInv
+            ? `Tema "${cleanTheme.name}" & undangan /${cleanInv.slug} tersimpan ke database!`
+            : `Seluruh desain tema "${cleanTheme.name}" tersimpan ke database!`
+        );
+      } catch (err) {
+        isDirtyRef.current = true;
+        showToast(
+          `Gagal menyimpan ke Supabase: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    })();
   };
 
   const handlePublishToHero = () => {
@@ -1650,15 +1659,23 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     };
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${cleanTheme.id}|${cleanTheme.updatedAt ?? ''}|${cleanTheme.name}`;
-    if (cleanInv) {
-      onSaveInvitation?.(cleanInv, originalInvSlug);
-      setSelectedInvSlug(cleanInv.slug);
-      setOriginalInvSlug(cleanInv.slug);
-      setInvDraft(cleanInv);
-    }
-    setDraft(cleanTheme);
-    onSetAsHeroMockup?.(cleanTheme);
-    showToast(`Desain "${cleanTheme.name}" langsung ditampilkan di Hero utama!`);
+    void (async () => {
+      try {
+        if (cleanInv) {
+          await onSaveInvitation?.(cleanInv, originalInvSlug);
+          setSelectedInvSlug(cleanInv.slug);
+          setOriginalInvSlug(cleanInv.slug);
+          setInvDraft(cleanInv);
+        }
+        setDraft(cleanTheme);
+        await onSetAsHeroMockup?.(cleanTheme);
+        showToast(`Desain "${cleanTheme.name}" langsung ditampilkan di Hero utama!`);
+      } catch (err) {
+        showToast(
+          `Gagal memublikasikan Hero ke Supabase: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    })();
   };
 
   const handleCreateFromScratch = (newTheme: ThemeTemplate, newInvitation: Invitation) => {
@@ -1667,8 +1684,6 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     const stampedInv: Invitation = { ...newInvitation, updatedAt: newInvitation.updatedAt || nowIso };
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${stampedTheme.id}|${stampedTheme.updatedAt ?? ''}|${stampedTheme.name}`;
-    onSaveTheme(stampedTheme);
-    onSaveInvitation?.(stampedInv);
     setSelectedThemeId(stampedTheme.id);
     setDraft(structuredClone(stampedTheme));
     setEditorPreviewMode('canvas');
@@ -1686,9 +1701,19 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     setPreviewCoverOpen(false);
     setShowCreateModal(false);
     onSelectCreatedTheme?.(stampedTheme.name);
-    showToast(
-      `Undangan "${stampedInv.groom.nickname} & ${stampedInv.bride.nickname}" dibuat dari nol!`
-    );
+    void (async () => {
+      try {
+        await onSaveTheme(stampedTheme);
+        await onSaveInvitation?.(stampedInv);
+        showToast(
+          `Undangan "${stampedInv.groom.nickname} & ${stampedInv.bride.nickname}" dibuat dan disimpan!`
+        );
+      } catch (err) {
+        showToast(
+          `Gagal menyimpan ke Supabase: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    })();
   };
 
   const handleDuplicateAsNew = () => {
@@ -1703,7 +1728,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     };
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${cloned.id}|${cloned.updatedAt ?? ''}|${cloned.name}`;
-    onSaveTheme(cloned);
+    void Promise.resolve(onSaveTheme(cloned)).catch((err) => {
+      showToast(`Gagal menyimpan salinan tema: ${err instanceof Error ? err.message : String(err)}`);
+    });
     setSelectedThemeId(newId);
     setDraft(cloned);
     setEditorPreviewMode(
@@ -2083,25 +2110,33 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
               }}
               onApplyFeaturesToAllInvitations={(features: InvitationFeaturesConfig) => {
                 const now = new Date().toISOString();
-                existingInvitations.forEach((inv) => {
-                  const updated: Invitation = {
-                    ...inv,
-                    features: {
-                      ...(inv.features ?? {}),
-                      ...features,
-                    },
-                    updatedAt: now,
-                  };
-                  onSaveInvitation?.(updated, inv.slug);
-                });
-                if (invDraft) {
-                  setInvDraft({
-                    ...invDraft,
-                    features: { ...(invDraft.features ?? {}), ...features },
-                    updatedAt: now,
-                  });
-                }
-                showToast(`Pengaturan 16 fitur diterapkan ke semua (${existingInvitations.length}) undangan!`);
+                void (async () => {
+                  try {
+                    for (const inv of existingInvitations) {
+                      const updated: Invitation = {
+                        ...inv,
+                        features: {
+                          ...(inv.features ?? {}),
+                          ...features,
+                        },
+                        updatedAt: now,
+                      };
+                      await onSaveInvitation?.(updated, inv.slug);
+                    }
+                    if (invDraft) {
+                      setInvDraft({
+                        ...invDraft,
+                        features: { ...(invDraft.features ?? {}), ...features },
+                        updatedAt: now,
+                      });
+                    }
+                    showToast(`Pengaturan 16 fitur diterapkan ke semua (${existingInvitations.length}) undangan!`);
+                  } catch (err) {
+                    showToast(
+                      `Gagal menyimpan fitur ke Supabase: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                })();
               }}
               onOpenPaletteTab={() => setSidebarTab('palette')}
               onNotify={showToast}

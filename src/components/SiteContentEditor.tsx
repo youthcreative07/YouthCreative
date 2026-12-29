@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  RefreshCw,
   Sparkles,
   Tag,
   Trash2,
@@ -69,9 +70,9 @@ interface SiteContentEditorProps {
   siteContent: SiteContent;
   themes: ThemeTemplate[];
   invitations: Invitation[];
-  onSaveSiteContent: (content: SiteContent) => boolean | void;
-  onSaveTheme: (theme: ThemeTemplate) => void;
-  onDeleteTheme: (themeId: string) => void;
+  onSaveSiteContent: (content: SiteContent) => boolean | void | Promise<boolean | void>;
+  onSaveTheme: (theme: ThemeTemplate) => boolean | void | Promise<boolean | void>;
+  onDeleteTheme: (themeId: string) => boolean | void | Promise<boolean | void>;
   onPreviewHome: () => void;
   onNotify: (message: string, type?: 'success' | 'error' | 'info') => void;
   mode?: 'full' | 'website-only' | 'themes-only';
@@ -316,10 +317,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   const heroMockupTheme = resolveHeroMockupTheme(themes, draft.hero.mockupThemeId);
   const heroMockupInvitation = resolveThemeInvitation(heroMockupTheme, invitations);
 
+  const [isSavingContent, setIsSavingContent] = useState(false);
+
   const hasUnsavedChanges =
     JSON.stringify(draft) !== JSON.stringify(siteContent);
 
-  const handleSaveContent = () => {
+  const handleSaveContent = async (): Promise<boolean> => {
     const cleaned: SiteContent = {
       ...draft,
       studioName: draft.studioName.trim() || DEFAULT_SITE_CONTENT.studioName,
@@ -370,27 +373,41 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           }
         : DEFAULT_SITE_CONTENT.orderForm,
     };
-    const savedOk = onSaveSiteContent(cleaned);
-    if (savedOk === false) {
-      onNotify(
-        'Gagal menyimpan ke penyimpanan browser (kuota penuh). Kurangi ukuran gambar lalu coba lagi.',
-        'error'
-      );
-      return;
+
+    setIsSavingContent(true);
+    try {
+      const savedOk = await onSaveSiteContent(cleaned);
+      if (savedOk === false) {
+        onNotify('Gagal menyimpan perubahan ke database Supabase.', 'error');
+        return false;
+      }
+      setDraft(cleaned);
+      onNotify('Perubahan website berhasil disimpan ke database Supabase dan langsung aktif!', 'success');
+      return true;
+    } catch (err) {
+      onNotify('Gagal menyimpan ke database: ' + (err instanceof Error ? err.message : String(err)), 'error');
+      return false;
+    } finally {
+      setIsSavingContent(false);
     }
-    setDraft(cleaned);
-    onNotify('Perubahan website publik berhasil disimpan dan langsung aktif.', 'success');
   };
 
-  const handleResetDefault = () => {
+  const handleResetDefault = async () => {
     const fresh = structuredClone(DEFAULT_SITE_CONTENT);
-    const savedOk = onSaveSiteContent(fresh);
-    if (savedOk === false) {
-      onNotify('Gagal mereset penyimpanan browser.', 'error');
-      return;
+    setIsSavingContent(true);
+    try {
+      const savedOk = await onSaveSiteContent(fresh);
+      if (savedOk === false) {
+        onNotify('Gagal mereset ke pengaturan awal.', 'error');
+        return;
+      }
+      setDraft(fresh);
+      onNotify('Konten website dikembalikan ke bawaan awal dan disimpan ke database.', 'info');
+    } catch {
+      onNotify('Gagal mereset data.', 'error');
+    } finally {
+      setIsSavingContent(false);
     }
-    setDraft(fresh);
-    onNotify('Konten website dikembalikan ke bawaan awal.', 'info');
   };
 
   const handleStartNewTheme = () => {
@@ -425,11 +442,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
     });
   };
 
-  const handleSaveThemeForm = (e: React.FormEvent) => {
+  const handleSaveThemeForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTheme) return;
     if (!editingTheme.name.trim()) {
-      onNotify('Nama tema wajib diisi.');
+      onNotify('Nama tema wajib diisi.', 'error');
       return;
     }
     const cleanId = isNewTheme
@@ -447,10 +464,21 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           ? filteredSwatches
           : [editingTheme.palette.bg, editingTheme.palette.accent, editingTheme.palette.text],
     };
-    onSaveTheme(saved);
-    setEditingTheme(null);
-    setIsNewTheme(false);
-    onNotify(`Tema "${saved.name}" berhasil disimpan.`);
+    try {
+      const ok = await onSaveTheme(saved);
+      if (ok === false) {
+        onNotify(`Gagal menyimpan tema "${saved.name}" ke Supabase.`, 'error');
+        return;
+      }
+      setEditingTheme(null);
+      setIsNewTheme(false);
+      onNotify(`Tema "${saved.name}" berhasil disimpan ke database Supabase.`);
+    } catch (err) {
+      onNotify(
+        `Gagal menyimpan tema: ${err instanceof Error ? err.message : String(err)}`,
+        'error'
+      );
+    }
   };
 
   const addStat = () => {
@@ -535,22 +563,27 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (hasUnsavedChanges) handleSaveContent();
+                disabled={isSavingContent}
+                onClick={async () => {
+                  if (hasUnsavedChanges) {
+                    const ok = await handleSaveContent();
+                    if (!ok) return;
+                  }
                   onPreviewHome();
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer transition-colors disabled:opacity-60"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
                 {hasUnsavedChanges ? 'Simpan & Lihat Beranda' : 'Lihat Beranda'}
               </button>
               <button
                 type="button"
+                disabled={isSavingContent}
                 onClick={handleSaveContent}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm disabled:opacity-60"
               >
-                <Save className="w-3.5 h-3.5" />
-                Simpan Website
+                {isSavingContent ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                {isSavingContent ? 'Menyimpan...' : 'Simpan Website'}
               </button>
             </div>
           </div>
@@ -1838,13 +1871,24 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (themes.length <= 1) {
                           onNotify('Minimal harus ada 1 tema aktif.');
                           return;
                         }
-                        onDeleteTheme(theme.id);
-                        onNotify(`Tema "${theme.name}" dihapus.`);
+                        try {
+                          const ok = await onDeleteTheme(theme.id);
+                          if (ok === false) {
+                            onNotify(`Gagal menghapus tema "${theme.name}".`, 'error');
+                            return;
+                          }
+                          onNotify(`Tema "${theme.name}" dihapus dari database.`);
+                        } catch (err) {
+                          onNotify(
+                            `Gagal menghapus tema: ${err instanceof Error ? err.message : String(err)}`,
+                            'error'
+                          );
+                        }
                       }}
                       className="p-1.5 rounded-md border border-[#DCE5F4] bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 transition-colors cursor-pointer"
                       aria-label={`Hapus ${theme.name}`}
@@ -2527,7 +2571,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                             <input
                               type="text"
                               value={pkg.priceLabel}
-                              onChange={(e) => updatePkg({ priceLabel: e.target.value })}
+                              onChange={(e) =>
+                                updatePkg({
+                                  priceLabel: e.target.value,
+                                  normalPrice: undefined,
+                                  discountPercent: undefined,
+                                })
+                              }
                               placeholder="Cth: Rp 150.000 / 150rb"
                               className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D]"
                             />
@@ -2539,7 +2589,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                             <input
                               type="text"
                               value={pkg.normalPriceLabel ?? ''}
-                              onChange={(e) => updatePkg({ normalPriceLabel: e.target.value })}
+                              onChange={(e) =>
+                                updatePkg({
+                                  normalPriceLabel: e.target.value,
+                                  normalPrice: undefined,
+                                  discountPercent: undefined,
+                                })
+                              }
                               placeholder="Cth: Rp 250.000"
                               className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#52607D]"
                             />
@@ -2854,16 +2910,23 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     const pct = clampDiscountPercent(bulkThemePromo);
-                    themes.forEach((t) => {
-                      onSaveTheme({ ...t, discountPercent: pct });
-                    });
-                    onNotify(
-                      pct > 0
-                        ? `Promo ${pct}% berhasil diterapkan ke semua tema (${themes.length} tema).`
-                        : `Promo berhasil dihapus dari semua tema.`
-                    );
+                    try {
+                      for (const t of themes) {
+                        await onSaveTheme({ ...t, discountPercent: pct });
+                      }
+                      onNotify(
+                        pct > 0
+                          ? `Promo ${pct}% berhasil diterapkan ke semua tema (${themes.length} tema).`
+                          : `Promo berhasil dihapus dari semua tema.`
+                      );
+                    } catch (err) {
+                      onNotify(
+                        `Gagal menerapkan promo: ${err instanceof Error ? err.message : String(err)}`,
+                        'error'
+                      );
+                    }
                   }}
                   className="px-3 py-1 rounded-lg bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white text-xs font-medium cursor-pointer hover:brightness-110 transition"
                 >
@@ -3574,22 +3637,27 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (hasUnsavedChanges) handleSaveContent();
+              disabled={isSavingContent}
+              onClick={async () => {
+                if (hasUnsavedChanges) {
+                  const ok = await handleSaveContent();
+                  if (!ok) return;
+                }
                 onPreviewHome();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer transition-colors disabled:opacity-60"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
               {hasUnsavedChanges ? 'Simpan & Lihat Beranda' : 'Lihat Beranda'}
             </button>
             <button
               type="button"
+              disabled={isSavingContent}
               onClick={handleSaveContent}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm disabled:opacity-60"
             >
-              <Save className="w-3.5 h-3.5" />
-              Simpan Website
+              {isSavingContent ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              {isSavingContent ? 'Menyimpan...' : 'Simpan Website'}
             </button>
           </div>
         </div>

@@ -75,7 +75,7 @@ interface OwnerDashboardViewProps {
   catalogThemes?: MockCatalogThemeItem[];
   onToggleCatalogTheme?: (themeId: string) => void;
   siteContent?: SiteContent;
-  onSaveSiteContent?: (content: SiteContent) => boolean | void;
+  onSaveSiteContent?: (content: SiteContent) => boolean | void | Promise<boolean | void>;
 }
 
 type PipelineOrderRow = MockOrderPipelineItem & { eventId?: string; ownerUserId?: string };
@@ -1424,13 +1424,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
               <button
                 type="button"
                 disabled={!hasUnsavedPricingChanges}
-                onClick={() => {
-                  const ok = onSaveSiteContent({
-                    ...effectiveSiteContent,
-                    pricing: pricingDraft,
-                  });
-                  if (ok !== false) {
-                    showToast('Nama & pengaturan paket disimpan ke seluruh 3 tampilan!');
+                onClick={async () => {
+                  try {
+                    const ok = await onSaveSiteContent({
+                      ...effectiveSiteContent,
+                      pricing: pricingDraft,
+                    });
+                    if (ok !== false) {
+                      showToast('Nama & pengaturan paket disimpan ke database Supabase!');
+                    } else {
+                      showToast('Gagal menyimpan perubahan paket ke Supabase.');
+                    }
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Gagal menyimpan paket ke Supabase.');
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
@@ -1591,13 +1597,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 <button
                   type="button"
                   disabled={!hasUnsavedPaymentChanges}
-                  onClick={() => {
-                    const ok = onSaveSiteContent({
-                      ...effectiveSiteContent,
-                      paymentMethods: paymentMethodsDraft,
-                    });
-                    if (ok !== false) {
-                      showToast('Metode pembayaran & rekening berhasil disimpan!');
+                  onClick={async () => {
+                    try {
+                      const ok = await onSaveSiteContent({
+                        ...effectiveSiteContent,
+                        paymentMethods: paymentMethodsDraft,
+                      });
+                      if (ok !== false) {
+                        showToast('Metode pembayaran & rekening berhasil disimpan ke database!');
+                      } else {
+                        showToast('Gagal menyimpan metode pembayaran ke Supabase.');
+                      }
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Gagal menyimpan metode pembayaran.');
                     }
                   }}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${

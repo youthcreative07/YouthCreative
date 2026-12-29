@@ -117,9 +117,9 @@ export function resolvePackagePricing(
     discountPercent: 0,
     finalPrice: singlePrice,
     savings: 0,
-    hasPromo: false,
+    hasPromo: Boolean(pkg?.normalPriceLabel?.trim()),
     priceLabel: pkg?.priceLabel ?? (singlePrice > 0 ? formatRupiahPlain(singlePrice) : ''),
-    normalPriceLabel: '',
+    normalPriceLabel: pkg?.normalPriceLabel ?? '',
   };
 }
 
