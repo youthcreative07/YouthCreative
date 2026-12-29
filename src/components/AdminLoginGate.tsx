@@ -10,7 +10,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { STUDIO_NAME } from '../data/seed';
-import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  allowMockFallback,
+  ensureSupabaseClient,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 
 export interface AdminSession {
   token: string;
@@ -46,6 +51,12 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 
   const showDemoBypass = allowMockFallback;
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      void ensureSupabaseClient();
+    }
+  }, []);
+
   // Protect /admin login from search engine indexing
   useEffect(() => {
     let meta = document.querySelector('meta[name="robots"]');
@@ -76,10 +87,15 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 
     setSubmitting(true);
     try {
-      if (!isSupabaseConfigured || !supabase) {
+      let activeSupabase = isSupabaseConfigured ? supabase : null;
+      if (!activeSupabase) {
+        activeSupabase = await ensureSupabaseClient();
+      }
+
+      if (!activeSupabase) {
         if (!allowMockFallback) {
           setFormError(
-            'Koneksi Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diatur di environment.'
+            'Koneksi Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY sudah diatur di environment lalu redeploy.'
           );
           return;
         }
@@ -92,7 +108,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
         return;
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await activeSupabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
       });
@@ -112,13 +128,13 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
       }
 
       if (data.user?.id) {
-        const { data: profile } = await supabase
+        const { data: profile } = await activeSupabase
           .from('profiles')
           .select('role')
           .eq('id', data.user.id)
           .maybeSingle();
         if ((profile as { role?: string | null } | null)?.role === 'client') {
-          await supabase.auth.signOut().catch(() => {});
+          await activeSupabase.auth.signOut().catch(() => {});
           setFormError('Akun klien tidak memiliki izin akses ke Panel Admin studio.');
           return;
         }

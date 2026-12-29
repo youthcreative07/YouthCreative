@@ -9,7 +9,12 @@ import {
 } from '../data/mockData';
 import { normalizePhoneForWhatsApp } from '../lib/storage';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
-import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  allowMockFallback,
+  ensureSupabaseClient,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 import {
   fetchClientEventForAuthUser,
   verifyMagicTokenViaApi,
@@ -181,16 +186,21 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
       return;
     }
 
-    if (!isSupabaseConfigured || !supabase) {
-      setErrorMsg(
-        'Koneksi Supabase belum aktif. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diisi dengan nilai asli proyek Anda.'
-      );
-      return;
-    }
-
     setIsSubmitting(true);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
+      let activeSupabase = isSupabaseConfigured ? supabase : null;
+      if (!activeSupabase) {
+        activeSupabase = await ensureSupabaseClient();
+      }
+
+      if (!activeSupabase) {
+        setErrorMsg(
+          'Koneksi Supabase belum aktif. Pastikan VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY sudah diisi dengan nilai asli proyek Anda.'
+        );
+        return;
+      }
+
+      const { data, error } = await activeSupabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
       });
@@ -210,7 +220,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
         data.user.email || cleanEmail
       );
       if (!workspace) {
-        await supabase.auth.signOut().catch(() => {});
+        await activeSupabase.auth.signOut().catch(() => {});
         setErrorMsg(
           'Akun ini belum terhubung ke acara undangan. Hubungi Admin atau masuk lewat Magic Link WhatsApp.'
         );

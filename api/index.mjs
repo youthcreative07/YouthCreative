@@ -206,13 +206,33 @@ function diagnoseSupabaseUrl(raw) {
   }
 }
 
+function isServiceRoleJwt(token) {
+  const cleaned = stripWrappingQuotes(token);
+  const parts = cleaned.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return String(payload?.role || '').toLowerCase() === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
 function resolveServerSupabaseUrlInfo() {
-  const raw = firstNonEmptyEnv([
+  const candidates = [
     process.env.NEXT_PUBLIC_SUPABASE_URL,
     process.env.VITE_SUPABASE_URL,
     process.env.SUPABASE_URL,
-  ]);
-  return diagnoseSupabaseUrl(raw);
+  ];
+  let fallbackDiagnostic = { valid: false, normalized: '', reason: 'missing' };
+  for (const candidate of candidates) {
+    const info = diagnoseSupabaseUrl(candidate);
+    if (info.valid) return info;
+    if (info.reason !== 'missing' && fallbackDiagnostic.reason === 'missing') {
+      fallbackDiagnostic = info;
+    }
+  }
+  return fallbackDiagnostic;
 }
 
 function resolveServerSupabaseUrl() {
@@ -220,11 +240,21 @@ function resolveServerSupabaseUrl() {
 }
 
 function resolveServerSupabaseAnonKey() {
-  return firstNonEmptyEnv([
+  const candidates = [
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     process.env.VITE_SUPABASE_ANON_KEY,
     process.env.SUPABASE_ANON_KEY,
-  ]);
+  ];
+  const serviceRole = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  for (const candidate of candidates) {
+    const cleaned = stripWrappingQuotes(candidate);
+    if (!cleaned) continue;
+    if (/your-supabase-anon-key|your-supabase/i.test(cleaned)) continue;
+    if (serviceRole && cleaned === serviceRole) continue;
+    if (isServiceRoleJwt(cleaned)) continue;
+    return cleaned;
+  }
+  return '';
 }
 
 function describeServerSupabaseMissingError({ requireServiceRole = true } = {}) {
@@ -1485,6 +1515,23 @@ export function createApiApp() {
         uploadPreset: Boolean(uploadPreset),
         ready: Boolean(cloudinaryCfg || (cloudName && uploadPreset)),
       },
+    });
+  });
+
+  // Safe browser-public runtime config so production builds still connect
+  // when env vars are set server-side or updated after build time.
+  // Never returns service_role key or Cloudinary API secret.
+  app.get('/api/public-config', (_req, res) => {
+    const urlInfo = resolveServerSupabaseUrlInfo();
+    const anonKey = resolveServerSupabaseAnonKey();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      siteUrl: getConfiguredSiteUrl(),
+      supabaseUrl: urlInfo.valid ? urlInfo.normalized : '',
+      supabaseAnonKey: anonKey,
+      cloudinaryCloudName: resolveCloudinaryCloudName() || '',
+      cloudinaryUploadPreset: resolveCloudinaryUploadPreset() || '',
     });
   });
 

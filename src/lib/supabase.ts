@@ -8,14 +8,6 @@ function stripWrappingQuotes(raw: unknown): string {
     .trim();
 }
 
-function firstNonEmptyEnv(candidates: unknown[]): string {
-  for (const raw of candidates) {
-    const cleaned = stripWrappingQuotes(raw);
-    if (cleaned) return cleaned;
-  }
-  return '';
-}
-
 function normalizeSupabaseUrl(raw: string): string {
   const trimmed = stripWrappingQuotes(raw);
   if (!trimmed) return '';
@@ -31,46 +23,132 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
+function isPlaceholderSupabaseUrl(value: string): boolean {
+  return /your-project\.supabase\.co/i.test(value);
+}
+
+function isPlaceholderSupabaseAnonKey(value: string): boolean {
+  return /your-supabase-anon-key|your-supabase/i.test(value);
+}
+
+function isServiceRoleJwtClient(token: string): boolean {
+  const parts = stripWrappingQuotes(token).split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const decoded = JSON.parse(atob(padded)) as { role?: unknown };
+    return String(decoded?.role || '').toLowerCase() === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
+function firstValidSupabaseUrl(candidates: unknown[]): string {
+  for (const raw of candidates) {
+    const normalized = normalizeSupabaseUrl(String(raw ?? ''));
+    if (normalized && !isPlaceholderSupabaseUrl(normalized) && isValidHttpUrl(normalized)) {
+      return normalized;
+    }
+  }
+  return '';
+}
+
+function firstValidSupabaseAnonKey(candidates: unknown[]): string {
+  for (const raw of candidates) {
+    const cleaned = stripWrappingQuotes(raw);
+    if (cleaned && !isPlaceholderSupabaseAnonKey(cleaned) && !isServiceRoleJwtClient(cleaned)) {
+      return cleaned;
+    }
+  }
+  return '';
+}
+
 const viteEnv = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
 const nodeEnv = typeof process !== 'undefined' ? process.env : undefined;
 
-const rawSupabaseUrl = firstNonEmptyEnv([
+const initialSupabaseUrl = firstValidSupabaseUrl([
   viteEnv?.NEXT_PUBLIC_SUPABASE_URL,
   nodeEnv?.NEXT_PUBLIC_SUPABASE_URL,
   viteEnv?.VITE_SUPABASE_URL,
   nodeEnv?.VITE_SUPABASE_URL,
 ]);
 
-const rawSupabaseAnonKey = firstNonEmptyEnv([
+const initialSupabaseAnonKey = firstValidSupabaseAnonKey([
   viteEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   nodeEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   viteEnv?.VITE_SUPABASE_ANON_KEY,
   nodeEnv?.VITE_SUPABASE_ANON_KEY,
 ]);
 
-const normalizedUrl = normalizeSupabaseUrl(rawSupabaseUrl);
-
-export const supabaseUrl = isValidHttpUrl(normalizedUrl) ? normalizedUrl : '';
-export const supabaseAnonKey = rawSupabaseAnonKey;
+export let supabaseUrl = initialSupabaseUrl;
+export let supabaseAnonKey = initialSupabaseAnonKey;
 export const isProductionBuild = Boolean(
   viteEnv?.PROD || nodeEnv?.NODE_ENV === 'production'
 );
-export const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('your-project.supabase.co') &&
-    !supabaseAnonKey.includes('your-supabase-anon-key')
-);
-export const allowMockFallback = !isProductionBuild && !isSupabaseConfigured;
+export let isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+export let allowMockFallback = !isProductionBuild && !isSupabaseConfigured;
 
-export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-      },
-    })
+function buildSupabaseClient(url: string, anonKey: string) {
+  return createClient(url, anonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  });
+}
+
+export type TypedSupabaseClient = ReturnType<typeof buildSupabaseClient>;
+
+export let supabase: TypedSupabaseClient | null = isSupabaseConfigured
+  ? buildSupabaseClient(supabaseUrl, supabaseAnonKey)
   : null;
+
+let runtimeHydrationPromise: Promise<TypedSupabaseClient | null> | null = null;
+
+/**
+ * Hydrates public Supabase config (URL + anon key only) from /api/public-config
+ * when build-time Vite env vars were missing, stale, or placeholders.
+ */
+export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null> {
+  if (supabase && isSupabaseConfigured) return supabase;
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+
+  if (!runtimeHydrationPromise) {
+    runtimeHydrationPromise = (async () => {
+      try {
+        const res = await fetch('/api/public-config', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as {
+          supabaseUrl?: unknown;
+          supabaseAnonKey?: unknown;
+        };
+        const remoteUrl = firstValidSupabaseUrl([data?.supabaseUrl]);
+        const remoteAnonKey = firstValidSupabaseAnonKey([data?.supabaseAnonKey]);
+        if (!remoteUrl || !remoteAnonKey) return null;
+
+        supabaseUrl = remoteUrl;
+        supabaseAnonKey = remoteAnonKey;
+        isSupabaseConfigured = true;
+        allowMockFallback = false;
+        supabase = buildSupabaseClient(remoteUrl, remoteAnonKey);
+        return supabase;
+      } catch {
+        return null;
+      } finally {
+        if (!isSupabaseConfigured) {
+          runtimeHydrationPromise = null;
+        }
+      }
+    })();
+  }
+
+  return runtimeHydrationPromise;
+}
 
 export type OrderPaymentStatus = 'Belum Bayar' | 'DP' | 'Lunas' | 'Menunggu Verifikasi';
 export type OrderPaymentMethod =
