@@ -494,16 +494,29 @@ export function hasRealCanvasOverrides(
   return false;
 }
 
+function isStaleBuildAssetUrl(url?: string | null): boolean {
+  if (!url) return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  return /^\/assets\/.+\.(?:jpe?g|png|webp|avif|gif)(?:\?.*)?$/i.test(trimmed);
+}
+
 export function syncThemesWithCore(themes: ThemeTemplate[]): ThemeTemplate[] {
   const valid = Array.isArray(themes)
     ? themes.filter((t): t is ThemeTemplate => Boolean(t && t.id && t.name))
     : [];
+  const coreById = new Map<string, ThemeTemplate>(CORE_THEMES.map((ct) => [ct.id, ct]));
   const seenIds = new Set<string>();
   const deduped: ThemeTemplate[] = [];
   for (const t of valid) {
     if (seenIds.has(t.id)) continue;
     seenIds.add(t.id);
-    deduped.push(t);
+    const core = coreById.get(t.id);
+    if (core && isStaleBuildAssetUrl(t.thumbnail)) {
+      deduped.push({ ...t, thumbnail: core.thumbnail });
+    } else {
+      deduped.push(t);
+    }
   }
   const missingCore = CORE_THEMES.filter((ct) => !seenIds.has(ct.id)).map((ct) =>
     structuredClone(ct)

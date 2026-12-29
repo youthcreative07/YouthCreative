@@ -4,6 +4,7 @@ import type { CanvasSectionId, Invitation, ThemeTemplate } from '../types';
 import { CanvasElementsOverlay } from './CanvasElementRenderer';
 import { CanvasSectionPreview } from './CanvasSectionPreview';
 import { resolveCoreThemeId } from './themes/themeRegistry';
+import { SEED_DATABASE } from '../data/seed';
 import {
   ThemeCatalogShowcaseCard,
   hasMatchedCatalogSpec,
@@ -93,12 +94,16 @@ export function resolveThemeInvitation(
   theme: ThemeTemplate | null,
   invitations: Invitation[]
 ): Invitation | null {
-  if (!theme) return invitations[0] ?? null;
-  const bySample = invitations.find((inv) => inv.slug === theme.sampleSlug);
+  const pool =
+    Array.isArray(invitations) && invitations.length > 0
+      ? invitations
+      : SEED_DATABASE.invitations;
+  if (!theme) return pool[0] ?? null;
+  const bySample = pool.find((inv) => inv.slug === theme.sampleSlug);
   if (bySample) return bySample;
-  const byTheme = invitations.find((inv) => inv.themeId === theme.id);
+  const byTheme = pool.find((inv) => inv.themeId === theme.id);
   if (byTheme) return byTheme;
-  return invitations[0] ?? null;
+  return pool[0] ?? SEED_DATABASE.invitations[0] ?? null;
 }
 
 interface ThemeMockupSpreadProps {

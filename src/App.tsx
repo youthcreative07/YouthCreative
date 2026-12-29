@@ -40,7 +40,7 @@ import {
 } from './lib/seo';
 import { resolveThemePricing, syncThemesPricingWithPackages } from './lib/packages';
 import { createInitialDatabase, formatRupiah, mergeSiteContent, resetDatabase } from './lib/storage';
-import { resolveCatalogTheme } from './components/themes/themeRegistry';
+import { resolveCatalogTheme, syncThemesWithCore } from './components/themes/themeRegistry';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
 
 function upsertMetaTag(attr: 'name' | 'property', key: string, content: string): void {
@@ -183,7 +183,9 @@ export default function App() {
           if (!isCancelled && data?.ok) {
             setDb((prev) => {
               const nextThemes =
-                Array.isArray(data.themes) && data.themes.length > 0 ? data.themes : prev.themes;
+                Array.isArray(data.themes) && data.themes.length > 0
+                  ? syncThemesWithCore(data.themes)
+                  : prev.themes;
               const nextEvents = Array.isArray(data.events)
                 ? data.events.map((row: any) => mapEventRowToInvitation(row, nextThemes))
                 : prev.invitations;
@@ -229,7 +231,7 @@ export default function App() {
           setDb((prev) => {
             const nextThemes =
               Array.isArray(siteData?.themes) && siteData.themes.length > 0
-                ? siteData.themes
+                ? syncThemesWithCore(siteData.themes)
                 : prev.themes;
             const nextEvents = !eventsRes.error
               ? eventsData.map((row) => mapEventRowToInvitation(row, nextThemes))
@@ -989,12 +991,14 @@ export default function App() {
   const renderPageContent = () => {
     // Route 1: Landing & Theme Catalog (`/` and `/catalog`)
     if (route.pathname === '/' || route.pathname === '/catalog') {
+      const publicInvitations =
+        db.invitations.length > 0 ? db.invitations : SEED_DATABASE.invitations;
       return (
         <>
           <LandingPage
             siteContent={siteContent}
             themes={db.themes}
-            invitations={db.invitations}
+            invitations={publicInvitations}
             selectedThemeName={selectedThemeName}
             hiddenThemeNames={hiddenThemeNames}
             initialSection={route.pathname === '/catalog' ? 'katalog' : undefined}
@@ -1348,7 +1352,9 @@ export default function App() {
   const remoteInv =
     remotePublicEvent.slug === activeSlug ? remotePublicEvent.invitation : null;
   const invitation =
-    remoteInv ?? db.invitations.find((inv) => inv.slug === activeSlug);
+    remoteInv ??
+    db.invitations.find((inv) => inv.slug === activeSlug) ??
+    SEED_DATABASE.invitations.find((inv) => inv.slug === activeSlug);
 
   if (!invitation) {
     return (
