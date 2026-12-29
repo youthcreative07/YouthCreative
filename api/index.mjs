@@ -418,10 +418,25 @@ function formatSupabaseWriteError(error) {
 }
 
 export function getConfiguredSiteUrl() {
-  const raw = (process.env.NEXT_PUBLIC_SITE_URL || process.env.VITE_SITE_URL || '').trim().replace(/\/+$/, '');
-  if (!raw) return DEFAULT_SITE_URL;
+  const rawEnv = (
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.VITE_SITE_URL ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const vercelHost = (
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    ''
+  )
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, '');
+  const candidate = rawEnv || (vercelHost ? `https://${vercelHost}` : '');
+  if (!candidate) return DEFAULT_SITE_URL;
   try {
-    const parsed = new URL(raw);
+    const parsed = new URL(candidate);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
       return parsed.origin;
     }
@@ -920,8 +935,26 @@ async function resolveKelolaAuthorizedEvent(supabaseAdmin, rawSlug, rawKey) {
   return { eventRow };
 }
 
+function resolveCloudinaryCloudName() {
+  return String(
+    process.env.CLOUDINARY_CLOUD_NAME ||
+      process.env.VITE_CLOUDINARY_CLOUD_NAME ||
+      process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
+      ''
+  ).trim();
+}
+
+function resolveCloudinaryUploadPreset() {
+  return String(
+    process.env.CLOUDINARY_UPLOAD_PRESET ||
+      process.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
+      process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET ||
+      ''
+  ).trim();
+}
+
 function getCloudinaryServerConfig() {
-  const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+  const cloudName = resolveCloudinaryCloudName();
   const apiKey = String(process.env.CLOUDINARY_API_KEY || '').trim();
   const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '').trim();
   if (!cloudName || !apiKey || !apiSecret) return null;
@@ -1022,7 +1055,7 @@ async function destroyCloudinaryAssetByUrl(rawUrl, allowedFolder) {
 }
 
 async function resolveAuthorizedOwner(req, res) {
-  const supabaseAdmin = getServerSupabase();
+  const supabaseAdmin = getAdminWriteSupabase(req);
   if (!supabaseAdmin) {
     res.status(503).json({
       unconfigured: true,
@@ -1047,15 +1080,69 @@ async function resolveAuthorizedOwner(req, res) {
     .select('id, role')
     .eq('id', user.id)
     .maybeSingle();
-  if (profErr || profile?.role !== 'owner') {
+  const envAdminEmail = getEnvAdminEmail();
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  const isOwnerRole = profile?.role === 'owner' || profile?.role === 'admin';
+  const isAdminEmailMatch = Boolean(envAdminEmail && userEmail && userEmail === envAdminEmail && profile?.role !== 'client');
+  if ((profErr && !isAdminEmailMatch) || (!isOwnerRole && !isAdminEmailMatch)) {
     res.status(403).json({ error: 'Akses khusus pemilik studio (role owner).' });
     return null;
   }
   return { supabaseAdmin, user };
 }
 
+async function resolveAuthorizedAdminOrOwner(req, res) {
+  const legacySession = verifyBearerToken(req.headers.authorization);
+  const supabaseClient = getAdminWriteSupabase(req);
+
+  if (legacySession) {
+    if (!supabaseClient) {
+      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi di server.' });
+      return null;
+    }
+    return { supabaseAdmin: supabaseClient, authType: 'legacy', email: legacySession.email };
+  }
+
+  if (!supabaseClient) {
+    res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi di server.' });
+    return null;
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ ok: false, error: 'Sesi admin Supabase diperlukan. Silakan login ulang di /admin.' });
+    return null;
+  }
+
+  const jwt = authHeader.slice(7).trim();
+  if (jwt.split('.').length !== 3) {
+    res.status(401).json({ ok: false, error: 'Token sesi admin tidak valid. Silakan login ulang di /admin.' });
+    return null;
+  }
+
+  const { data: userData, error: userErr } = await supabaseClient.auth.getUser(jwt);
+  const user = userData?.user;
+  if (userErr || !user) {
+    res.status(401).json({ ok: false, error: 'Sesi login admin telah berakhir. Silakan login kembali.' });
+    return null;
+  }
+
+  const { data: profile } = await supabaseClient
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (profile?.role === 'client') {
+    res.status(403).json({ ok: false, error: 'Akun klien tidak memiliki akses panel admin.' });
+    return null;
+  }
+
+  return { supabaseAdmin: supabaseClient, authType: 'supabase', user };
+}
+
 async function resolveAuthorizedMediaEvent(req, res) {
-  const supabaseAdmin = getServerSupabase();
+  const supabaseAdmin = getAdminWriteSupabase(req);
   if (!supabaseAdmin) {
     res.status(503).json({
       unconfigured: true,
@@ -1069,7 +1156,7 @@ async function resolveAuthorizedMediaEvent(req, res) {
   if (clientSession) {
     const { data: eventRow, error } = await supabaseAdmin
       .from('events')
-      .select('id, slug, owner_user_id, access_token, token_enabled, gallery_urls')
+      .select('id, slug, owner_user_id, client_email, access_token, token_enabled, gallery_urls')
       .eq('id', clientSession.eventId)
       .maybeSingle();
     if (error || !eventRow || eventRow.token_enabled !== true || !eventRow.access_token) {
@@ -1083,7 +1170,7 @@ async function resolveAuthorizedMediaEvent(req, res) {
     return { supabaseAdmin, eventRow };
   }
 
-  // Path 2: Supabase Auth JWT (event owner or studio owner)
+  // Path 2: Supabase Auth JWT (event owner, client_email match, or studio owner)
   const authHeader = req.headers.authorization;
   if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Autentikasi diperlukan untuk mengelola media acara.' });
@@ -1101,22 +1188,25 @@ async function resolveAuthorizedMediaEvent(req, res) {
     res.status(400).json({ error: 'ID event tidak valid.' });
     return null;
   }
-  const { data: eventRow, error: evErr } = await supabaseAdmin
-    .from('events')
-    .select('id, slug, owner_user_id, gallery_urls')
-    .eq('id', requestedEventId)
-    .maybeSingle();
+  const { data: eventRow, error: evErr } = await runAdaptiveEventSelect('*', null, (cols) =>
+    supabaseAdmin.from('events').select(cols).eq('id', requestedEventId).maybeSingle()
+  );
   if (evErr || !eventRow) {
     res.status(404).json({ error: 'Event tidak ditemukan.' });
     return null;
   }
-  if (eventRow.owner_user_id !== user.id) {
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  const eventEmail = String(eventRow.client_email || '').trim().toLowerCase();
+  const isOwnerMatch = eventRow.owner_user_id === user.id;
+  const isEmailMatch = !eventRow.owner_user_id && Boolean(userEmail && eventEmail && userEmail === eventEmail);
+
+  if (!isOwnerMatch && !isEmailMatch) {
     const { data: profile } = await supabaseAdmin
       .from('profiles')
       .select('role')
       .eq('id', user.id)
       .maybeSingle();
-    if (profile?.role !== 'owner') {
+    if (profile?.role !== 'owner' && profile?.role !== 'admin') {
       res.status(403).json({ error: 'Anda tidak memiliki izin pada event ini.' });
       return null;
     }
@@ -1226,7 +1316,7 @@ export function createApiApp() {
         const rawPath = parsedUrl.searchParams.get('__vercel_path');
         if (rawPath) {
           const cleanSubpath = rawPath.replace(/^\/+/, '');
-          if (/^[a-zA-Z0-9/_-]+$/.test(cleanSubpath) && !cleanSubpath.includes('..')) {
+          if (/^[a-zA-Z0-9/._~:-]+$/.test(cleanSubpath) && !cleanSubpath.includes('..')) {
             parsedUrl.searchParams.delete('__vercel_path');
             const qs = parsedUrl.searchParams.toString();
             req.url = `/api/${cleanSubpath}${qs ? `?${qs}` : ''}`;
@@ -1299,13 +1389,24 @@ export function createApiApp() {
     const rawUrl = resolveServerSupabaseUrl();
     const anonKey = resolveServerSupabaseAnonKey();
     const serviceRole = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const cloudinaryCfg = getCloudinaryServerConfig();
+    const cloudName = resolveCloudinaryCloudName();
+    const uploadPreset = resolveCloudinaryUploadPreset();
     res.json({
       ok: true,
       runtime: IS_VERCEL ? 'vercel' : 'node',
+      siteUrl: getConfiguredSiteUrl(),
       supabase: {
         url: Boolean(rawUrl && !rawUrl.includes('your-project.supabase.co')),
         anonKey: Boolean(anonKey),
         serviceRole: Boolean(serviceRole),
+      },
+      cloudinary: {
+        cloudName: Boolean(cloudName),
+        apiKey: Boolean(cloudinaryCfg?.apiKey),
+        apiSecret: Boolean(cloudinaryCfg?.apiSecret),
+        uploadPreset: Boolean(uploadPreset),
+        ready: Boolean(cloudinaryCfg || (cloudName && uploadPreset)),
       },
     });
   });
@@ -1863,6 +1964,77 @@ export function createApiApp() {
     res.json({ ok: true });
   });
 
+  // Signed direct Cloudinary upload signature (bypasses Vercel 4.5MB limit & hides secret)
+  app.post('/api/media/signature', async (req, res) => {
+    const rl = checkRateLimit(req);
+    if (!rl.allowed) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan unggah. Coba lagi nanti.' });
+      return;
+    }
+
+    const cfg = getCloudinaryServerConfig();
+    if (!cfg) {
+      res.status(503).json({
+        unconfigured: true,
+        error: 'Kredensial Cloudinary server (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET) belum dikonfigurasi.',
+      });
+      return;
+    }
+
+    const scope = typeof req.body?.scope === 'string' ? req.body.scope.trim() : '';
+    const kelolaSlug = typeof req.body?.kelolaSlug === 'string' ? req.body.kelolaSlug.trim() : '';
+    const kelolaKey = typeof req.body?.kelolaKey === 'string' ? req.body.kelolaKey.trim() : '';
+    const requestedEventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+    const requestedSlug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
+
+    let folder = '';
+
+    if (kelolaSlug && kelolaKey) {
+      const supabaseAdmin = getServerSupabase();
+      if (!supabaseAdmin) {
+        res.status(503).json({ unconfigured: true, error: 'Konfigurasi server Supabase belum aktif.' });
+        return;
+      }
+      const resolved = await resolveKelolaAuthorizedEvent(supabaseAdmin, kelolaSlug, kelolaKey);
+      if (resolved.error || !resolved.eventRow) {
+        res.status(resolved.status || 403).json({ error: resolved.error || 'Akses ditolak.' });
+        return;
+      }
+      folder = `youthcreative/events/${sanitizeEventFolderSlug(resolved.eventRow.slug)}`;
+    } else if (verifyClientBearerToken(req.headers.authorization)) {
+      const ctx = await resolveAuthorizedClientEvent(req, res);
+      if (!ctx) return;
+      folder = `youthcreative/events/${sanitizeEventFolderSlug(ctx.eventRow.slug)}`;
+    } else if (requestedEventId && scope !== 'studio') {
+      const ctx = await resolveAuthorizedMediaEvent(req, res);
+      if (!ctx) return;
+      folder = `youthcreative/events/${sanitizeEventFolderSlug(ctx.eventRow.slug)}`;
+    } else {
+      const adminCtx = await resolveAuthorizedAdminOrOwner(req, res);
+      if (!adminCtx) return;
+      folder = requestedSlug
+        ? `youthcreative/events/${sanitizeEventFolderSlug(requestedSlug)}`
+        : 'youthcreative/studio';
+    }
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const allowedFormats = 'jpg,jpeg,png,webp';
+    const signature = await signCloudinaryParams(
+      { allowed_formats: allowedFormats, folder, timestamp },
+      cfg.apiSecret
+    );
+
+    res.json({
+      ok: true,
+      cloudName: cfg.cloudName,
+      apiKey: cfg.apiKey,
+      timestamp,
+      signature,
+      folder,
+      allowedFormats,
+    });
+  });
+
   // Server-authenticated, folder-locked Cloudinary image upload (JPG/PNG/WebP, max 5 MB)
   app.post('/api/client/media/upload', async (req, res) => {
     const rl = checkRateLimit(req);
@@ -2330,11 +2502,9 @@ export function createApiApp() {
 
   // Save Site Content & Themes to Supabase
   app.post('/api/site-content', async (req, res) => {
-    const supabaseAdmin = getAdminWriteSupabase(req);
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi di server.' });
-      return;
-    }
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+    const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const { siteContent, themes } = req.body || {};
       const writeCfg = buildSiteConfigWriteConfig(siteContent, themes);
@@ -2432,11 +2602,9 @@ export function createApiApp() {
 
   // Save or update invitation to Supabase
   app.post('/api/admin/invitations', async (req, res) => {
-    const supabaseAdmin = getAdminWriteSupabase(req);
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
-      return;
-    }
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+    const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const inv = req.body;
       if (!inv || !inv.slug) {
@@ -2545,11 +2713,9 @@ export function createApiApp() {
 
   // Delete invitation from Supabase
   app.delete('/api/admin/invitations/:slug', async (req, res) => {
-    const supabaseAdmin = getAdminWriteSupabase(req);
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
-      return;
-    }
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+    const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const slug = String(req.params.slug || '').trim();
       const { error } = await supabaseAdmin.from('events').delete().eq('slug', slug);
@@ -2565,11 +2731,9 @@ export function createApiApp() {
 
   // Get all orders from Supabase
   app.get('/api/admin/orders', async (req, res) => {
-    const supabaseAdmin = getAdminWriteSupabase(req);
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
-      return;
-    }
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+    const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const { data, error } = await supabaseAdmin
         .from('orders')
@@ -2587,11 +2751,9 @@ export function createApiApp() {
 
   // Update order in Supabase
   app.patch('/api/admin/orders/:id', async (req, res) => {
-    const supabaseAdmin = getAdminWriteSupabase(req);
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
-      return;
-    }
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+    const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const id = String(req.params.id || '').trim();
       const patch = {};
@@ -2619,11 +2781,9 @@ export function createApiApp() {
 
   // Delete order in Supabase
   app.delete('/api/admin/orders/:id', async (req, res) => {
-    const supabaseAdmin = getAdminWriteSupabase(req);
-    if (!supabaseAdmin) {
-      res.status(503).json({ ok: false, error: 'Koneksi Supabase belum terkonfigurasi.' });
-      return;
-    }
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+    const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const id = String(req.params.id || '').trim();
       const { error } = await supabaseAdmin.from('orders').delete().eq('id', id);

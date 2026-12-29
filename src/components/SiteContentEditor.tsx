@@ -30,6 +30,7 @@ import {
   isComparisonCellChecked,
   LAYOUT_ARCHETYPE_LABELS,
 } from '../data/seed';
+import { uploadStudioImageWithFallback } from '../lib/cloudinary';
 import { slugify } from '../lib/storage';
 import {
   applyPackageNormalPriceAndDiscount,
@@ -171,60 +172,17 @@ function readHeroImageFile(
   onLoad: (dataUrl: string) => void,
   onError: (msg: string) => void
 ) {
-  if (!file.type.startsWith('image/')) {
-    onError('Pilih file gambar (JPG, PNG, atau WebP).');
-    return;
-  }
-
-  const fallbackRead = () => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') onLoad(reader.result);
-    };
-    reader.onerror = () => onError('Gagal membaca file gambar.');
-    reader.readAsDataURL(file);
-  };
-
-  if (file.size <= 350 * 1024 || file.type === 'image/svg+xml') {
-    fallbackRead();
-    return;
-  }
-
-  const objectUrl = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    try {
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const targetW = Math.max(1, Math.round(img.width * scale));
-      const targetH = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(objectUrl);
-        fallbackRead();
-        return;
-      }
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-      const webpDataUrl = canvas.toDataURL('image/webp', 0.86);
-      const resultUrl =
-        webpDataUrl.startsWith('data:image/webp')
-          ? webpDataUrl
-          : canvas.toDataURL('image/jpeg', 0.86);
-      URL.revokeObjectURL(objectUrl);
-      onLoad(resultUrl);
-    } catch {
-      URL.revokeObjectURL(objectUrl);
-      fallbackRead();
+  void uploadStudioImageWithFallback(file, {
+    maxDimension: 1600,
+    allowSvgLocal: false,
+    scope: 'studio',
+  }).then((res) => {
+    if (res.url) {
+      onLoad(res.url);
+    } else {
+      onError(res.error || 'Gagal mengunggah gambar hero.');
     }
-  };
-  img.onerror = () => {
-    URL.revokeObjectURL(objectUrl);
-    fallbackRead();
-  };
-  img.src = objectUrl;
+  });
 }
 
 function readLogoImageFile(
@@ -232,57 +190,17 @@ function readLogoImageFile(
   onLoad: (dataUrl: string) => void,
   onError: (msg: string) => void
 ) {
-  if (!file.type.startsWith('image/')) {
-    onError('Pilih file gambar logo (PNG, SVG, WebP, atau JPG).');
-    return;
-  }
-
-  const fallbackRead = () => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') onLoad(reader.result);
-    };
-    reader.onerror = () => onError('Gagal membaca file logo.');
-    reader.readAsDataURL(file);
-  };
-
-  if (file.size <= 350 * 1024 || file.type === 'image/svg+xml') {
-    fallbackRead();
-    return;
-  }
-
-  const objectUrl = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    try {
-      const maxDim = 512;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const targetW = Math.max(1, Math.round(img.width * scale));
-      const targetH = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(objectUrl);
-        fallbackRead();
-        return;
-      }
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-      // Preserve alpha transparency for PNG/WebP logos
-      const resultUrl = canvas.toDataURL('image/png');
-      URL.revokeObjectURL(objectUrl);
-      onLoad(resultUrl);
-    } catch {
-      URL.revokeObjectURL(objectUrl);
-      fallbackRead();
+  void uploadStudioImageWithFallback(file, {
+    maxDimension: 512,
+    allowSvgLocal: true,
+    scope: 'studio',
+  }).then((res) => {
+    if (res.url) {
+      onLoad(res.url);
+    } else {
+      onError(res.error || 'Gagal mengunggah gambar logo.');
     }
-  };
-  img.onerror = () => {
-    URL.revokeObjectURL(objectUrl);
-    fallbackRead();
-  };
-  img.src = objectUrl;
+  });
 }
 
 export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({

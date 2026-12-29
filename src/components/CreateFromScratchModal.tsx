@@ -21,6 +21,7 @@ import {
   InvitationFeatureWidgetKind,
   PackageTier,
 } from '../types';
+import { uploadStudioImageWithFallback } from '../lib/cloudinary';
 import { CANVAS_SECTION_META } from './CanvasElementRenderer';
 import { CUSTOM_FEATURE_PAGE_PRESETS } from './CustomFeaturePageView';
 import { FEATURE_WIDGET_CATALOG } from './FeatureWidgetView';
@@ -218,19 +219,22 @@ export const CreateFromScratchModal: React.FC<CreateFromScratchModalProps> = ({
 
   const handleBgUpload = (file: File | null) => {
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      setError('Ukuran foto latar maksimal 4 MB.');
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran foto latar maksimal 5 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setBgImageUrl(reader.result);
+    void uploadStudioImageWithFallback(file, {
+      maxDimension: 2048,
+      allowSvgLocal: false,
+      scope: 'studio',
+    }).then((res) => {
+      if (res.url) {
+        setBgImageUrl(res.url);
         setError('');
+      } else {
+        setError(res.error || 'Gagal mengunggah gambar latar.');
       }
-    };
-    reader.onerror = () => setError('Gagal membaca file gambar.');
-    reader.readAsDataURL(file);
+    });
   };
 
   const toggleBuiltin = (id: CanvasSectionId) => {

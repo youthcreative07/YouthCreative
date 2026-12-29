@@ -210,6 +210,9 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
     floatingWaLabel: raw.floatingWaLabel ?? base.floatingWaLabel,
     floatingWaSelectedPrefix:
       raw.floatingWaSelectedPrefix ?? base.floatingWaSelectedPrefix,
+    hiddenThemeIds: Array.isArray(raw.hiddenThemeIds)
+      ? raw.hiddenThemeIds.filter((id): id is string => typeof id === 'string')
+      : (base.hiddenThemeIds ?? []),
   };
 }
 

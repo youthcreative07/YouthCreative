@@ -28,6 +28,7 @@ import {
   UserCog,
   Video,
 } from 'lucide-react';
+import { uploadStudioImageWithFallback } from '../lib/cloudinary';
 import {
   DEFAULT_WISH_STICKERS,
   resolveInvitationFeatures,
@@ -100,46 +101,17 @@ function readLocalImageFile(
   onDone: (dataUrl: string) => void,
   onErr: (msg: string) => void
 ) {
-  if (!file.type.startsWith('image/')) {
-    onErr('Pilih file gambar (JPG, PNG, atau WebP).');
-    return;
-  }
-  if (file.type === 'image/svg+xml' || file.size <= 500 * 1024) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') onDone(reader.result);
-    };
-    reader.onerror = () => onErr('Gagal membaca file gambar.');
-    reader.readAsDataURL(file);
-    return;
-  }
-  const objectUrl = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    try {
-      const maxDim = 2048;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        URL.revokeObjectURL(objectUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(objectUrl);
-      onDone(canvas.toDataURL('image/jpeg', 0.88));
-    } catch {
-      URL.revokeObjectURL(objectUrl);
-      onErr('Gagal memproses gambar.');
+  void uploadStudioImageWithFallback(file, {
+    maxDimension: 2048,
+    allowSvgLocal: false,
+    scope: 'studio',
+  }).then((res) => {
+    if (res.url) {
+      onDone(res.url);
+    } else {
+      onErr(res.error || 'Gagal mengunggah gambar.');
     }
-  };
-  img.onerror = () => {
-    URL.revokeObjectURL(objectUrl);
-    onErr('Gagal memuat gambar.');
-  };
-  img.src = objectUrl;
+  });
 }
 
 const InputField: React.FC<{

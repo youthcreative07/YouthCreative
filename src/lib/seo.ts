@@ -41,7 +41,13 @@ export function getClientSiteUrl(): string {
     import.meta.env.NEXT_PUBLIC_SITE_URL ||
     import.meta.env.VITE_SITE_URL ||
     '';
-  return normalizeSiteUrl(envUrl);
+  if (envUrl.trim()) {
+    return normalizeSiteUrl(envUrl);
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return normalizeSiteUrl(window.location.origin);
+  }
+  return DEFAULT_SITE_URL;
 }
 
 export function isPrivateNoindexRoute(pathname: string): boolean {
