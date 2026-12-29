@@ -652,7 +652,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5">
               {filteredThemes.map((theme, idx) => {
                 const isSelected = Boolean(selectedThemeName && selectedThemeName === theme.name);
-                const themePricing = resolveThemePricing(theme);
+                const themePricing = resolveThemePricing(theme, siteContent.pricing);
                 const autoBadge =
                   theme.customDesign?.badgeLabel?.trim() ||
                   (themePricing.hasPromo

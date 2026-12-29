@@ -67,6 +67,7 @@ import { ResilientImage } from './ResilientImage';
 import { renderOrnamentSvg, ThemeArtwork } from './ThemeArtwork';
 import { ScrollReveal, ScrollTransitionProvider } from './ScrollReveal';
 import { getThemeComponentById, isCoreThemeId } from './themes';
+import { hasRealCanvasOverrides } from './themes/themeRegistry';
 
 interface InvitationViewProps {
   invitation: Invitation;
@@ -155,17 +156,14 @@ const OrnamentalDivider: React.FC<OrnamentalDividerProps> = ({
 );
 
 export const InvitationView: React.FC<InvitationViewProps> = (props) => {
-  const hasStudioCanvasOverrides = Boolean(
-    props.focusSectionId ||
-      props.theme.customDesign?.blankBackdrop ||
-      props.theme.customDesign?.canvasElements?.length ||
-      props.theme.customDesign?.sections ||
-      props.theme.customDesign?.customPages?.length
-  );
+  const hasCanvasOverrides = hasRealCanvasOverrides(props.theme);
+  const isCore = isCoreThemeId(props.theme.id);
+  const isScratch = props.theme.id.startsWith('theme-scratch-');
 
   const shouldUseCoreComponent =
-    !hasStudioCanvasOverrides &&
-    (isCoreThemeId(props.theme.id) || !props.theme.id.startsWith('theme-scratch-'));
+    !hasCanvasOverrides &&
+    !isScratch &&
+    (!props.focusSectionId || isCore);
 
   if (shouldUseCoreComponent) {
     const CoreThemeComponent = getThemeComponentById(

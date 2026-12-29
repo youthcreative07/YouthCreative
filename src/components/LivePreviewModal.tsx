@@ -15,13 +15,14 @@ import { audioEngine } from '../lib/audio';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { buildWhatsAppOrderUrl, formatRupiah } from '../lib/storage';
 import { resolveThemePricing } from '../lib/packages';
-import type { Invitation, RsvpEntry, ThemeTemplate } from '../types';
+import type { Invitation, RsvpEntry, SiteContent, ThemeTemplate } from '../types';
 import { InvitationView } from './InvitationView';
 
 interface LivePreviewModalProps {
   theme: ThemeTemplate | null;
   invitation: Invitation | null;
   rsvps: RsvpEntry[];
+  pricing?: SiteContent['pricing'];
   whatsappNumber?: string;
   studioName?: string;
   initialGuestName?: string;
@@ -35,6 +36,7 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
   theme,
   invitation,
   rsvps,
+  pricing,
   whatsappNumber,
   studioName,
   initialGuestName,
@@ -245,7 +247,7 @@ export const LivePreviewModal: React.FC<LivePreviewModalProps> = ({
 
           <div className="space-y-3 border-t border-[#DCE5F4] pt-5">
             {(() => {
-              const tp = resolveThemePricing(theme);
+              const tp = resolveThemePricing(theme, pricing);
               return (
                 <div className="space-y-0.5">
                   <div className="flex items-baseline justify-between gap-2 text-sm">

@@ -27,7 +27,7 @@ import {
   isPrivateNoindexRoute,
   type SeoMetadataPayload,
 } from './lib/seo';
-import { resolveThemePricing } from './lib/packages';
+import { resolveThemePricing, syncThemesPricingWithPackages } from './lib/packages';
 import { formatRupiah, loadDatabase, mergeSiteContent, resetDatabase, saveDatabase, STORAGE_KEY } from './lib/storage';
 import { resolveCatalogTheme } from './components/themes/themeRegistry';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
@@ -408,9 +408,11 @@ export default function App() {
 
   const handleSaveSiteContent = useCallback(
     (content: SiteContent): boolean => {
+      const nextThemes = syncThemesPricingWithPackages(db.themes, content.pricing);
       const nextDb: AppDatabase = {
         ...db,
         siteContent: content,
+        themes: nextThemes,
       };
       const savedOk = saveDatabase(nextDb);
       setDb(nextDb);
@@ -503,7 +505,7 @@ export default function App() {
 
   const syncedCatalogThemes = useMemo<MockCatalogThemeItem[]>(() => {
     return db.themes.map((t, index) => {
-      const tp = resolveThemePricing(t);
+      const tp = resolveThemePricing(t, siteContent.pricing);
       return {
         id: t.id,
         name: t.name,
@@ -516,7 +518,7 @@ export default function App() {
         tag: t.regionLabel ?? t.animationLabel ?? t.category,
       };
     });
-  }, [db.themes, hiddenThemeIds]);
+  }, [db.themes, hiddenThemeIds, siteContent.pricing]);
 
   const hiddenThemeNames = useMemo(() => {
     return db.themes.filter((t) => hiddenThemeIds[t.id]).map((t) => t.name);
@@ -581,6 +583,7 @@ export default function App() {
             theme={previewTheme}
             invitation={previewInvitation}
             rsvps={db.rsvps}
+            pricing={siteContent.pricing}
             whatsappNumber={siteContent.whatsappNumber}
             studioName={siteContent.studioName}
             initialGuestName={previewGuestName}

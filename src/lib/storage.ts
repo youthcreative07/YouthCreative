@@ -1,5 +1,6 @@
 import { BUSINESS_WHATSAPP, DEFAULT_SITE_CONTENT, deriveFeaturesFromComparisonRows, SEED_DATABASE } from '../data/seed';
-import { resolveCoreThemeId } from '../components/themes/themeRegistry';
+import { resolveCoreThemeId, syncThemesWithCore } from '../components/themes/themeRegistry';
+import { syncThemesPricingWithPackages } from './packages';
 import type { AppDatabase, ComparisonFeatureRow, Invitation, PackageTier, RsvpEntry, SiteContent } from '../types';
 
 export const STORAGE_KEY = 'youthcreative_db_v1';
@@ -246,8 +247,21 @@ export function loadDatabase(): AppDatabase {
     const savedSchemaVersion = parsed.schemaVersion ?? 1;
 
     if (savedSchemaVersion < 14) {
-      // Replace all legacy catalog themes cleanly with the exact 6 new themes (2 Sora, 2 Dalkom, 2 Kintsugi)
-      mergedThemes = structuredClone(SEED_DATABASE.themes);
+      // Replace legacy seed themes with the 6 redesigned core themes while preserving any user-created custom/scratch themes
+      const userCreatedThemes = mergedThemes.filter(
+        (t) =>
+          t &&
+          typeof t.id === 'string' &&
+          (t.id.startsWith('theme-custom-') ||
+            t.id.startsWith('theme-scratch-') ||
+            t.id.startsWith('tema-'))
+      );
+      mergedThemes = syncThemesWithCore([
+        ...userCreatedThemes,
+        ...structuredClone(SEED_DATABASE.themes),
+      ]);
+    } else {
+      mergedThemes = syncThemesWithCore(mergedThemes);
     }
 
     const mergedSiteContent = mergeSiteContent(parsed.siteContent);
@@ -320,14 +334,19 @@ export function loadDatabase(): AppDatabase {
       }
     }
 
+    const pricingSyncedThemes = syncThemesPricingWithPackages(
+      mergedThemes,
+      mergedSiteContent.pricing
+    );
+
     return {
       schemaVersion: 14,
       siteContent: mergedSiteContent,
-      themes: mergedThemes,
+      themes: pricingSyncedThemes,
       invitations: parsed.invitations.map((inv) => {
         const pkg = normalizePackageTier(inv.packageTier);
         const mappedThemeId =
-          mergedThemes.some((t) => t.id === inv.themeId)
+          pricingSyncedThemes.some((t) => t.id === inv.themeId)
             ? inv.themeId
             : resolveCoreThemeId(inv.themeId, pkg);
         return {
@@ -383,8 +402,20 @@ export function validateImportedDatabase(rawText: string): {
       parsed.themes.some((t) => coreThemeIds.has(t.id));
 
     const themes = hasOnlyCoreThemes
-      ? parsed.themes!
-      : structuredClone(SEED_DATABASE.themes);
+      ? syncThemesWithCore(parsed.themes!)
+      : syncThemesWithCore([
+          ...(Array.isArray(parsed.themes)
+            ? parsed.themes.filter(
+                (t) =>
+                  t &&
+                  typeof t.id === 'string' &&
+                  (t.id.startsWith('theme-custom-') ||
+                    t.id.startsWith('theme-scratch-') ||
+                    t.id.startsWith('tema-'))
+              )
+            : []),
+          ...structuredClone(SEED_DATABASE.themes),
+        ]);
 
     // Light integrity check on invitations
     const validInvitations = parsed.invitations

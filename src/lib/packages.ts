@@ -138,11 +138,41 @@ export function applyPackageNormalPriceAndDiscount(
   };
 }
 
-export function resolveThemePricing(theme: {
-  priceBasic: number;
-  priceExclusive: number;
-  discountPercent?: number;
-}) {
+export function resolveThemePricing(
+  theme: {
+    id?: string;
+    name?: string;
+    category?: string;
+    regionLabel?: string;
+    priceBasic: number;
+    priceExclusive: number;
+    discountPercent?: number;
+  },
+  sitePricing?: SiteContent['pricing']
+) {
+  if (sitePricing) {
+    const slotKey = resolvePackageSlot(
+      theme.category || theme.regionLabel || theme.id || theme.name,
+      sitePricing
+    );
+    const pkg = sitePricing[slotKey];
+    if (pkg) {
+      const pkgCalc = resolvePackagePricing(pkg);
+      if (pkgCalc.normalPrice > 0) {
+        const syncedBasic = calculateDiscountedPrice(pkgCalc.normalPrice, pkgCalc.discountPercent);
+        const exclusiveBase =
+          theme.priceExclusive > pkgCalc.normalPrice ? theme.priceExclusive : pkgCalc.normalPrice;
+        const syncedExclusive = calculateDiscountedPrice(exclusiveBase, pkgCalc.discountPercent);
+        return {
+          discountPercent: pkgCalc.discountPercent,
+          hasPromo: syncedBasic.hasPromo || syncedExclusive.hasPromo,
+          basic: syncedBasic,
+          exclusive: syncedExclusive,
+        };
+      }
+    }
+  }
+
   const pct = clampDiscountPercent(theme.discountPercent);
   const basic = calculateDiscountedPrice(theme.priceBasic, pct);
   const exclusive = calculateDiscountedPrice(theme.priceExclusive, pct);
@@ -152,6 +182,40 @@ export function resolveThemePricing(theme: {
     basic,
     exclusive,
   };
+}
+
+export function syncThemesPricingWithPackages<
+  T extends {
+    id?: string;
+    name?: string;
+    category?: string;
+    regionLabel?: string;
+    priceBasic: number;
+    priceExclusive: number;
+    discountPercent?: number;
+  },
+>(themes: T[], sitePricing?: SiteContent['pricing']): T[] {
+  if (!sitePricing) return themes;
+  return themes.map((theme) => {
+    const slotKey = resolvePackageSlot(
+      theme.category || theme.regionLabel || theme.id || theme.name,
+      sitePricing
+    );
+    const pkg = sitePricing[slotKey];
+    if (!pkg) return theme;
+    const pkgCalc = resolvePackagePricing(pkg);
+    if (pkgCalc.normalPrice <= 0) return theme;
+    const sameBasic = theme.priceBasic === pkgCalc.normalPrice;
+    const sameExclusive = theme.priceExclusive === pkgCalc.normalPrice;
+    const sameDiscount = (theme.discountPercent ?? 0) === pkgCalc.discountPercent;
+    if (sameBasic && sameExclusive && sameDiscount) return theme;
+    return {
+      ...theme,
+      priceBasic: pkgCalc.normalPrice,
+      priceExclusive: pkgCalc.normalPrice,
+      discountPercent: pkgCalc.discountPercent,
+    };
+  });
 }
 
 const DEFAULT_SLOT_NAMES: Record<PackageSlotKey, string> = {

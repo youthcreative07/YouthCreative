@@ -1798,7 +1798,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     <div className="min-w-0">
                       <p className="font-medium text-sm text-[#0F1B3D] truncate">{theme.name}</p>
                       {(() => {
-                        const tp = resolveThemePricing(theme);
+                        const tp = resolveThemePricing(theme, draft.pricing);
                         return (
                           <p className="text-xs text-[#52607D] font-mono-data flex flex-wrap items-center gap-x-1.5">
                             <span>{theme.category}</span>
@@ -2958,7 +2958,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
             </div>
             <div className="divide-y divide-[#EFECE5] border border-[#DCE5F4] rounded-xl overflow-hidden">
               {themes.map((theme) => {
-                const tp = resolveThemePricing(theme);
+                const tp = resolveThemePricing(theme, draft.pricing);
                 return (
                   <div
                     key={`${theme.id}-${theme.priceBasic}-${theme.priceExclusive}-${tp.discountPercent}`}

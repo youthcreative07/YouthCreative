@@ -352,4 +352,38 @@ export function resolveCatalogTheme(
   return CORE_THEMES.find((t) => t.id === mappedCoreId) ?? CORE_THEMES[0];
 }
 
+export function hasRealCanvasOverrides(
+  theme?: Pick<ThemeTemplate, 'customDesign'> | null
+): boolean {
+  const custom = theme?.customDesign;
+  if (!custom) return false;
+  if (custom.blankBackdrop) return true;
+  if (custom.canvasElements && custom.canvasElements.length > 0) return true;
+  if (custom.customPages && custom.customPages.length > 0) return true;
+  if (custom.sections) {
+    return Object.values(custom.sections).some(
+      (sec) => sec && Object.keys(sec).length > 0
+    );
+  }
+  return false;
+}
+
+export function syncThemesWithCore(themes: ThemeTemplate[]): ThemeTemplate[] {
+  const valid = Array.isArray(themes)
+    ? themes.filter((t): t is ThemeTemplate => Boolean(t && t.id && t.name))
+    : [];
+  const seenIds = new Set<string>();
+  const deduped: ThemeTemplate[] = [];
+  for (const t of valid) {
+    if (seenIds.has(t.id)) continue;
+    seenIds.add(t.id);
+    deduped.push(t);
+  }
+  const missingCore = CORE_THEMES.filter((ct) => !seenIds.has(ct.id)).map((ct) =>
+    structuredClone(ct)
+  );
+  if (missingCore.length === 0) return deduped;
+  return [...deduped, ...missingCore];
+}
+
 export type ThemeReactComponent = React.FC<ThemeComponentProps>;

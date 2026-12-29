@@ -90,6 +90,7 @@ import { ElementAnimationEditor } from './ElementAnimationEditor';
 import { FEATURE_WIDGET_CATALOG } from './FeatureWidgetView';
 import { InvitationView } from './InvitationView';
 import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
+import { hasRealCanvasOverrides, isCoreThemeId } from './themes/themeRegistry';
 
 interface ThemeDesignerStudioProps {
   existingThemes: ThemeTemplate[];
@@ -457,6 +458,17 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const [draft, setDraft] = useState<ThemeTemplate>(() =>
     firstTheme ? structuredClone(firstTheme) : makeFallbackTheme()
   );
+  const [editorPreviewMode, setEditorPreviewMode] = useState<'live-theme' | 'canvas'>(() =>
+    firstTheme &&
+    !hasRealCanvasOverrides(firstTheme) &&
+    !firstTheme.id.startsWith('theme-scratch-')
+      ? 'live-theme'
+      : 'canvas'
+  );
+  const isDirtyRef = useRef(false);
+  const lastSyncedThemeSigRef = useRef<string>(
+    firstTheme ? `${firstTheme.id}|${firstTheme.updatedAt ?? ''}|${firstTheme.name}` : ''
+  );
   const [historyPast, setHistoryPast] = useState<ThemeTemplate[]>([]);
   const [historyFuture, setHistoryFuture] = useState<ThemeTemplate[]>([]);
   const dragSnapshotTaken = useRef(false);
@@ -496,6 +508,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
 
   // Push history helper for clean Undo/Redo
   const applyDraft = useCallback((updater: (prev: ThemeTemplate) => ThemeTemplate, recordHistory = true) => {
+    isDirtyRef.current = true;
     setDraft((prev) => {
       const next = updater(prev);
       if (recordHistory) {
@@ -546,8 +559,15 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const handleSelectTheme = (themeId: string) => {
     const target = existingThemes.find((t) => t.id === themeId);
     if (!target) return;
+    isDirtyRef.current = false;
+    lastSyncedThemeSigRef.current = `${target.id}|${target.updatedAt ?? ''}|${target.name}`;
     setSelectedThemeId(target.id);
     setDraft(structuredClone(target));
+    setEditorPreviewMode(
+      !hasRealCanvasOverrides(target) && !target.id.startsWith('theme-scratch-')
+        ? 'live-theme'
+        : 'canvas'
+    );
     setHistoryPast([]);
     setHistoryFuture([]);
     setSelectedElementId('');
@@ -561,15 +581,43 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
 
   useEffect(() => {
     if (existingThemes.length === 0) return;
-    if (!existingThemes.some((t) => t.id === selectedThemeId)) {
+    const matched = existingThemes.find((t) => t.id === selectedThemeId);
+    if (!matched) {
       const next = existingThemes[0];
+      isDirtyRef.current = false;
+      lastSyncedThemeSigRef.current = `${next.id}|${next.updatedAt ?? ''}|${next.name}`;
       setSelectedThemeId(next.id);
       setDraft(structuredClone(next));
+      setEditorPreviewMode(
+        !hasRealCanvasOverrides(next) && !next.id.startsWith('theme-scratch-')
+          ? 'live-theme'
+          : 'canvas'
+      );
       setHistoryPast([]);
       setHistoryFuture([]);
       syncInvitationBySlug(next.sampleSlug);
+      return;
+    }
+    const nextSig = `${matched.id}|${matched.updatedAt ?? ''}|${matched.name}`;
+    if (!isDirtyRef.current && nextSig !== lastSyncedThemeSigRef.current) {
+      lastSyncedThemeSigRef.current = nextSig;
+      setDraft(structuredClone(matched));
+      setEditorPreviewMode(
+        !hasRealCanvasOverrides(matched) && !matched.id.startsWith('theme-scratch-')
+          ? 'live-theme'
+          : 'canvas'
+      );
     }
   }, [existingThemes, selectedThemeId, syncInvitationBySlug]);
+
+  useEffect(() => {
+    if (isDirtyRef.current || !selectedInvSlug) return;
+    const matchedInv = existingInvitations.find((inv) => inv.slug === selectedInvSlug);
+    if (!matchedInv) return;
+    if (invDraft && matchedInv.updatedAt && matchedInv.updatedAt !== invDraft.updatedAt) {
+      setInvDraft(structuredClone(matchedInv));
+    }
+  }, [existingInvitations, selectedInvSlug, invDraft]);
 
   const activeInvitation = useMemo(
     () =>
@@ -933,6 +981,10 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         ...prev,
         palette: nextPalette,
         swatches: [nextPalette.bg, nextPalette.accent, nextPalette.text],
+        customDesign:
+          patch.accent !== undefined
+            ? { ...(prev.customDesign ?? {}), accentColor: patch.accent }
+            : prev.customDesign,
       };
     });
   };
@@ -1037,6 +1089,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       ...opts,
     };
     updateCustom({ canvasElements: [...allElements, newEl] });
+    setEditorPreviewMode('canvas');
     setSelectedElementId(newEl.id);
     showToast(`Elemen ditambahkan ke halaman "${targetLabel}".`);
   };
@@ -1047,13 +1100,14 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     setShowAddPageMenu(false);
     setSelectedElementId('');
     setSelectedBlockId('');
-    if (viewMode === 'preview') {
+    if (viewMode === 'preview' || editorPreviewMode === 'live-theme') {
       setPreviewCoverOpen(nextId !== 'cover');
     }
   };
 
   const handleSelectCustomPage = (pageId: string) => {
     setActiveCustomPageId(pageId);
+    setEditorPreviewMode('canvas');
     setShowAddPageMenu(false);
     setSelectedElementId('');
     setSelectedBlockId('');
@@ -1542,10 +1596,11 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       showToast('Nama tema wajib diisi.');
       return;
     }
+    const nowIso = new Date().toISOString();
     const cleanSlug = invDraft?.slug.trim() || '';
     const cleanInv =
       invDraft && cleanSlug
-        ? { ...invDraft, slug: cleanSlug, updatedAt: new Date().toISOString() }
+        ? { ...invDraft, slug: cleanSlug, updatedAt: nowIso }
         : null;
     const cleanTheme: ThemeTemplate = {
       ...draft,
@@ -1554,14 +1609,17 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       priceBasic: Math.max(0, Number(draft.priceBasic) || 0),
       priceExclusive: Math.max(0, Number(draft.priceExclusive) || 0),
       swatches: [draft.palette.bg, draft.palette.accent, draft.palette.text],
+      updatedAt: nowIso,
     };
+    isDirtyRef.current = false;
+    lastSyncedThemeSigRef.current = `${cleanTheme.id}|${cleanTheme.updatedAt ?? ''}|${cleanTheme.name}`;
     onSaveTheme(cleanTheme);
+    setDraft(cleanTheme);
     if (cleanInv) {
       onSaveInvitation?.(cleanInv, originalInvSlug);
       setSelectedInvSlug(cleanInv.slug);
       setOriginalInvSlug(cleanInv.slug);
       setInvDraft(cleanInv);
-      setDraft(cleanTheme);
     }
     showToast(
       cleanInv
@@ -1575,10 +1633,11 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       showToast('Nama tema wajib diisi.');
       return;
     }
+    const nowIso = new Date().toISOString();
     const cleanSlug = invDraft?.slug.trim() || '';
     const cleanInv =
       invDraft && cleanSlug
-        ? { ...invDraft, slug: cleanSlug, updatedAt: new Date().toISOString() }
+        ? { ...invDraft, slug: cleanSlug, updatedAt: nowIso }
         : null;
     const cleanTheme: ThemeTemplate = {
       ...draft,
@@ -1587,8 +1646,10 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       priceBasic: Math.max(0, Number(draft.priceBasic) || 0),
       priceExclusive: Math.max(0, Number(draft.priceExclusive) || 0),
       swatches: [draft.palette.bg, draft.palette.accent, draft.palette.text],
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
+    isDirtyRef.current = false;
+    lastSyncedThemeSigRef.current = `${cleanTheme.id}|${cleanTheme.updatedAt ?? ''}|${cleanTheme.name}`;
     if (cleanInv) {
       onSaveInvitation?.(cleanInv, originalInvSlug);
       setSelectedInvSlug(cleanInv.slug);
@@ -1601,16 +1662,22 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   };
 
   const handleCreateFromScratch = (newTheme: ThemeTemplate, newInvitation: Invitation) => {
-    onSaveTheme(newTheme);
-    onSaveInvitation?.(newInvitation);
-    setSelectedThemeId(newTheme.id);
-    setDraft(structuredClone(newTheme));
+    const nowIso = new Date().toISOString();
+    const stampedTheme: ThemeTemplate = { ...newTheme, updatedAt: newTheme.updatedAt || nowIso };
+    const stampedInv: Invitation = { ...newInvitation, updatedAt: newInvitation.updatedAt || nowIso };
+    isDirtyRef.current = false;
+    lastSyncedThemeSigRef.current = `${stampedTheme.id}|${stampedTheme.updatedAt ?? ''}|${stampedTheme.name}`;
+    onSaveTheme(stampedTheme);
+    onSaveInvitation?.(stampedInv);
+    setSelectedThemeId(stampedTheme.id);
+    setDraft(structuredClone(stampedTheme));
+    setEditorPreviewMode('canvas');
     setHistoryPast([]);
     setHistoryFuture([]);
     setSelectedElementId('');
-    setSelectedInvSlug(newInvitation.slug);
-    setOriginalInvSlug(newInvitation.slug);
-    setInvDraft(structuredClone(newInvitation));
+    setSelectedInvSlug(stampedInv.slug);
+    setOriginalInvSlug(stampedInv.slug);
+    setInvDraft(structuredClone(stampedInv));
     setActiveSectionId('cover');
     setActiveCustomPageId('');
     setShowAddPageMenu(false);
@@ -1618,23 +1685,32 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     setViewMode('editor');
     setPreviewCoverOpen(false);
     setShowCreateModal(false);
-    onSelectCreatedTheme?.(newTheme.name);
+    onSelectCreatedTheme?.(stampedTheme.name);
     showToast(
-      `Undangan "${newInvitation.groom.nickname} & ${newInvitation.bride.nickname}" dibuat dari nol!`
+      `Undangan "${stampedInv.groom.nickname} & ${stampedInv.bride.nickname}" dibuat dari nol!`
     );
   };
 
   const handleDuplicateAsNew = () => {
+    const nowIso = new Date().toISOString();
     const newId = `theme-custom-${Date.now()}`;
     const newName = `${draft.name.trim() || 'Tema Baru'} (Salinan)`;
     const cloned: ThemeTemplate = {
       ...structuredClone(draft),
       id: newId,
       name: newName,
+      updatedAt: nowIso,
     };
+    isDirtyRef.current = false;
+    lastSyncedThemeSigRef.current = `${cloned.id}|${cloned.updatedAt ?? ''}|${cloned.name}`;
     onSaveTheme(cloned);
     setSelectedThemeId(newId);
     setDraft(cloned);
+    setEditorPreviewMode(
+      !hasRealCanvasOverrides(cloned) && !cloned.id.startsWith('theme-scratch-')
+        ? 'live-theme'
+        : 'canvas'
+    );
     setHistoryPast([]);
     setHistoryFuture([]);
     onSelectCreatedTheme?.(newName);
@@ -1647,6 +1723,17 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     typeof custom.rsvpIvoryCard === 'boolean'
       ? custom.rsvpIvoryCard
       : Boolean(defaultStationery.rsvpIvoryCard);
+  const hasDraftCanvasOverrides = hasRealCanvasOverrides(draft);
+  const isDraftScratch = draft.id.startsWith('theme-scratch-');
+  const isDraftCoreSynced =
+    !hasDraftCanvasOverrides && !isDraftScratch && (isCoreThemeId(draft.id) || Boolean(draft.id));
+  const showSyncedLiveThemeInStage =
+    Boolean(effectiveInvitation) &&
+    (viewMode === 'preview' ||
+      (viewMode === 'editor' &&
+        editorPreviewMode === 'live-theme' &&
+        !activeCustomPage &&
+        isDraftCoreSynced));
 
   return (
     <div
@@ -6065,6 +6152,34 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                   data-testid="canva-quick-toolbar"
                   className="flex flex-wrap items-center gap-1.5"
                 >
+                  {isDraftCoreSynced && !activeCustomPage && (
+                    <div className="inline-flex p-0.5 rounded-lg bg-[#1e222a] border border-[#2f343f]">
+                      <button
+                        type="button"
+                        onClick={() => setEditorPreviewMode('live-theme')}
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
+                          editorPreviewMode === 'live-theme'
+                            ? 'bg-[#00c4cc] text-[#0e1318]'
+                            : 'text-[#b6bcc4] hover:text-white'
+                        }`}
+                        title="Tampilkan desain tema asli yang tersinkron dengan Katalog & Preview"
+                      >
+                        Tema Asli
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditorPreviewMode('canvas')}
+                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
+                          editorPreviewMode === 'canvas'
+                            ? 'bg-[#00c4cc] text-[#0e1318]'
+                            : 'text-[#b6bcc4] hover:text-white'
+                        }`}
+                        title="Edit posisi blok dan tambahkan elemen bebas di kanvas"
+                      >
+                        Kanvas Bebas
+                      </button>
+                    </div>
+                  )}
                   <label
                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#1e222a] border border-[#2f343f] text-[10.5px] text-[#e5e7eb] cursor-pointer"
                     title="Ubah warna latar halaman aktif"
@@ -6143,7 +6258,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {viewMode === 'preview' && (
+              {(viewMode === 'preview' || showSyncedLiveThemeInStage) && (
                 <button
                   type="button"
                   onClick={() => setPreviewCoverOpen((v) => !v)}
@@ -6246,7 +6361,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                   }}
                   className="relative rounded-[42px] bg-[#FAF9F7] p-[9px] shadow-[0_24px_60px_rgba(0,0,0,0.45)] border border-white ring-1 ring-black/15"
                 >
-                  {viewMode === 'preview' && effectiveInvitation ? (
+                  {showSyncedLiveThemeInStage && effectiveInvitation ? (
                     <div className="w-full h-full rounded-[33px] overflow-hidden relative bg-white">
                       <InvitationView
                         invitation={effectiveInvitation}
@@ -6257,7 +6372,10 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                         embedded
                         externalCoverOpen={previewCoverOpen}
                         onCoverOpenChange={setPreviewCoverOpen}
-                        focusSectionId={activeCustomPageId || activeSectionId}
+                        focusSectionId={
+                          activeCustomPageId ||
+                          (hasDraftCanvasOverrides || isDraftScratch ? activeSectionId : undefined)
+                        }
                       />
                     </div>
                   ) : (
