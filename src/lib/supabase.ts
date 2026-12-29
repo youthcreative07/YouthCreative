@@ -1,7 +1,23 @@
 import { createClient } from '@supabase/supabase-js';
 
+function stripWrappingQuotes(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^["']+/, '')
+    .replace(/["']+$/, '')
+    .trim();
+}
+
+function firstNonEmptyEnv(candidates: unknown[]): string {
+  for (const raw of candidates) {
+    const cleaned = stripWrappingQuotes(raw);
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
 function normalizeSupabaseUrl(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = stripWrappingQuotes(raw);
   if (!trimmed) return '';
   return trimmed.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
 }
@@ -9,7 +25,7 @@ function normalizeSupabaseUrl(raw: string): string {
 function isValidHttpUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && Boolean(parsed.hostname);
   } catch {
     return false;
   }
@@ -18,24 +34,24 @@ function isValidHttpUrl(value: string): boolean {
 const viteEnv = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
 const nodeEnv = typeof process !== 'undefined' ? process.env : undefined;
 
-const rawSupabaseUrl =
-  viteEnv?.NEXT_PUBLIC_SUPABASE_URL ||
-  nodeEnv?.NEXT_PUBLIC_SUPABASE_URL ||
-  viteEnv?.VITE_SUPABASE_URL ||
-  nodeEnv?.VITE_SUPABASE_URL ||
-  '';
+const rawSupabaseUrl = firstNonEmptyEnv([
+  viteEnv?.NEXT_PUBLIC_SUPABASE_URL,
+  nodeEnv?.NEXT_PUBLIC_SUPABASE_URL,
+  viteEnv?.VITE_SUPABASE_URL,
+  nodeEnv?.VITE_SUPABASE_URL,
+]);
 
-const rawSupabaseAnonKey =
-  viteEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  nodeEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-  viteEnv?.VITE_SUPABASE_ANON_KEY ||
-  nodeEnv?.VITE_SUPABASE_ANON_KEY ||
-  '';
+const rawSupabaseAnonKey = firstNonEmptyEnv([
+  viteEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  nodeEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  viteEnv?.VITE_SUPABASE_ANON_KEY,
+  nodeEnv?.VITE_SUPABASE_ANON_KEY,
+]);
 
-const normalizedUrl = normalizeSupabaseUrl(String(rawSupabaseUrl));
+const normalizedUrl = normalizeSupabaseUrl(rawSupabaseUrl);
 
 export const supabaseUrl = isValidHttpUrl(normalizedUrl) ? normalizedUrl : '';
-export const supabaseAnonKey = String(rawSupabaseAnonKey).trim();
+export const supabaseAnonKey = rawSupabaseAnonKey;
 export const isProductionBuild = Boolean(
   viteEnv?.PROD || nodeEnv?.NODE_ENV === 'production'
 );

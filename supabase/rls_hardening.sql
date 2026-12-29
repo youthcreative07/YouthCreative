@@ -45,12 +45,25 @@ CREATE POLICY "profiles_update_owner_only"
 --    - Grant SELECT only on public non-sensitive columns for anon role.
 --    - Owners & event owners (authenticated) can manage their rows.
 REVOKE SELECT ON public.events FROM anon;
-GRANT SELECT (
-  id, slug, status, package_tier, package_name, theme_id, theme_name,
-  couple_title, groom_name, groom_nickname, bride_name, bride_nickname,
-  wedding_date, event_date, wedding_time, venue_name, venue_address,
-  maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at
-) ON public.events TO anon;
+DO $$
+DECLARE
+  v_cols text;
+BEGIN
+  SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
+  INTO v_cols
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'events'
+    AND column_name IN (
+      'id', 'slug', 'status', 'package_tier', 'package_name', 'theme_id', 'theme_name',
+      'couple_title', 'couple_names', 'groom_name', 'groom_nickname', 'bride_name', 'bride_nickname',
+      'wedding_date', 'event_date', 'wedding_time', 'venue_name', 'venue_address',
+      'maps_url', 'gallery_urls', 'qr_checkin_active', 'invitation_data', 'updated_at'
+    );
+  IF v_cols IS NOT NULL THEN
+    EXECUTE format('GRANT SELECT (%s) ON public.events TO anon', v_cols);
+  END IF;
+END $$;
 
 DROP POLICY IF EXISTS "events_public_read_live" ON public.events;
 CREATE POLICY "events_public_read_live"
@@ -119,9 +132,23 @@ CREATE TRIGGER trg_yc_protect_event_privileged_columns
 --    - Anon can only INSERT RSVP on Live events and SELECT non-PII RSVP columns (no phone/group/check-in).
 --    - Authenticated client owner & studio owner can read/manage guests for their own event.
 REVOKE SELECT ON public.guests FROM anon;
-GRANT SELECT (
-  id, event_id, name, guest_name, status, guest_count, message, sticker, created_at
-) ON public.guests TO anon;
+DO $$
+DECLARE
+  v_cols text;
+BEGIN
+  SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
+  INTO v_cols
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'guests'
+    AND column_name IN (
+      'id', 'event_id', 'invitation_slug', 'name', 'guest_name',
+      'status', 'guest_count', 'message', 'sticker', 'created_at'
+    );
+  IF v_cols IS NOT NULL THEN
+    EXECUTE format('GRANT SELECT (%s) ON public.guests TO anon', v_cols);
+  END IF;
+END $$;
 
 DROP POLICY IF EXISTS "guests_public_read_live_rsvp" ON public.guests;
 CREATE POLICY "guests_public_read_live_rsvp"

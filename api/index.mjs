@@ -166,34 +166,74 @@ function verifyBearerToken(authHeader) {
 
 const DEFAULT_SITE_URL = 'https://youthcreative.id';
 
-function resolveServerSupabaseUrl() {
-  return (
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    process.env.SUPABASE_URL ||
-    ''
-  )
+function stripWrappingQuotes(value) {
+  return String(value ?? '')
     .trim()
+    .replace(/^["']+/, '')
+    .replace(/["']+$/, '')
+    .trim();
+}
+
+function firstNonEmptyEnv(candidates) {
+  for (const raw of candidates) {
+    const cleaned = stripWrappingQuotes(raw);
+    if (cleaned) return cleaned;
+  }
+  return '';
+}
+
+function diagnoseSupabaseUrl(raw) {
+  const cleaned = stripWrappingQuotes(raw)
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
+  if (!cleaned) {
+    return { valid: false, normalized: '', reason: 'missing' };
+  }
+  if (/your-project\.supabase\.co/i.test(cleaned)) {
+    return { valid: false, normalized: '', reason: 'placeholder' };
+  }
+  if (!/^https?:\/\//i.test(cleaned)) {
+    return { valid: false, normalized: '', reason: 'missing_protocol' };
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
+      return { valid: false, normalized: '', reason: 'invalid_url' };
+    }
+    return { valid: true, normalized: cleaned, reason: 'ok' };
+  } catch {
+    return { valid: false, normalized: '', reason: 'invalid_url' };
+  }
+}
+
+function resolveServerSupabaseUrlInfo() {
+  const raw = firstNonEmptyEnv([
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.VITE_SUPABASE_URL,
+    process.env.SUPABASE_URL,
+  ]);
+  return diagnoseSupabaseUrl(raw);
+}
+
+function resolveServerSupabaseUrl() {
+  return resolveServerSupabaseUrlInfo().normalized;
 }
 
 function resolveServerSupabaseAnonKey() {
-  return (
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    ''
-  ).trim();
+  return firstNonEmptyEnv([
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.SUPABASE_ANON_KEY,
+  ]);
 }
 
 function getServerSupabase() {
-  const rawUrl = resolveServerSupabaseUrl();
-  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  if (!rawUrl || !serviceKey || rawUrl.includes('your-project.supabase.co')) {
+  const urlInfo = resolveServerSupabaseUrlInfo();
+  const serviceKey = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  if (!urlInfo.valid || !serviceKey || serviceKey.includes('your-supabase')) {
     return null;
   }
-  return createClient(rawUrl, serviceKey, {
+  return createClient(urlInfo.normalized, serviceKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -205,12 +245,12 @@ function getPublicReadSupabase() {
   const serviceClient = getServerSupabase();
   if (serviceClient) return serviceClient;
 
-  const rawUrl = resolveServerSupabaseUrl();
+  const urlInfo = resolveServerSupabaseUrlInfo();
   const anonKey = resolveServerSupabaseAnonKey();
-  if (!rawUrl || !anonKey || rawUrl.includes('your-project.supabase.co')) {
+  if (!urlInfo.valid || !anonKey || anonKey.includes('your-supabase-anon-key')) {
     return null;
   }
-  return createClient(rawUrl, anonKey, {
+  return createClient(urlInfo.normalized, anonKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -222,9 +262,9 @@ function getAdminWriteSupabase(req) {
   const serviceClient = getServerSupabase();
   if (serviceClient) return serviceClient;
 
-  const rawUrl = resolveServerSupabaseUrl();
+  const urlInfo = resolveServerSupabaseUrlInfo();
   const anonKey = resolveServerSupabaseAnonKey();
-  if (!rawUrl || !anonKey || rawUrl.includes('your-project.supabase.co')) {
+  if (!urlInfo.valid || !anonKey || anonKey.includes('your-supabase-anon-key')) {
     return null;
   }
 
@@ -235,7 +275,7 @@ function getAdminWriteSupabase(req) {
       : '';
   const hasJwt = bearer.split('.').length === 3;
 
-  return createClient(rawUrl, anonKey, {
+  return createClient(urlInfo.normalized, anonKey, {
     ...(hasJwt ? { global: { headers: { Authorization: `Bearer ${bearer}` } } } : {}),
     auth: {
       persistSession: false,
@@ -890,7 +930,7 @@ async function resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId) {
       .select('role')
       .eq('id', user.id)
       .maybeSingle();
-    if (profile?.role !== 'owner') {
+    if (profile?.role !== 'owner' && profile?.role !== 'admin') {
       res.status(403).json({ error: 'Anda tidak memiliki izin pada event ini.' });
       return null;
     }
@@ -1386,9 +1426,9 @@ export function createApiApp() {
   });
 
   app.get('/api/health', (_req, res) => {
-    const rawUrl = resolveServerSupabaseUrl();
+    const urlInfo = resolveServerSupabaseUrlInfo();
     const anonKey = resolveServerSupabaseAnonKey();
-    const serviceRole = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const serviceRole = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
     const cloudinaryCfg = getCloudinaryServerConfig();
     const cloudName = resolveCloudinaryCloudName();
     const uploadPreset = resolveCloudinaryUploadPreset();
@@ -1397,9 +1437,10 @@ export function createApiApp() {
       runtime: IS_VERCEL ? 'vercel' : 'node',
       siteUrl: getConfiguredSiteUrl(),
       supabase: {
-        url: Boolean(rawUrl && !rawUrl.includes('your-project.supabase.co')),
-        anonKey: Boolean(anonKey),
-        serviceRole: Boolean(serviceRole),
+        url: urlInfo.valid,
+        urlReason: urlInfo.reason,
+        anonKey: Boolean(anonKey && !anonKey.includes('your-supabase-anon-key')),
+        serviceRole: Boolean(serviceRole && !serviceRole.includes('your-supabase')),
       },
       cloudinary: {
         cloudName: Boolean(cloudName),
@@ -2206,7 +2247,7 @@ export function createApiApp() {
 
   // Save Cloudinary gallery_urls array to events table (and best-effort clean removed owned assets)
   app.patch('/api/client/event/gallery', async (req, res) => {
-    const ctx = await resolveAuthorizedClientEvent(req, res);
+    const ctx = await resolveAuthorizedClientOrAuthEvent(req, res, req.body?.eventId);
     if (!ctx) return;
 
     const rawUrls = req.body?.gallery_urls;
@@ -2256,7 +2297,7 @@ export function createApiApp() {
 
   // Scoped Guest Create
   app.post('/api/client/guests', async (req, res) => {
-    const ctx = await resolveAuthorizedClientEvent(req, res);
+    const ctx = await resolveAuthorizedClientOrAuthEvent(req, res, req.body?.eventId);
     if (!ctx) return;
 
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -2313,7 +2354,7 @@ export function createApiApp() {
 
   // Scoped Guest Update (RSVP Status / Venue QR Check-in)
   app.patch('/api/client/guests/:guestId', async (req, res) => {
-    const ctx = await resolveAuthorizedClientEvent(req, res);
+    const ctx = await resolveAuthorizedClientOrAuthEvent(req, res, req.body?.eventId);
     if (!ctx) return;
 
     const guestId = String(req.params.guestId || '').trim();
@@ -2377,7 +2418,13 @@ export function createApiApp() {
 
   // Scoped Guest Delete
   app.delete('/api/client/guests/:guestId', async (req, res) => {
-    const ctx = await resolveAuthorizedClientEvent(req, res);
+    const requestedEventId =
+      typeof req.query?.eventId === 'string'
+        ? req.query.eventId
+        : typeof req.body?.eventId === 'string'
+          ? req.body.eventId
+          : '';
+    const ctx = await resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId);
     if (!ctx) return;
 
     const guestId = String(req.params.guestId || '').trim();

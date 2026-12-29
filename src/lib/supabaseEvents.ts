@@ -731,25 +731,42 @@ export async function fetchClientWorkspaceFromApi(clientToken: string): Promise<
   }
 }
 
+async function resolveClientBearerToken(clientToken?: string): Promise<string> {
+  if (clientToken?.trim()) return clientToken.trim();
+  if (!supabase) return '';
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data?.session?.access_token?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
 export async function clientSaveGalleryUrls(params: {
   eventId: string;
   photos: string[];
   clientToken?: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  if (params.clientToken) {
+  const bearer = await resolveClientBearerToken(params.clientToken);
+  if (bearer) {
     try {
       const res = await fetch('/api/client/event/gallery', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.clientToken}`,
+          Authorization: `Bearer ${bearer}`,
         },
-        body: JSON.stringify({ gallery_urls: params.photos }),
+        body: JSON.stringify({ eventId: params.eventId, gallery_urls: params.photos }),
       });
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      return res.ok ? { ok: true } : { ok: false, error: data?.error || 'Gagal menyimpan galeri.' };
+      if (res.ok) return { ok: true };
+      if (params.clientToken || (res.status !== 404 && res.status !== 503)) {
+        return { ok: false, error: data?.error || 'Gagal menyimpan galeri.' };
+      }
     } catch {
-      return { ok: false, error: 'Gagal menyimpan galeri ke server.' };
+      if (params.clientToken) {
+        return { ok: false, error: 'Gagal menyimpan galeri ke server.' };
+      }
     }
   }
 
@@ -917,15 +934,17 @@ export async function clientCreateGuestRemote(params: {
   guest: Omit<MockClientGuest, 'id' | 'updatedAt'>;
   clientToken?: string;
 }): Promise<{ ok: boolean; guest?: MockClientGuest; error?: string }> {
-  if (params.clientToken) {
+  const bearer = await resolveClientBearerToken(params.clientToken);
+  if (bearer) {
     try {
       const res = await fetch('/api/client/guests', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.clientToken}`,
+          Authorization: `Bearer ${bearer}`,
         },
         body: JSON.stringify({
+          eventId: params.eventId,
           name: params.guest.name,
           phone: params.guest.phone,
           group: params.guest.group,
@@ -937,12 +956,16 @@ export async function clientCreateGuestRemote(params: {
         guest?: SupabaseGuestRow;
         error?: string;
       } | null;
-      if (!res.ok || !data?.guest) {
+      if (res.ok && data?.guest) {
+        return { ok: true, guest: mapGuestRowToClientGuest(data.guest) };
+      }
+      if (params.clientToken || (res.status !== 404 && res.status !== 503)) {
         return { ok: false, error: data?.error || 'Gagal menambah tamu.' };
       }
-      return { ok: true, guest: mapGuestRowToClientGuest(data.guest) };
     } catch {
-      return { ok: false, error: 'Gagal menghubungi server.' };
+      if (params.clientToken) {
+        return { ok: false, error: 'Gagal menghubungi server.' };
+      }
     }
   }
 
@@ -976,20 +999,26 @@ export async function clientUpdateGuestRemote(params: {
   };
   clientToken?: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  if (params.clientToken) {
+  const bearer = await resolveClientBearerToken(params.clientToken);
+  if (bearer) {
     try {
       const res = await fetch(`/api/client/guests/${encodeURIComponent(params.guestId)}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${params.clientToken}`,
+          Authorization: `Bearer ${bearer}`,
         },
-        body: JSON.stringify(params.patch),
+        body: JSON.stringify({ ...params.patch, eventId: params.eventId }),
       });
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      return res.ok ? { ok: true } : { ok: false, error: data?.error || 'Gagal memperbarui tamu.' };
+      if (res.ok) return { ok: true };
+      if (params.clientToken || (res.status !== 404 && res.status !== 503)) {
+        return { ok: false, error: data?.error || 'Gagal memperbarui tamu.' };
+      }
     } catch {
-      return { ok: false, error: 'Gagal menghubungi server.' };
+      if (params.clientToken) {
+        return { ok: false, error: 'Gagal menghubungi server.' };
+      }
     }
   }
 
@@ -1027,16 +1056,25 @@ export async function clientDeleteGuestRemote(params: {
   guestId: string;
   clientToken?: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  if (params.clientToken) {
+  const bearer = await resolveClientBearerToken(params.clientToken);
+  if (bearer) {
     try {
-      const res = await fetch(`/api/client/guests/${encodeURIComponent(params.guestId)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${params.clientToken}` },
-      });
+      const res = await fetch(
+        `/api/client/guests/${encodeURIComponent(params.guestId)}?eventId=${encodeURIComponent(params.eventId)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${bearer}` },
+        }
+      );
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      return res.ok ? { ok: true } : { ok: false, error: data?.error || 'Gagal menghapus tamu.' };
+      if (res.ok) return { ok: true };
+      if (params.clientToken || (res.status !== 404 && res.status !== 503)) {
+        return { ok: false, error: data?.error || 'Gagal menghapus tamu.' };
+      }
     } catch {
-      return { ok: false, error: 'Gagal menghubungi server.' };
+      if (params.clientToken) {
+        return { ok: false, error: 'Gagal menghubungi server.' };
+      }
     }
   }
 
