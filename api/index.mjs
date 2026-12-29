@@ -256,7 +256,14 @@ function resolveServerSupabaseUrlInfo() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     process.env.VITE_SUPABASE_ANON_KEY,
     process.env.SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    process.env.SUPABASE_PUBLISHABLE_KEY,
+    process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SUPABASE_SECRET_KEY,
   ];
   for (const key of keyCandidates) {
     const derived = deriveSupabaseUrlFromJwt(key);
@@ -272,28 +279,87 @@ function resolveServerSupabaseUrl() {
   return resolveServerSupabaseUrlInfo().normalized;
 }
 
-function resolveServerSupabaseAnonKey() {
+function isAnonJwt(token) {
+  const cleaned = stripWrappingQuotes(token);
+  const parts = cleaned.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return String(payload?.role || '').toLowerCase() === 'anon';
+  } catch {
+    return false;
+  }
+}
+
+function resolveServerSupabaseServiceKeyInfo() {
+  const candidates = [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SUPABASE_SECRET_KEY,
+  ];
+  let fallback = { valid: false, value: '', reason: 'missing' };
+  for (const candidate of candidates) {
+    const cleaned = stripWrappingQuotes(candidate);
+    if (!cleaned) continue;
+    if (/your-supabase/i.test(cleaned)) {
+      if (fallback.reason === 'missing') {
+        fallback = { valid: false, value: '', reason: 'placeholder' };
+      }
+      continue;
+    }
+    if (isAnonJwt(cleaned)) {
+      if (fallback.reason === 'missing') {
+        fallback = { valid: false, value: '', reason: 'wrong_role_anon' };
+      }
+      continue;
+    }
+    return { valid: true, value: cleaned, reason: 'ok' };
+  }
+  return fallback;
+}
+
+function resolveServerSupabaseAnonKeyInfo() {
   const candidates = [
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     process.env.VITE_SUPABASE_ANON_KEY,
     process.env.SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    process.env.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+    process.env.SUPABASE_PUBLISHABLE_KEY,
+    process.env.SUPABASE_PUBLISHABLE_DEFAULT_KEY,
   ];
-  const serviceRole = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+  const serviceInfo = resolveServerSupabaseServiceKeyInfo();
+  const serviceRole = serviceInfo.valid ? serviceInfo.value : '';
+  let fallback = { valid: false, value: '', reason: 'missing' };
   for (const candidate of candidates) {
     const cleaned = stripWrappingQuotes(candidate);
     if (!cleaned) continue;
-    if (/your-supabase-anon-key|your-supabase/i.test(cleaned)) continue;
-    if (serviceRole && cleaned === serviceRole) continue;
-    if (isServiceRoleJwt(cleaned)) continue;
-    return cleaned;
+    if (/your-supabase-anon-key|your-supabase/i.test(cleaned)) {
+      if (fallback.reason === 'missing') {
+        fallback = { valid: false, value: '', reason: 'placeholder' };
+      }
+      continue;
+    }
+    if ((serviceRole && cleaned === serviceRole) || isServiceRoleJwt(cleaned)) {
+      if (fallback.reason === 'missing') {
+        fallback = { valid: false, value: '', reason: 'wrong_role_service_role' };
+      }
+      continue;
+    }
+    return { valid: true, value: cleaned, reason: 'ok' };
   }
-  return '';
+  return fallback;
+}
+
+function resolveServerSupabaseAnonKey() {
+  return resolveServerSupabaseAnonKeyInfo().value;
 }
 
 function describeServerSupabaseMissingError({ requireServiceRole = true } = {}) {
   const urlInfo = resolveServerSupabaseUrlInfo();
-  const serviceKey = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
-  const anonKey = resolveServerSupabaseAnonKey();
+  const serviceInfo = resolveServerSupabaseServiceKeyInfo();
+  const anonInfo = resolveServerSupabaseAnonKeyInfo();
   const missing = [];
 
   if (!urlInfo.valid) {
@@ -309,13 +375,19 @@ function describeServerSupabaseMissingError({ requireServiceRole = true } = {}) 
   }
 
   if (requireServiceRole) {
-    if (!serviceKey || serviceKey.includes('your-supabase')) {
-      missing.push('SUPABASE_SERVICE_ROLE_KEY');
+    if (!serviceInfo.valid) {
+      if (serviceInfo.reason === 'wrong_role_anon') {
+        missing.push('SUPABASE_SERVICE_ROLE_KEY (terisi kunci anon, harus kunci service_role)');
+      } else if (serviceInfo.reason === 'placeholder') {
+        missing.push('SUPABASE_SERVICE_ROLE_KEY (masih nilai contoh)');
+      } else {
+        missing.push('SUPABASE_SERVICE_ROLE_KEY');
+      }
     }
-  } else {
-    const hasService = Boolean(serviceKey && !serviceKey.includes('your-supabase'));
-    const hasAnon = Boolean(anonKey && !anonKey.includes('your-supabase-anon-key'));
-    if (!hasService && !hasAnon) {
+  } else if (!serviceInfo.valid && !anonInfo.valid) {
+    if (anonInfo.reason === 'wrong_role_service_role') {
+      missing.push('VITE_SUPABASE_ANON_KEY (terisi kunci service_role, harus kunci anon/public)');
+    } else {
       missing.push('VITE_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY atau SUPABASE_SERVICE_ROLE_KEY');
     }
   }
@@ -328,11 +400,11 @@ function describeServerSupabaseMissingError({ requireServiceRole = true } = {}) 
 
 function getServerSupabase() {
   const urlInfo = resolveServerSupabaseUrlInfo();
-  const serviceKey = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
-  if (!urlInfo.valid || !serviceKey || serviceKey.includes('your-supabase')) {
+  const serviceInfo = resolveServerSupabaseServiceKeyInfo();
+  if (!urlInfo.valid || !serviceInfo.valid) {
     return null;
   }
-  return createClient(urlInfo.normalized, serviceKey, {
+  return createClient(urlInfo.normalized, serviceInfo.value, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -1074,28 +1146,49 @@ async function resolveKelolaAuthorizedEvent(supabaseAdmin, rawSlug, rawKey) {
   return { eventRow };
 }
 
+function parseCloudinaryUrlEnv() {
+  const raw = stripWrappingQuotes(process.env.CLOUDINARY_URL || '');
+  if (!raw || !/^cloudinary:\/\//i.test(raw)) return null;
+  try {
+    const parsed = new URL(raw);
+    const cloudName = decodeURIComponent(parsed.hostname || '').trim();
+    const apiKey = decodeURIComponent(parsed.username || '').trim();
+    const apiSecret = decodeURIComponent(parsed.password || '').trim();
+    if (!cloudName || !apiKey || !apiSecret) return null;
+    return { cloudName, apiKey, apiSecret };
+  } catch {
+    return null;
+  }
+}
+
 function resolveCloudinaryCloudName() {
-  return String(
-    process.env.CLOUDINARY_CLOUD_NAME ||
-      process.env.VITE_CLOUDINARY_CLOUD_NAME ||
-      process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
-      ''
-  ).trim();
+  return (
+    stripWrappingQuotes(
+      process.env.CLOUDINARY_CLOUD_NAME ||
+        process.env.VITE_CLOUDINARY_CLOUD_NAME ||
+        process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
+        ''
+    ) ||
+    parseCloudinaryUrlEnv()?.cloudName ||
+    ''
+  );
 }
 
 function resolveCloudinaryUploadPreset() {
-  return String(
+  return stripWrappingQuotes(
     process.env.CLOUDINARY_UPLOAD_PRESET ||
       process.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
       process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET ||
       ''
-  ).trim();
+  );
 }
 
 function getCloudinaryServerConfig() {
+  const fromUrl = parseCloudinaryUrlEnv();
   const cloudName = resolveCloudinaryCloudName();
-  const apiKey = String(process.env.CLOUDINARY_API_KEY || '').trim();
-  const apiSecret = String(process.env.CLOUDINARY_API_SECRET || '').trim();
+  const apiKey = stripWrappingQuotes(process.env.CLOUDINARY_API_KEY || '') || fromUrl?.apiKey || '';
+  const apiSecret =
+    stripWrappingQuotes(process.env.CLOUDINARY_API_SECRET || '') || fromUrl?.apiSecret || '';
   if (!cloudName || !apiKey || !apiSecret) return null;
   return { cloudName, apiKey, apiSecret };
 }
@@ -1526,11 +1619,12 @@ export function createApiApp() {
 
   app.get('/api/health', (_req, res) => {
     const urlInfo = resolveServerSupabaseUrlInfo();
-    const anonKey = resolveServerSupabaseAnonKey();
-    const serviceRole = stripWrappingQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY || '');
+    const anonInfo = resolveServerSupabaseAnonKeyInfo();
+    const serviceInfo = resolveServerSupabaseServiceKeyInfo();
     const cloudinaryCfg = getCloudinaryServerConfig();
     const cloudName = resolveCloudinaryCloudName();
     const uploadPreset = resolveCloudinaryUploadPreset();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       runtime: IS_VERCEL ? 'vercel' : 'node',
@@ -1538,8 +1632,10 @@ export function createApiApp() {
       supabase: {
         url: urlInfo.valid,
         urlReason: urlInfo.reason,
-        anonKey: Boolean(anonKey && !anonKey.includes('your-supabase-anon-key')),
-        serviceRole: Boolean(serviceRole && !serviceRole.includes('your-supabase')),
+        anonKey: anonInfo.valid,
+        anonKeyReason: anonInfo.reason,
+        serviceRole: serviceInfo.valid,
+        serviceRoleReason: serviceInfo.reason,
       },
       cloudinary: {
         cloudName: Boolean(cloudName),
@@ -1556,13 +1652,15 @@ export function createApiApp() {
   // Never returns service_role key or Cloudinary API secret.
   app.get('/api/public-config', (_req, res) => {
     const urlInfo = resolveServerSupabaseUrlInfo();
-    const anonKey = resolveServerSupabaseAnonKey();
+    const anonInfo = resolveServerSupabaseAnonKeyInfo();
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       siteUrl: getConfiguredSiteUrl(),
       supabaseUrl: urlInfo.valid ? urlInfo.normalized : '',
-      supabaseAnonKey: anonKey,
+      supabaseAnonKey: anonInfo.valid ? anonInfo.value : '',
+      supabaseUrlReason: urlInfo.reason,
+      supabaseAnonKeyReason: anonInfo.reason,
       cloudinaryCloudName: resolveCloudinaryCloudName() || '',
       cloudinaryUploadPreset: resolveCloudinaryUploadPreset() || '',
     });

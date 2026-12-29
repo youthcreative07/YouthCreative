@@ -90,6 +90,14 @@ const initialSupabaseAnonKey = firstValidSupabaseAnonKey([
   nodeEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   viteEnv?.VITE_SUPABASE_ANON_KEY,
   nodeEnv?.VITE_SUPABASE_ANON_KEY,
+  viteEnv?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  nodeEnv?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  viteEnv?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+  nodeEnv?.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+  viteEnv?.VITE_SUPABASE_PUBLISHABLE_KEY,
+  nodeEnv?.VITE_SUPABASE_PUBLISHABLE_KEY,
+  viteEnv?.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+  nodeEnv?.VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
 ]);
 
 const initialSupabaseUrl =
@@ -99,6 +107,54 @@ const initialSupabaseUrl =
     viteEnv?.VITE_SUPABASE_URL,
     nodeEnv?.VITE_SUPABASE_URL,
   ]) || deriveSupabaseUrlFromJwtClient(initialSupabaseAnonKey);
+
+export interface SupabaseConfigDiagnostics {
+  urlOk: boolean;
+  urlReason: string;
+  anonKeyOk: boolean;
+  anonKeyReason: string;
+}
+
+export let lastSupabaseConfigDiagnostics: SupabaseConfigDiagnostics = {
+  urlOk: Boolean(initialSupabaseUrl),
+  urlReason: initialSupabaseUrl ? 'ok' : 'missing',
+  anonKeyOk: Boolean(initialSupabaseAnonKey),
+  anonKeyReason: initialSupabaseAnonKey ? 'ok' : 'missing',
+};
+
+export function getSupabaseConfigErrorMessage(): string {
+  const { urlOk, urlReason, anonKeyOk, anonKeyReason } = lastSupabaseConfigDiagnostics;
+  const issues: string[] = [];
+
+  if (!urlOk) {
+    if (urlReason === 'placeholder') {
+      issues.push('VITE_SUPABASE_URL masih berisi nilai contoh');
+    } else if (urlReason === 'missing_protocol') {
+      issues.push('VITE_SUPABASE_URL harus diawali https://');
+    } else if (urlReason === 'invalid_url') {
+      issues.push('format VITE_SUPABASE_URL tidak valid');
+    } else {
+      issues.push('VITE_SUPABASE_URL belum diatur di environment');
+    }
+  }
+
+  if (!anonKeyOk) {
+    if (anonKeyReason === 'wrong_role_service_role') {
+      issues.push(
+        'VITE_SUPABASE_ANON_KEY terisi kunci service_role (ganti dengan kunci anon / publishable dari Supabase)'
+      );
+    } else if (anonKeyReason === 'placeholder') {
+      issues.push('VITE_SUPABASE_ANON_KEY masih berisi nilai contoh');
+    } else {
+      issues.push('VITE_SUPABASE_ANON_KEY belum terbaca di environment Production');
+    }
+  }
+
+  if (issues.length === 0) {
+    return 'Koneksi Supabase belum terkonfigurasi. Pastikan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diisi di Vercel (centang Production) lalu Redeploy.';
+  }
+  return `Koneksi Supabase belum siap: ${issues.join('; ')}. Perbaiki di Vercel → Settings → Environment Variables lalu Redeploy.`;
+}
 
 export let supabaseUrl = initialSupabaseUrl;
 export let supabaseAnonKey = initialSupabaseAnonKey;
@@ -145,11 +201,25 @@ export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null
         const data = (await res.json()) as {
           supabaseUrl?: unknown;
           supabaseAnonKey?: unknown;
+          supabaseUrlReason?: unknown;
+          supabaseAnonKeyReason?: unknown;
         };
         const remoteAnonKey = firstValidSupabaseAnonKey([data?.supabaseAnonKey]);
         const remoteUrl =
           firstValidSupabaseUrl([data?.supabaseUrl]) ||
           deriveSupabaseUrlFromJwtClient(remoteAnonKey);
+
+        lastSupabaseConfigDiagnostics = {
+          urlOk: Boolean(remoteUrl),
+          urlReason: remoteUrl
+            ? String(data?.supabaseUrlReason || 'ok')
+            : String(data?.supabaseUrlReason || 'missing'),
+          anonKeyOk: Boolean(remoteAnonKey),
+          anonKeyReason: remoteAnonKey
+            ? String(data?.supabaseAnonKeyReason || 'ok')
+            : String(data?.supabaseAnonKeyReason || 'missing'),
+        };
+
         if (!remoteUrl || !remoteAnonKey) return null;
 
         supabaseUrl = remoteUrl;

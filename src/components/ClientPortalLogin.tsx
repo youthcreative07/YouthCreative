@@ -12,6 +12,7 @@ import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   allowMockFallback,
   ensureSupabaseClient,
+  getSupabaseConfigErrorMessage,
   isSupabaseConfigured,
   supabase,
 } from '../lib/supabase';
@@ -194,9 +195,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
       }
 
       if (!activeSupabase) {
-        setErrorMsg(
-          'Koneksi Supabase belum aktif. Pastikan VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY sudah diisi dengan nilai asli proyek Anda.'
-        );
+        setErrorMsg(getSupabaseConfigErrorMessage());
         return;
       }
 

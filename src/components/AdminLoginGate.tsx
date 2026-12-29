@@ -13,6 +13,7 @@ import { STUDIO_NAME } from '../data/seed';
 import {
   allowMockFallback,
   ensureSupabaseClient,
+  getSupabaseConfigErrorMessage,
   isSupabaseConfigured,
   supabase,
 } from '../lib/supabase';
@@ -94,9 +95,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 
       if (!activeSupabase) {
         if (!allowMockFallback) {
-          setFormError(
-            'Koneksi Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY / NEXT_PUBLIC_SUPABASE_ANON_KEY sudah diatur di environment lalu redeploy.'
-          );
+          setFormError(getSupabaseConfigErrorMessage());
           return;
         }
         onAuthenticated({
