@@ -496,7 +496,7 @@ export function buildClientShareMessage(
   event: MockClientEvent,
   style: 'formal' | 'santai'
 ): { message: string; fullUrl: string } {
-  const host = typeof window !== 'undefined' ? window.location.origin : 'https://youthcreative.id';
+  const host = typeof window !== 'undefined' ? window.location.origin : 'https://youthcreative.my.id';
   const cleanTo = guestName.trim();
   const query = cleanTo ? `?to=${encodeURIComponent(cleanTo)}` : '';
   const fullUrl = `${host}/${event.slug}${query}`;
@@ -544,7 +544,7 @@ export function buildOwnerClientAccessWaText(
   order: MockOrderPipelineItem,
   resolvedPackageName?: string
 ): string {
-  const host = typeof window !== 'undefined' ? window.location.origin : 'https://youthcreative.id';
+  const host = typeof window !== 'undefined' ? window.location.origin : 'https://youthcreative.my.id';
   const manageUrl = `${host}/manage/${order.slug}?token=${order.magicToken}`;
   const lowerPkg = String(order.packageName).toLowerCase();
   const isTopTier = lowerPkg.includes('kintsugi');

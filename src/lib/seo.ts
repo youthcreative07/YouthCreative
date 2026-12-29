@@ -1,4 +1,4 @@
-export const DEFAULT_SITE_URL = 'https://youthcreative.id';
+export const DEFAULT_SITE_URL = 'https://youthcreative.my.id';
 
 export const PUBLIC_SITEMAP_ROUTES = ['/', '/catalog'] as const;
 

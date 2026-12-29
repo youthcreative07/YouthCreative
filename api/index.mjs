@@ -164,7 +164,7 @@ function verifyBearerToken(authHeader) {
   }
 }
 
-const DEFAULT_SITE_URL = 'https://youthcreative.id';
+const DEFAULT_SITE_URL = 'https://youthcreative.my.id';
 
 function stripWrappingQuotes(value) {
   return String(value ?? '')
@@ -629,30 +629,29 @@ function formatSupabaseWriteError(error) {
 }
 
 export function getConfiguredSiteUrl() {
-  const rawEnv = (
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    process.env.VITE_SITE_URL ||
-    ''
-  )
-    .trim()
-    .replace(/\/+$/, '');
-  const vercelHost = (
-    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
-    process.env.VERCEL_URL ||
-    ''
-  )
-    .trim()
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '');
-  const candidate = rawEnv || (vercelHost ? `https://${vercelHost}` : '');
-  if (!candidate) return DEFAULT_SITE_URL;
-  try {
-    const parsed = new URL(candidate);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.origin;
+  const candidates = [
+    process.env.VITE_SITE_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ];
+
+  for (const raw of candidates) {
+    const cleaned = stripWrappingQuotes(raw).replace(/\/+$/, '');
+    if (!cleaned) continue;
+    const withProtocol = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    try {
+      const parsed = new URL(withProtocol);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        // Normalize legacy domain to active production domain
+        if (parsed.hostname.toLowerCase() === 'youthcreative.id') {
+          return DEFAULT_SITE_URL;
+        }
+        return parsed.origin;
+      }
+    } catch {
+      // Skip invalid candidate
     }
-  } catch {
-    // Fallback to default site URL
   }
   return DEFAULT_SITE_URL;
 }
