@@ -21,6 +21,7 @@ import {
   Search,
   Send,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -56,6 +57,7 @@ import {
   fetchClientWorkspaceFromApi,
 } from '../lib/supabaseEvents';
 import type { SiteContent } from '../types';
+import { ClientThemeSettingsPanel } from './ClientThemeSettingsPanel';
 
 interface ClientAdminViewProps {
   slug?: string;
@@ -172,7 +174,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
   const [guests, setGuests] = useState<MockClientGuest[]>(
     () => initialGuests ?? (allowMockFallback ? INITIAL_MOCK_GUESTS : [])
   );
-  const [activeTab, setActiveTab] = useState<'guests' | 'generator' | 'gallery' | 'qr'>('guests');
+  const [activeTab, setActiveTab] = useState<'guests' | 'generator' | 'gallery' | 'qr' | 'settings'>('guests');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
 
@@ -1115,6 +1117,19 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             <QrCode className="w-3.5 h-3.5" />
             <span>QR Check-in ({metrics.checkedInCount})</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap ${
+              activeTab === 'settings'
+                ? 'yc-brand-btn'
+                : 'text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB]'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Gaya &amp; Pengaturan</span>
+          </button>
         </div>
 
         {/* TAB 1: DAFTAR TAMU & RSVP */}
@@ -1618,6 +1633,22 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB 5: GAYA, AUTO SCROLL & BAGIKAN */}
+        {activeTab === 'settings' && (
+          <ClientThemeSettingsPanel
+            slug={event.slug}
+            coupleTitle={event.coupleTitle}
+            themeName={event.themeName}
+            packageTier={event.packageTier}
+            isTopTier={isTopTier}
+            isMidTier={isMidTier}
+            onNotify={showToast}
+            onOpenInvitation={
+              onNavigateInvitation ? () => onNavigateInvitation(event.slug) : undefined
+            }
+          />
         )}
       </main>
 

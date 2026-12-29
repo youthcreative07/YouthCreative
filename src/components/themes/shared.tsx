@@ -1,28 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
-  ChevronDown,
   Copy,
   ExternalLink,
   Gift,
   Heart,
-  ListMusic,
   MapPin,
   MessageSquare,
-  Music,
-  Palette,
   Pause,
   Play,
   QrCode,
   Send,
-  Share2,
-  SlidersHorizontal,
-  Sparkles,
-  Type,
   Video,
   X,
 } from 'lucide-react';
-import { audioEngine, MUSIC_PRESETS } from '../../lib/audio';
+import { audioEngine } from '../../lib/audio';
+import { loadClientThemePrefs, type KintsugiFontId } from '../../lib/clientThemePrefs';
 import {
   buildShareMessage,
   getAutoScrollPxPerSecond,
@@ -116,7 +109,7 @@ export const KINTSUGI_FONT_OPTIONS = [
   },
 ] as const;
 
-export type KintsugiFontId = (typeof KINTSUGI_FONT_OPTIONS)[number]['id'];
+export type { KintsugiFontId };
 
 export const KINTSUGI_ACCENT_PRESETS_OBSIDIAN = [
   { label: 'Classic Gold', hex: '#D4AF37' },
@@ -162,13 +155,21 @@ export function useInvitationEngine(
     computeCountdown(invitation.akad.date, invitation.akad.startTime)
   );
 
-  // Kintsugi live personalization state (honors customDesign or user interaction)
-  const [customAccent, setCustomAccent] = useState<string>(
-    theme.customDesign?.accentColor || theme.palette.accent
+  // Saved client theme preferences (configured from Client Admin / Portal Admin)
+  const savedPrefs = useMemo(
+    () => loadClientThemePrefs(invitation.slug),
+    [invitation.slug]
   );
-  const [customFontId, setCustomFontId] = useState<KintsugiFontId>('editorial-serif');
+
+  // Kintsugi live personalization state (honors Client Admin prefs, customDesign, or palette default)
+  const [customAccent, setCustomAccent] = useState<string>(
+    savedPrefs.accentColor || theme.customDesign?.accentColor || theme.palette.accent
+  );
+  const [customFontId, setCustomFontId] = useState<KintsugiFontId>(
+    savedPrefs.fontId || 'editorial-serif'
+  );
   const [customMusicPreset, setCustomMusicPreset] = useState<MusicPresetId>(
-    invitation.music.preset
+    savedPrefs.musicPreset || invitation.music.preset
   );
   const [showPersonalizer, setShowPersonalizer] = useState(false);
   const [showMusicPicker, setShowMusicPicker] = useState(false);
@@ -204,12 +205,17 @@ export function useInvitationEngine(
   useBodyScrollLock(!embedded && !isCoverHidden && !isCoverOpen);
 
   useEffect(() => {
-    setCustomAccent(theme.customDesign?.accentColor || theme.palette.accent);
-  }, [theme.id, theme.customDesign?.accentColor, theme.palette.accent]);
+    const nextPrefs = loadClientThemePrefs(invitation.slug);
+    setCustomAccent(
+      nextPrefs.accentColor || theme.customDesign?.accentColor || theme.palette.accent
+    );
+    setCustomFontId(nextPrefs.fontId || 'editorial-serif');
+  }, [invitation.slug, theme.id, theme.customDesign?.accentColor, theme.palette.accent]);
 
   useEffect(() => {
-    setCustomMusicPreset(invitation.music.preset);
-  }, [invitation.music.preset]);
+    const nextPrefs = loadClientThemePrefs(invitation.slug);
+    setCustomMusicPreset(nextPrefs.musicPreset || invitation.music.preset);
+  }, [invitation.slug, invitation.music.preset]);
 
   useEffect(() => {
     const cleanGuest = guestName?.trim() || '';
@@ -244,7 +250,7 @@ export function useInvitationEngine(
     let rafId = 0;
     let lastTs = performance.now();
     const pxPerSec = getAutoScrollPxPerSecond(
-      invitation.features?.autoScrollSpeed ?? 'sedang'
+      savedPrefs.autoScrollSpeed ?? invitation.features?.autoScrollSpeed ?? 'sedang'
     );
 
     const step = (now: number) => {
@@ -279,7 +285,7 @@ export function useInvitationEngine(
       scrollTarget.removeEventListener('wheel', stopOnUserInput);
       scrollTarget.removeEventListener('touchstart', stopOnUserInput);
     };
-  }, [isAutoScrolling, isCoverOpen, prefersReducedMotion, tier, embedded, containerRef, invitation.features?.autoScrollSpeed]);
+  }, [isAutoScrolling, isCoverOpen, prefersReducedMotion, tier, embedded, containerRef, savedPrefs.autoScrollSpeed, invitation.features?.autoScrollSpeed]);
 
   const setCoverOpen = (open: boolean) => {
     setInternalCoverOpen(open);
@@ -856,45 +862,6 @@ export const ThemeLiveStreamCard: React.FC<ThemeLiveStreamCardProps> = ({
   );
 };
 
-interface ThemeShareFooterButtonProps {
-  engine: ReturnType<typeof useInvitationEngine>;
-  bg: string;
-  border: string;
-  text: string;
-  accent: string;
-}
-
-export const ThemeShareFooterButton: React.FC<ThemeShareFooterButtonProps> = ({
-  engine,
-  bg,
-  border,
-  text,
-  accent,
-}) => {
-  const { feat, shareFeedback, handleQuickShare } = engine;
-  if (!feat.showShareButton) return null;
-
-  return (
-    <button
-      type="button"
-      onClick={() => void handleQuickShare()}
-      className="inline-flex items-center justify-center gap-2 px-5 min-h-[40px] rounded-full border text-xs font-semibold tracking-wide cursor-pointer transition-all hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2"
-      style={{
-        backgroundColor: bg,
-        borderColor: shareFeedback ? accent : border,
-        color: shareFeedback ? accent : text,
-        outlineColor: accent,
-      }}
-    >
-      {shareFeedback ? (
-        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: accent }} />
-      ) : (
-        <Share2 className="w-3.5 h-3.5 shrink-0" style={{ color: accent }} />
-      )}
-      <span>{shareFeedback || feat.shareButtonLabel}</span>
-    </button>
-  );
-};
 
 interface ThemeEmbeddedMapProps {
   mapsUrl?: string;
@@ -1329,282 +1296,29 @@ export const ThemeFloatingDock: React.FC<ThemeFloatingDockProps> = ({
   engine,
   embedded = false,
   isDark = false,
-  surfaceBg,
   border,
   text,
   accent,
-  accentInk,
-  kintsugiAccentPresets = KINTSUGI_ACCENT_PRESETS_IVORY,
 }) => {
   const {
-    tier,
     feat,
-    isCoverOpen,
-    isAutoScrolling,
-    setIsAutoScrolling,
-    shareFeedback,
-    handleQuickShare,
     isPlaying,
     handleToggleMusic,
     invitation,
     lightboxUrl,
     setLightboxUrl,
-    showPersonalizer,
-    setShowPersonalizer,
-    showMusicPicker,
-    setShowMusicPicker,
-    customAccent,
-    setCustomAccent,
-    customFontId,
-    setCustomFontId,
-    customMusicPreset,
-    handleChangeMusicPreset,
   } = engine;
 
   const pillBg = isDark ? 'rgba(18, 18, 22, 0.92)' : 'rgba(255, 253, 249, 0.94)';
-  const optionStyle: React.CSSProperties = {
-    backgroundColor: isDark ? '#18181D' : '#FFFFFF',
-    color: isDark ? '#F5F1E8' : '#111111',
-  };
 
   return (
     <>
-      {/* Kintsugi Live Personalizer Drawer (Custom Color, Font, Music) */}
-      {tier === 'kintsugi' && isCoverOpen && showPersonalizer && (
-        <div
-          className={`${
-            embedded ? 'absolute bottom-16 right-3 left-3' : 'fixed bottom-20 right-5 w-[320px] max-w-[calc(100vw-2.5rem)]'
-          } z-40 rounded-2xl border p-4 shadow-xl backdrop-blur-md space-y-3.5 animate-scale-in`}
-          style={{ backgroundColor: surfaceBg, borderColor: border, color: text }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: accent }}>
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              Kustomisasi Gaya Kintsugi
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowPersonalizer(false)}
-              className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg opacity-75 hover:opacity-100 cursor-pointer focus-visible:outline-2"
-              style={{ outlineColor: accent }}
-              aria-label="Tutup panel kustomisasi"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Custom Accent */}
-          <div className="space-y-1.5">
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-80">
-              <Palette className="w-3 h-3" />
-              Warna Aksen
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {kintsugiAccentPresets.map((preset) => {
-                const active = customAccent.toLowerCase() === preset.hex.toLowerCase();
-                return (
-                  <button
-                    key={preset.hex}
-                    type="button"
-                    onClick={() => setCustomAccent(preset.hex)}
-                    className="inline-flex items-center gap-1.5 px-2.5 min-h-[32px] rounded-lg border text-[11px] cursor-pointer focus-visible:outline-2"
-                    style={{
-                      borderColor: active ? preset.hex : border,
-                      backgroundColor: active ? `${preset.hex}18` : 'transparent',
-                      outlineColor: preset.hex,
-                    }}
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: preset.hex }}
-                    />
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Custom Font Style */}
-          <div className="space-y-1.5">
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-80">
-              <Type className="w-3 h-3" />
-              Gaya Tipografi
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {KINTSUGI_FONT_OPTIONS.map((f) => {
-                const active = customFontId === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setCustomFontId(f.id)}
-                    className="px-2.5 min-h-[36px] rounded-lg border text-[11px] text-left cursor-pointer focus-visible:outline-2"
-                    style={{
-                      borderColor: active ? accent : border,
-                      backgroundColor: active ? accent : 'transparent',
-                      color: active ? accentInk : text,
-                      fontFamily: f.displayFont,
-                      outlineColor: accent,
-                    }}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Custom Music */}
-          <div className="space-y-1.5">
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-80">
-              <Music className="w-3 h-3" />
-              Musik Latar
-            </p>
-            <select
-              value={customMusicPreset}
-              onChange={(e) => handleChangeMusicPreset(e.target.value as MusicPresetId)}
-              className="w-full px-2.5 min-h-[38px] rounded-lg border text-xs cursor-pointer focus-visible:outline-2"
-              style={{ borderColor: border, color: text, backgroundColor: surfaceBg, outlineColor: accent }}
-            >
-              {MUSIC_PRESETS.map((m) => (
-                <option key={m.id} value={m.id} style={optionStyle}>
-                  {m.title} ({m.mood})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      )}
-
-      {/* Dalkom Custom Music Picker Drawer */}
-      {tier === 'dalkom' && feat.showMusic && isCoverOpen && showMusicPicker && (
-        <div
-          className={`${
-            embedded ? 'absolute bottom-16 right-3 left-3' : 'fixed bottom-20 right-5 w-[300px] max-w-[calc(100vw-2.5rem)]'
-          } z-40 rounded-2xl border p-4 shadow-xl backdrop-blur-md space-y-2.5 animate-scale-in`}
-          style={{ backgroundColor: surfaceBg, borderColor: border, color: text }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: accent }}>
-              <Music className="w-3.5 h-3.5 shrink-0" />
-              Pilih Musik Latar
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowMusicPicker(false)}
-              className="min-w-[30px] min-h-[30px] inline-flex items-center justify-center rounded-lg opacity-75 hover:opacity-100 cursor-pointer focus-visible:outline-2"
-              style={{ outlineColor: accent }}
-              aria-label="Tutup pemilih musik"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <select
-            value={customMusicPreset}
-            onChange={(e) => handleChangeMusicPreset(e.target.value as MusicPresetId)}
-            className="w-full px-2.5 min-h-[38px] rounded-lg border text-xs cursor-pointer focus-visible:outline-2"
-            style={{ borderColor: border, color: text, backgroundColor: surfaceBg, outlineColor: accent }}
-          >
-            {MUSIC_PRESETS.map((m) => (
-              <option key={m.id} value={m.id} style={optionStyle}>
-                {m.title} ({m.mood})
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {/* Floating Controls */}
+      {/* Minimal Floating Music Control (Style, Auto Scroll & Share are managed in Client Admin / Portal Admin) */}
       <div
         className={`${
           embedded ? 'absolute bottom-5 right-3' : 'fixed bottom-5 right-5'
         } z-30 flex items-center gap-1.5`}
       >
-        {tier === 'kintsugi' && isCoverOpen && (
-          <button
-            type="button"
-            onClick={() => setShowPersonalizer((v) => !v)}
-            className="inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] px-2.5 sm:px-3 rounded-full border shadow-md backdrop-blur-md transition-transform duration-200 hover:scale-105 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{
-              backgroundColor: showPersonalizer ? accent : pillBg,
-              borderColor: showPersonalizer ? accent : border,
-              color: showPersonalizer ? accentInk : text,
-              outlineColor: accent,
-            }}
-            aria-label="Kustomisasi warna, font, dan musik"
-            title="Kustomisasi Warna, Font & Musik"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            {!embedded && <span className="text-xs font-medium pr-0.5">Gaya</span>}
-          </button>
-        )}
-
-        {tier === 'dalkom' && feat.showMusic && isCoverOpen && (
-          <button
-            type="button"
-            onClick={() => setShowMusicPicker((v) => !v)}
-            className="inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] px-2.5 sm:px-3 rounded-full border shadow-md backdrop-blur-md transition-transform duration-200 hover:scale-105 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{
-              backgroundColor: showMusicPicker ? accent : pillBg,
-              borderColor: showMusicPicker ? accent : border,
-              color: showMusicPicker ? accentInk : text,
-              outlineColor: accent,
-            }}
-            aria-label="Pilih musik latar custom"
-            title="Musik Latar Custom"
-          >
-            <ListMusic className="w-3.5 h-3.5 shrink-0" />
-            {!embedded && <span className="text-xs font-medium pr-0.5">Lagu</span>}
-          </button>
-        )}
-
-        {tier !== 'sora' && feat.enableAutoScroll && isCoverOpen && (
-          <button
-            type="button"
-            onClick={() => setIsAutoScrolling((prev) => !prev)}
-            className="inline-flex items-center justify-center gap-1.5 min-w-[38px] min-h-[38px] px-2.5 sm:px-3 rounded-full border shadow-md backdrop-blur-md transition-transform duration-200 hover:scale-105 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{
-              backgroundColor: isAutoScrolling ? accent : pillBg,
-              borderColor: isAutoScrolling ? accent : border,
-              color: isAutoScrolling ? accentInk : text,
-              outlineColor: accent,
-            }}
-            aria-label={isAutoScrolling ? 'Hentikan auto scroll' : feat.autoScrollLabel}
-            title={feat.autoScrollLabel}
-          >
-            {isAutoScrolling ? <Pause className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
-            {!embedded && (
-              <span className="text-xs font-medium pr-0.5">
-                {isAutoScrolling ? 'Stop' : feat.autoScrollLabel}
-              </span>
-            )}
-          </button>
-        )}
-
-        {feat.showShareButton && isCoverOpen && (
-          <button
-            type="button"
-            onClick={() => void handleQuickShare()}
-            className="inline-flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 sm:px-3 rounded-full border shadow-md backdrop-blur-md transition-transform duration-200 hover:scale-105 cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{
-              backgroundColor: pillBg,
-              borderColor: shareFeedback ? accent : border,
-              color: text,
-              outlineColor: accent,
-            }}
-            aria-label={feat.shareButtonLabel}
-            title={feat.shareButtonLabel}
-          >
-            {shareFeedback ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Share2 className="w-3.5 h-3.5 shrink-0" />}
-            {!embedded && (
-              <span className="text-xs font-medium pr-0.5">
-                {shareFeedback || 'Bagikan'}
-              </span>
-            )}
-          </button>
-        )}
-
         {feat.showMusic && (
           <button
             type="button"

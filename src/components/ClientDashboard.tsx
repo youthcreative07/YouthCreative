@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -26,6 +27,7 @@ import {
   formatShortDate,
 } from '../lib/storage';
 import type { AttendanceStatus, GuestGroup, GuestItem, Invitation, RsvpEntry } from '../types';
+import { ClientThemeSettingsPanel } from './ClientThemeSettingsPanel';
 
 interface ClientDashboardProps {
   studioName?: string;
@@ -36,7 +38,7 @@ interface ClientDashboardProps {
   onNavigateHome: () => void;
 }
 
-type DashboardTab = 'rsvp' | 'guests';
+type DashboardTab = 'rsvp' | 'guests' | 'settings';
 
 const GUEST_GROUPS: GuestGroup[] = ['Keluarga', 'Teman', 'Rekan Kerja', 'VIP', 'Lainnya'];
 
@@ -419,6 +421,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <span className="font-mono-data text-xs px-2 py-0.5 rounded-full bg-[#EEF3FB] text-[#52607D]">
                 {guestList.length}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'settings'
+                  ? 'border-[#192D73] text-[#0F1B3D]'
+                  : 'border-transparent text-[#52607D] hover:text-[#0F1B3D]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              Gaya &amp; Pengaturan
             </button>
           </div>
 
@@ -842,6 +856,43 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               )}
             </section>
           </div>
+        )}
+
+        {/* TAB 3: GAYA, AUTO SCROLL & BAGIKAN */}
+        {activeTab === 'settings' && (
+          <ClientThemeSettingsPanel
+            slug={invitation.slug}
+            coupleTitle={coupleTitle}
+            themeName={invitation.themeId}
+            packageTier={invitation.packageTier}
+            isTopTier={invitation.packageTier === 'Kintsugi'}
+            isMidTier={invitation.packageTier === 'Dalkom'}
+            initialMusicPreset={invitation.music.preset}
+            initialAutoScrollEnabled={invitation.features?.enableAutoScroll ?? true}
+            initialAutoScrollSpeed={invitation.features?.autoScrollSpeed ?? 'sedang'}
+            initialShareEnabled={invitation.features?.showShareButton ?? true}
+            initialShareTemplate={invitation.features?.shareMessageTemplate}
+            onChangePrefs={(next) => {
+              onUpdateInvitation({
+                ...invitation,
+                music: {
+                  ...invitation.music,
+                  preset: next.musicPreset ?? invitation.music.preset,
+                },
+                features: {
+                  ...invitation.features,
+                  enableAutoScroll: next.enableAutoScroll ?? invitation.features?.enableAutoScroll,
+                  autoScrollSpeed: next.autoScrollSpeed ?? invitation.features?.autoScrollSpeed,
+                  showShareButton: next.showShareButton ?? invitation.features?.showShareButton,
+                  shareMessageTemplate:
+                    next.shareMessageTemplate ?? invitation.features?.shareMessageTemplate,
+                },
+                updatedAt: new Date().toISOString(),
+              });
+            }}
+            onNotify={showToast}
+            onOpenInvitation={() => onNavigateInvitation(invitation.slug)}
+          />
         )}
       </main>
     </div>

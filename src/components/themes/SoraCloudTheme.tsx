@@ -15,7 +15,6 @@ import { ResilientImage } from '../ResilientImage';
 import {
   ThemeFloatingDock,
   ThemeRsvpSection,
-  ThemeShareFooterButton,
   useInvitationEngine,
 } from './shared';
 import {
@@ -716,15 +715,6 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
           <p className="text-xs max-w-sm mx-auto" style={{ color: muted }}>
             Terima kasih atas doa restu serta kehadiran Anda di hari istimewa kami.
           </p>
-          <div className="pt-1">
-            <ThemeShareFooterButton
-              engine={engine}
-              bg="rgba(255,255,255,0.85)"
-              border={border}
-              text={text}
-              accent={accent}
-            />
-          </div>
           <p className="text-[11px] opacity-65 pt-2" style={{ color: muted }}>
             Undangan digital oleh YouthCreative
           </p>

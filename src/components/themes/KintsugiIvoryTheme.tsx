@@ -21,7 +21,6 @@ import {
   ThemeLiveStreamCard,
   ThemeQrTicketCard,
   ThemeRsvpSection,
-  ThemeShareFooterButton,
   useInvitationEngine,
 } from './shared';
 import {
@@ -936,15 +935,6 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
           <p className="text-xs max-w-sm mx-auto" style={{ color: muted }}>
             Merupakan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.
           </p>
-          <div className="pt-1">
-            <ThemeShareFooterButton
-              engine={engine}
-              bg="rgba(255,253,247,0.9)"
-              border={border}
-              text={text}
-              accent={accent}
-            />
-          </div>
           <p className="text-[11px] opacity-65 pt-2" style={{ color: muted }}>
             Undangan digital oleh YouthCreative
           </p>

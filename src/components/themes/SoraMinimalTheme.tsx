@@ -15,7 +15,6 @@ import { ResilientImage } from '../ResilientImage';
 import {
   ThemeFloatingDock,
   ThemeRsvpSection,
-  ThemeShareFooterButton,
   useInvitationEngine,
 } from './shared';
 import {
@@ -758,15 +757,6 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
           <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: muted }}>
             Merupakan kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir memberikan doa restu.
           </p>
-          <div className="pt-1">
-            <ThemeShareFooterButton
-              engine={engine}
-              bg="rgba(255,253,249,0.9)"
-              border={border}
-              text={text}
-              accent={accent}
-            />
-          </div>
           <p className="text-[11px] opacity-65 pt-2" style={{ color: muted }}>
             Undangan digital oleh YouthCreative
           </p>
