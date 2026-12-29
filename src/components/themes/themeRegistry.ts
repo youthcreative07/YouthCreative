@@ -8,14 +8,20 @@ import themeSageLinenImg from '../../assets/images/theme_sage_linen_179825878721
 import coupleRingsStoryImg from '../../assets/images/couple_rings_story_1798258789299.jpg';
 import themeDarkLuxuryImg from '../../assets/images/theme_dark_luxury_1798258784885.jpg';
 import invCoverFloralImg from '../../assets/images/inv_cover_floral_1798303531713.jpg';
+import jawaSoraTexImg from '../../assets/images/jawa_sora_tex_1798545802223.jpg';
+import jawaDalkomTexImg from '../../assets/images/jawa_dalkom_tex_1798545802964.jpg';
+import jawaKintsugiTexImg from '../../assets/images/jawa_kintsugi_tex_1798545802542.jpg';
 
 export const CORE_THEME_IDS: CoreThemeId[] = [
   'sora-minimal',
   'sora-cloud',
+  'sora-jawa',
   'dalkom-sage',
   'dalkom-terracotta',
+  'dalkom-jawa',
   'kintsugi-obsidian',
   'kintsugi-ivory',
+  'kintsugi-jawa',
 ];
 
 export const CORE_THEMES: ThemeTemplate[] = [
@@ -229,6 +235,114 @@ export const CORE_THEMES: ThemeTemplate[] = [
     layoutArchetype: 'royal-framed',
     updatedAt: '2026-04-06T08:00:00.000Z',
   },
+  {
+    id: 'sora-jawa',
+    name: 'Sora Pendopo',
+    category: 'Sora',
+    regionLabel: 'Adat Jawa · Paket Sora',
+    adatRegion: 'jawa',
+    priceBasic: 59000,
+    priceExclusive: 59000,
+    description:
+      'Nuansa adat Jawa minimalis kertas katun melati (#FAF6EE) berornamen Gunungan Wayang & embos batik kawung dengan aksen sogan hangat.',
+    thumbnail: jawaSoraTexImg,
+    swatches: ['#FAF6EE', '#F0E7D7', '#8F5E34', '#2E2016'],
+    palette: {
+      bg: '#FAF6EE',
+      surface: '#FFFDF9',
+      surfaceAlt: '#F0E7D7',
+      text: '#2E2016',
+      muted: '#665240',
+      accent: '#8F5E34',
+      accentInk: '#FFFFFF',
+      border: '#DFD0B7',
+      coverOverlay: 'rgba(46, 32, 22, 0.36)',
+      isDark: false,
+    },
+    sampleSlug: 'sora-jawa-demo',
+    featured: true,
+    typographyStyle: 'heritage',
+    animationPreset: 'none',
+    motionLevel: 'Tenang',
+    animationLabel: 'Melati Calm',
+    coverVariant: 'arch',
+    ornamentStyle: 'monogram-ring',
+    patternStyle: 'linen',
+    layoutArchetype: 'editorial-center',
+    updatedAt: '2026-04-07T08:00:00.000Z',
+  },
+  {
+    id: 'dalkom-jawa',
+    name: 'Dalkom Joglo',
+    category: 'Dalkom',
+    regionLabel: 'Adat Jawa · Paket Dalkom',
+    adatRegion: 'jawa',
+    priceBasic: 119000,
+    priceExclusive: 119000,
+    description:
+      'Pesona kayu jati joglo & batik sogan parang dengan ronce melati, lengkap dengan Carita Tresna (Love Story), galeri HD, amplop digital, kado fisik, stiker ucapan, dan auto-scroll.',
+    thumbnail: jawaDalkomTexImg,
+    swatches: ['#F2E7D8', '#E6D6C0', '#8A4F25', '#2B1B10'],
+    palette: {
+      bg: '#F2E7D8',
+      surface: '#FCF8F1',
+      surfaceAlt: '#E6D6C0',
+      text: '#2B1B10',
+      muted: '#614630',
+      accent: '#8A4F25',
+      accentInk: '#FFFDF9',
+      border: '#D7C2A3',
+      coverOverlay: 'rgba(43, 27, 16, 0.44)',
+      isDark: false,
+    },
+    sampleSlug: 'dalkom-jawa-demo',
+    featured: true,
+    typographyStyle: 'heritage',
+    animationPreset: 'petals',
+    motionLevel: 'Dinamis',
+    animationLabel: 'Sogan Breeze',
+    coverVariant: 'double-frame',
+    ornamentStyle: 'botanical',
+    patternStyle: 'linen',
+    layoutArchetype: 'garden-arch',
+    updatedAt: '2026-04-08T08:00:00.000Z',
+  },
+  {
+    id: 'kintsugi-jawa',
+    name: 'Kintsugi Keraton',
+    category: 'Kintsugi',
+    regionLabel: 'Adat Jawa · Paket Kintsugi',
+    adatRegion: 'jawa',
+    priceBasic: 229000,
+    priceExclusive: 229000,
+    description:
+      'Kemegahan beludru obsidian Keraton Jawa berhias ukiran emas prada & Gunungan Wayang, lengkap dengan QR E-Ticket, Live Streaming, galeri 20+ foto, dan personalisasi penuh.',
+    thumbnail: jawaKintsugiTexImg,
+    swatches: ['#120D09', '#1C140E', '#D4AF37', '#F6EFE2'],
+    palette: {
+      bg: '#120D09',
+      surface: '#1C140E',
+      surfaceAlt: '#261C14',
+      text: '#F6EFE2',
+      muted: '#C7B69B',
+      accent: '#D4AF37',
+      accentInk: '#120D09',
+      border: '#3E2F1E',
+      coverOverlay: 'rgba(12, 8, 5, 0.68)',
+      isDark: true,
+    },
+    sampleSlug: 'kintsugi-jawa-demo',
+    featured: true,
+    typographyStyle: 'heritage',
+    animationPreset: 'gold-dust',
+    motionLevel: 'Kaya Animasi',
+    animationLabel: 'Emas Prada',
+    coverVariant: 'double-frame',
+    ornamentStyle: 'starburst',
+    patternStyle: 'radial-glow',
+    layoutArchetype: 'royal-framed',
+    updatedAt: '2026-04-09T08:00:00.000Z',
+  },
 ];
 
 /**
@@ -239,10 +353,13 @@ export const LEGACY_THEME_FALLBACK_MAP: Record<string, CoreThemeId> = {
   // Exact new IDs
   'sora-minimal': 'sora-minimal',
   'sora-cloud': 'sora-cloud',
+  'sora-jawa': 'sora-jawa',
   'dalkom-sage': 'dalkom-sage',
   'dalkom-terracotta': 'dalkom-terracotta',
+  'dalkom-jawa': 'dalkom-jawa',
   'kintsugi-obsidian': 'kintsugi-obsidian',
   'kintsugi-ivory': 'kintsugi-ivory',
+  'kintsugi-jawa': 'kintsugi-jawa',
 
   // Legacy Minimalis / Modern -> Sora
   'theme-minimalist-chic': 'sora-minimal',
@@ -290,10 +407,19 @@ export function resolveCoreThemeId(
   }
 
   // Keyword heuristics for custom or unseen legacy slugs/names
+  if (clean.includes('keraton') || clean.includes('kintsugi-jawa') || clean.includes('kasunanan')) {
+    return 'kintsugi-jawa';
+  }
+  if (clean.includes('joglo') || clean.includes('sogan') || clean.includes('parang') || clean.includes('dalkom-jawa')) {
+    return 'dalkom-jawa';
+  }
+  if (clean.includes('pendopo') || clean.includes('sora-jawa') || clean.includes('melati')) {
+    return 'sora-jawa';
+  }
   if (clean.includes('obsidian') || clean.includes('dark') || clean.includes('starlight') || clean.includes('cinema')) {
     return 'kintsugi-obsidian';
   }
-  if (clean.includes('ivory') || clean.includes('kintsugi') || clean.includes('keraton') || clean.includes('royal') || clean.includes('gold')) {
+  if (clean.includes('ivory') || clean.includes('kintsugi') || clean.includes('royal') || clean.includes('gold')) {
     return 'kintsugi-ivory';
   }
   if (clean.includes('sage') || clean.includes('botani') || clean.includes('garden') || clean.includes('sakura')) {

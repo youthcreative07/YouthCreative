@@ -4,10 +4,13 @@ import type { Invitation, RsvpEntry, RsvpReply, ThemeTemplate } from '../../type
 export type CoreThemeId =
   | 'sora-minimal'
   | 'sora-cloud'
+  | 'sora-jawa'
   | 'dalkom-sage'
   | 'dalkom-terracotta'
+  | 'dalkom-jawa'
   | 'kintsugi-obsidian'
-  | 'kintsugi-ivory';
+  | 'kintsugi-ivory'
+  | 'kintsugi-jawa';
 
 export type ThemeTierKey = 'sora' | 'dalkom' | 'kintsugi';
 

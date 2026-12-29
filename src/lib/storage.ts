@@ -334,13 +334,21 @@ export function loadDatabase(): AppDatabase {
       }
     }
 
+    if (savedSchemaVersion < 15 && Array.isArray(mergedSiteContent.hero.stats)) {
+      mergedSiteContent.hero.stats = mergedSiteContent.hero.stats.map((st) =>
+        st.id === 'st-1' && st.value === '6' && st.label.toLowerCase().includes('tema kurasi')
+          ? { ...st, value: '9' }
+          : st
+      );
+    }
+
     const pricingSyncedThemes = syncThemesPricingWithPackages(
       mergedThemes,
       mergedSiteContent.pricing
     );
 
     return {
-      schemaVersion: 14,
+      schemaVersion: 15,
       siteContent: mergedSiteContent,
       themes: pricingSyncedThemes,
       invitations: parsed.invitations.map((inv) => {

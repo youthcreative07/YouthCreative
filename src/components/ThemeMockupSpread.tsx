@@ -14,14 +14,20 @@ import mockupDalkomSage from '../assets/images/mockup_dalkom_sage_v2_17985412633
 import mockupDalkomTerracotta from '../assets/images/mockup_dalkom_terracotta_v2_1798541263907.jpg';
 import mockupKintsugiObsidian from '../assets/images/mockup_kintsugi_obsidian_v2_1798541265385.jpg';
 import mockupKintsugiIvory from '../assets/images/mockup_kintsugi_ivory_v2_1798541267614.jpg';
+import mockupSoraJawa from '../assets/images/jawa_sora_tex_1798545802223.jpg';
+import mockupDalkomJawa from '../assets/images/jawa_dalkom_tex_1798545802964.jpg';
+import mockupKintsugiJawa from '../assets/images/jawa_kintsugi_tex_1798545802542.jpg';
 
 const THEME_MOCKUP_IMAGES: Record<string, string> = {
   'sora-minimal': mockupSoraMinimal,
   'sora-cloud': mockupSoraCloud,
+  'sora-jawa': mockupSoraJawa,
   'dalkom-sage': mockupDalkomSage,
   'dalkom-terracotta': mockupDalkomTerracotta,
+  'dalkom-jawa': mockupDalkomJawa,
   'kintsugi-obsidian': mockupKintsugiObsidian,
   'kintsugi-ivory': mockupKintsugiIvory,
+  'kintsugi-jawa': mockupKintsugiJawa,
 };
 
 export function resolveMockupImage(theme: ThemeTemplate, variantIndex = 0): string {

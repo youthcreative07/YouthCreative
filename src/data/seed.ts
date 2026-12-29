@@ -176,7 +176,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     mockupPreviewButtonLabel: 'Lihat Pratinjau',
     showStats: true,
     stats: [
-      { id: 'st-1', value: '6', label: 'Tema Kurasi Eksklusif' },
+      { id: 'st-1', value: '9', label: 'Tema Kurasi Eksklusif' },
       { id: 'st-2', value: '3 Tier', label: 'Paket Sora · Dalkom · Kintsugi' },
       { id: 'st-3', value: '100%', label: 'Desain Responsif & Cepat' },
       { id: 'st-4', value: '24/7', label: 'Dukungan Pelanggan' },
