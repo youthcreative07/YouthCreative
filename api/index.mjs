@@ -218,6 +218,23 @@ function isServiceRoleJwt(token) {
   }
 }
 
+function deriveSupabaseUrlFromJwt(token) {
+  const cleaned = stripWrappingQuotes(token);
+  const parts = cleaned.split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    const iss = String(payload?.iss || '').toLowerCase();
+    const ref = String(payload?.ref || '').trim();
+    if (iss === 'supabase' && /^[a-z0-9]{15,30}$/.test(ref)) {
+      return `https://${ref}.supabase.co`;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 function resolveServerSupabaseUrlInfo() {
   const candidates = [
     process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -232,6 +249,22 @@ function resolveServerSupabaseUrlInfo() {
       fallbackDiagnostic = info;
     }
   }
+
+  // Last-resort fallback: derive https://<ref>.supabase.co from the user's own
+  // live Supabase JWT env var when the URL env var was accidentally removed.
+  const keyCandidates = [
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.VITE_SUPABASE_ANON_KEY,
+    process.env.SUPABASE_ANON_KEY,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+  ];
+  for (const key of keyCandidates) {
+    const derived = deriveSupabaseUrlFromJwt(key);
+    if (derived) {
+      return { valid: true, normalized: derived, reason: 'derived_from_key' };
+    }
+  }
+
   return fallbackDiagnostic;
 }
 

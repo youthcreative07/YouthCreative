@@ -64,15 +64,26 @@ function firstValidSupabaseAnonKey(candidates: unknown[]): string {
   return '';
 }
 
+function deriveSupabaseUrlFromJwtClient(token: string): string {
+  const parts = stripWrappingQuotes(token).split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const decoded = JSON.parse(atob(padded)) as { iss?: unknown; ref?: unknown };
+    const iss = String(decoded?.iss || '').toLowerCase();
+    const ref = String(decoded?.ref || '').trim();
+    if (iss === 'supabase' && /^[a-z0-9]{15,30}$/.test(ref)) {
+      return `https://${ref}.supabase.co`;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 const viteEnv = typeof import.meta !== 'undefined' ? import.meta.env : undefined;
 const nodeEnv = typeof process !== 'undefined' ? process.env : undefined;
-
-const initialSupabaseUrl = firstValidSupabaseUrl([
-  viteEnv?.NEXT_PUBLIC_SUPABASE_URL,
-  nodeEnv?.NEXT_PUBLIC_SUPABASE_URL,
-  viteEnv?.VITE_SUPABASE_URL,
-  nodeEnv?.VITE_SUPABASE_URL,
-]);
 
 const initialSupabaseAnonKey = firstValidSupabaseAnonKey([
   viteEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -80,6 +91,14 @@ const initialSupabaseAnonKey = firstValidSupabaseAnonKey([
   viteEnv?.VITE_SUPABASE_ANON_KEY,
   nodeEnv?.VITE_SUPABASE_ANON_KEY,
 ]);
+
+const initialSupabaseUrl =
+  firstValidSupabaseUrl([
+    viteEnv?.NEXT_PUBLIC_SUPABASE_URL,
+    nodeEnv?.NEXT_PUBLIC_SUPABASE_URL,
+    viteEnv?.VITE_SUPABASE_URL,
+    nodeEnv?.VITE_SUPABASE_URL,
+  ]) || deriveSupabaseUrlFromJwtClient(initialSupabaseAnonKey);
 
 export let supabaseUrl = initialSupabaseUrl;
 export let supabaseAnonKey = initialSupabaseAnonKey;
@@ -127,8 +146,10 @@ export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null
           supabaseUrl?: unknown;
           supabaseAnonKey?: unknown;
         };
-        const remoteUrl = firstValidSupabaseUrl([data?.supabaseUrl]);
         const remoteAnonKey = firstValidSupabaseAnonKey([data?.supabaseAnonKey]);
+        const remoteUrl =
+          firstValidSupabaseUrl([data?.supabaseUrl]) ||
+          deriveSupabaseUrlFromJwtClient(remoteAnonKey);
         if (!remoteUrl || !remoteAnonKey) return null;
 
         supabaseUrl = remoteUrl;
