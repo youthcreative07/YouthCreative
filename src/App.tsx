@@ -17,6 +17,7 @@ import { isProductionBuild, isSupabaseConfigured, supabase } from './lib/supabas
 import {
   clientLogoutViaApi,
   fetchLivePublicEventBySlug,
+  mapEventRowToInvitation,
   submitGuestRsvpToSupabase,
 } from './lib/supabaseEvents';
 import {
@@ -128,6 +129,35 @@ export default function App() {
   useEffect(() => {
     saveDatabase(db);
   }, [db]);
+
+  // Load from Supabase if configured
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let isCancelled = false;
+    async function loadFromSupabase() {
+      if (!supabase) return;
+      try {
+        const { data: eventsData } = await supabase
+          .from('events')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (isCancelled) return;
+        if (Array.isArray(eventsData) && eventsData.length > 0) {
+          const remoteInvitations = eventsData.map((row) => mapEventRowToInvitation(row));
+          setDb((prev) => ({
+            ...prev,
+            invitations: remoteInvitations,
+          }));
+        }
+      } catch (err) {
+        console.warn('Supabase load error:', err);
+      }
+    }
+    void loadFromSupabase();
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   // Keep open tabs (e.g. / and /admin) synced live via storage event
   useEffect(() => {
@@ -365,7 +395,7 @@ export default function App() {
     []
   );
 
-  const handleSaveInvitation = useCallback((inv: Invitation, previousSlug?: string) => {
+  const handleSaveInvitation = useCallback(async (inv: Invitation, previousSlug?: string) => {
     setDb((prev) => {
       const idx = prev.invitations.findIndex((i) => i.id === inv.id);
       const nextRsvps =
@@ -381,6 +411,34 @@ export default function App() {
       }
       return { ...prev, invitations: [inv, ...prev.invitations], rsvps: nextRsvps };
     });
+
+    if (isSupabaseConfigured && supabase) {
+      try {
+        const payload = {
+          id: inv.id,
+          slug: inv.slug,
+          status: inv.isPublished ? 'Live' : 'Draft',
+          package_tier: inv.packageTier,
+          theme_id: inv.themeId,
+          couple_title: `${inv.groom.nickname} & ${inv.bride.nickname}`,
+          groom_name: inv.groom.fullName,
+          groom_nickname: inv.groom.nickname,
+          bride_name: inv.bride.fullName,
+          bride_nickname: inv.bride.nickname,
+          wedding_date: inv.akad.date,
+          wedding_time: inv.akad.startTime,
+          venue_name: inv.akad.venue,
+          venue_address: inv.akad.address,
+          maps_url: inv.akad.mapsUrl,
+          gallery_urls: inv.galleryPhotos,
+          invitation_data: inv,
+          updated_at: new Date().toISOString(),
+        };
+        await supabase.from('events').upsert(payload);
+      } catch (err) {
+        console.warn('Supabase save invitation error:', err);
+      }
+    }
   }, []);
 
   const handleSaveTheme = useCallback((theme: ThemeTemplate) => {
