@@ -2873,6 +2873,111 @@ export function createApiApp() {
     }
   });
 
+  function escapeTelegramHtml(raw) {
+    return String(raw ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function normalizeWhatsAppDigits(raw) {
+    const digits = String(raw ?? '').replace(/\D+/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+    if (digits.startsWith('8')) return `62${digits}`;
+    return digits;
+  }
+
+  function formatOrderAmountLabel(raw) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      return `Rp ${Math.round(raw).toLocaleString('id-ID')}`;
+    }
+    const str = String(raw ?? '').trim();
+    if (!str) return '-';
+    if (/^\d+$/.test(str.replace(/[.,\s]/g, ''))) {
+      const numeric = Number(str.replace(/[^\d]/g, ''));
+      if (Number.isFinite(numeric) && numeric > 0) {
+        return `Rp ${Math.round(numeric).toLocaleString('id-ID')}`;
+      }
+    }
+    return str;
+  }
+
+  function buildOrderTelegramMessage(payload) {
+    const coupleNames = String(payload?.couple_names ?? payload?.nama_klien ?? '').trim() || '-';
+    const packageName = String(payload?.package_name ?? payload?.paket_pilihan ?? '').trim() || '-';
+    const themeName = String(payload?.theme_name ?? payload?.tema_pilihan ?? '').trim() || '-';
+    const rawWhatsapp = String(payload?.whatsapp ?? payload?.no_wa ?? '').trim();
+    const waDigits = normalizeWhatsAppDigits(rawWhatsapp);
+    const waDisplay = rawWhatsapp || (waDigits ? `+${waDigits}` : '-');
+    const amountLabel = formatOrderAmountLabel(payload?.amount);
+    const slug = String(payload?.slug ?? payload?.id ?? '').trim();
+    const dashboardUrl = `${getConfiguredSiteUrl().replace(/\/+$/, '')}/dashboard`;
+
+    const lines = [
+      '<b>🔔 Order Baru YouthCreative!</b>',
+      '',
+      `<b>Pasangan / Klien:</b> ${escapeTelegramHtml(coupleNames)}`,
+      `<b>Paket:</b> ${escapeTelegramHtml(packageName)}`,
+      `<b>Tema:</b> ${escapeTelegramHtml(themeName)}`,
+      waDigits
+        ? `<b>WhatsApp:</b> ${escapeTelegramHtml(waDisplay)} (<a href="https://wa.me/${waDigits}">Chat WA</a>)`
+        : `<b>WhatsApp:</b> ${escapeTelegramHtml(waDisplay)}`,
+      `<b>Nominal:</b> ${escapeTelegramHtml(amountLabel)}`,
+    ];
+
+    if (slug) {
+      lines.push(`<b>Kode / Slug:</b> <code>${escapeTelegramHtml(slug)}</code>`);
+    }
+
+    lines.push(
+      '<b>Status:</b> <i>Pending (menunggu konfirmasi/bayar)</i>',
+      '',
+      `<a href="${escapeTelegramHtml(dashboardUrl)}">Buka Dashboard Owner →</a>`
+    );
+
+    return lines.join('\n');
+  }
+
+  // Send non-blocking new order notification to Telegram Bot
+  app.post('/api/notify-order', async (req, res) => {
+    const token = stripWrappingQuotes(process.env.TELEGRAM_BOT_TOKEN || '');
+    const chatId = stripWrappingQuotes(process.env.TELEGRAM_CHAT_ID || '');
+    if (!token || !chatId) {
+      console.warn('[notify-order] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not configured.');
+      res.status(200).json({ ok: false, reason: 'missing_env' });
+      return;
+    }
+
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const message = buildOrderTelegramMessage(body);
+      const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
+      const tgRes = await fetch(tgUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: message,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+      });
+
+      if (!tgRes.ok) {
+        console.warn(`[notify-order] Telegram API responded with status ${tgRes.status}`);
+        res.status(200).json({ ok: false, reason: 'telegram_error', status: tgRes.status });
+        return;
+      }
+
+      res.status(200).json({ ok: true });
+    } catch {
+      console.warn('[notify-order] Failed to reach Telegram API.');
+      res.status(200).json({ ok: false, reason: 'network_error' });
+    }
+  });
+
   // Save or update invitation to Supabase
   app.post('/api/admin/invitations', async (req, res) => {
     const authCtx = await resolveAuthorizedAdminOrOwner(req, res);

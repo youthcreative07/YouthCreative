@@ -291,6 +291,37 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         return;
       }
 
+      if (savedViaApi) {
+        const matchedSlot = resolvePackageSlot(draft.paketPilihan, effectivePricing);
+        const matchedPkg = activePackages.find((p) => p.slot === matchedSlot);
+        const coupleNamesLabel =
+          draft.groom.nickname.trim() && draft.bride.nickname.trim()
+            ? `${draft.groom.nickname.trim()} & ${draft.bride.nickname.trim()} (${namaKlien.trim()})`
+            : namaKlien.trim();
+        const notifyPayload = {
+          couple_names: coupleNamesLabel,
+          package_name: draft.paketPilihan,
+          theme_name: draft.temaPilihan,
+          whatsapp: noWa.trim(),
+          amount:
+            matchedPkg?.finalPrice && matchedPkg.finalPrice > 0
+              ? matchedPkg.finalPrice
+              : matchedPkg?.priceLabel || '',
+          slug: orderPayload.id,
+        };
+        void (async () => {
+          try {
+            await fetch('/api/notify-order', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(notifyPayload),
+            });
+          } catch {
+            // Non-blocking: notification failure must never cancel checkout
+          }
+        })();
+      }
+
       const waConfirmUrl = buildDirectOrderConfirmWhatsAppUrl({
         whatsappNumber,
         studioName,
