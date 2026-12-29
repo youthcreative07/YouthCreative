@@ -232,6 +232,175 @@ function getAdminWriteSupabase(req) {
   });
 }
 
+const EVENT_COLUMN_ALIASES = {
+  couple_title: 'couple_names',
+  couple_names: 'couple_title',
+  wedding_date: 'event_date',
+  event_date: 'wedding_date',
+  package_tier: 'package_name',
+  package_name: 'package_tier',
+  theme_id: 'theme_name',
+  theme_name: 'theme_id',
+};
+
+const CRITICAL_EVENT_COLUMNS = new Set(['slug', 'invitation_data']);
+
+function extractMissingColumnFromError(errorMessage) {
+  const msg = String(errorMessage ?? '');
+  if (!msg) return null;
+  const pgrstMatch = msg.match(/Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i);
+  if (pgrstMatch?.[1]) return pgrstMatch[1].trim();
+  const pgRelMatch = msg.match(/column ["']([a-zA-Z0-9_]+)["'] of relation ["'][^"']+["'] does not exist/i);
+  if (pgRelMatch?.[1]) return pgRelMatch[1].trim();
+  const pgColMatch = msg.match(/column (?:[a-z0-9_]+\.)?["']?([a-z0-9_]+)["']? does not exist/i);
+  if (pgColMatch?.[1]) return pgColMatch[1].trim();
+  return null;
+}
+
+function extractNotNullColumnFromError(errorMessage) {
+  const msg = String(errorMessage ?? '');
+  if (!msg) return null;
+  const match = msg.match(/null value in column ["']([a-zA-Z0-9_]+)["']/i);
+  return match?.[1]?.trim() || null;
+}
+
+async function runAdaptiveEventSelect(columnsCsv, initialOrderCol, executor) {
+  let columns = String(columnsCsv || '*')
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+  let orderCol = initialOrderCol ?? null;
+  const maxAttempts = Math.max(8, columns.length + 4);
+
+  let lastResult = { data: null, error: null };
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const selectCsv = columns.length > 0 ? columns.join(', ') : '*';
+    lastResult = await executor(selectCsv, orderCol);
+    if (!lastResult.error) return lastResult;
+
+    const missingCol = extractMissingColumnFromError(lastResult.error.message);
+    if (!missingCol) return lastResult;
+
+    if (orderCol && missingCol === orderCol) {
+      orderCol = orderCol === 'updated_at' ? 'created_at' : null;
+      continue;
+    }
+    if (columns.includes(missingCol)) {
+      columns = columns.filter((col) => col !== missingCol);
+      continue;
+    }
+    return lastResult;
+  }
+  return lastResult;
+}
+
+async function runAdaptiveEventMutation({
+  initialPayload,
+  aliasValues = {},
+  notNullDefaults = {},
+  requiredColumns = CRITICAL_EVENT_COLUMNS,
+  executor,
+}) {
+  let payload = { ...initialPayload };
+  const removedColumns = new Set();
+  const maxAttempts = Math.max(12, Object.keys(payload).length + 8);
+
+  let lastResult = { data: null, error: null };
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    lastResult = await executor(payload);
+    if (!lastResult.error) return lastResult;
+
+    const errMsg = String(lastResult.error.message || '');
+    const missingCol = extractMissingColumnFromError(errMsg);
+    if (missingCol) {
+      if (requiredColumns.has(missingCol)) {
+        return lastResult;
+      }
+      const nextPayload = { ...payload };
+      let changed = false;
+      if (missingCol in nextPayload) {
+        delete nextPayload[missingCol];
+        changed = true;
+      }
+      removedColumns.add(missingCol);
+      const aliasCol = EVENT_COLUMN_ALIASES[missingCol];
+      if (aliasCol && !removedColumns.has(aliasCol) && !(aliasCol in nextPayload) && aliasCol in aliasValues) {
+        nextPayload[aliasCol] = aliasValues[aliasCol];
+        changed = true;
+      }
+      if (changed) {
+        payload = nextPayload;
+        continue;
+      }
+    }
+
+    const notNullCol = extractNotNullColumnFromError(errMsg);
+    if (notNullCol && !removedColumns.has(notNullCol)) {
+      const nextPayload = { ...payload };
+      if (notNullCol in notNullDefaults && !(notNullCol in nextPayload)) {
+        nextPayload[notNullCol] = notNullDefaults[notNullCol];
+        payload = nextPayload;
+        continue;
+      }
+      if (notNullCol === 'id' && !('id' in nextPayload)) {
+        nextPayload.id = crypto.randomUUID();
+        payload = nextPayload;
+        continue;
+      }
+    }
+
+    return lastResult;
+  }
+  return lastResult;
+}
+
+function buildSiteConfigWriteConfig(siteContent, themes) {
+  const nowIso = new Date().toISOString();
+  return {
+    initialPayload: {
+      slug: '_site_config_',
+      status: 'Live',
+      invitation_data: {
+        siteContent,
+        themes,
+      },
+      updated_at: nowIso,
+    },
+    notNullDefaults: {
+      status: 'Live',
+      couple_title: 'Site Configuration',
+      couple_names: 'Site Configuration',
+      groom_name: 'YouthCreative',
+      groom_nickname: 'Studio',
+      bride_name: 'Configuration',
+      bride_nickname: 'Config',
+      package_tier: 'Sora',
+      package_name: 'Sora',
+      theme_id: 'system',
+      theme_name: 'System',
+      wedding_date: '2027-01-01',
+      event_date: '2027-01-01',
+      wedding_time: '09:00',
+      venue_name: 'Online',
+      venue_address: 'Online',
+      maps_url: 'https://maps.google.com',
+      gallery_urls: [],
+      qr_checkin_active: false,
+      updated_at: nowIso,
+    },
+    requiredColumns: CRITICAL_EVENT_COLUMNS,
+  };
+}
+
+function formatSupabaseWriteError(error) {
+  const msg = String(error?.message || 'Gagal menyimpan ke Supabase.');
+  const missingCol = extractMissingColumnFromError(msg);
+  if (missingCol === 'invitation_data') {
+    return "Kolom 'invitation_data' belum ada di tabel 'events' Supabase. Jalankan file SQL migration supabase/events_columns_migration.sql di Supabase SQL Editor.";
+  }
+  return msg;
+}
+
 export function getConfiguredSiteUrl() {
   const raw = (process.env.NEXT_PUBLIC_SITE_URL || process.env.VITE_SITE_URL || '').trim().replace(/\/+$/, '');
   if (!raw) return DEFAULT_SITE_URL;
@@ -420,12 +589,17 @@ export async function resolveDynamicSeoMetadata(rawPath, guestParam = '') {
   const supabasePublic = getPublicReadSupabase();
   if (supabasePublic && slug && !slug.includes('/')) {
     try {
-      const { data: eventRow } = await supabasePublic
-        .from('events')
-        .select('slug, status, couple_title, groom_nickname, bride_nickname, venue_name, gallery_urls, invitation_data')
-        .eq('slug', slug)
-        .eq('status', 'Live')
-        .maybeSingle();
+      const { data: eventRow } = await runAdaptiveEventSelect(
+        'slug, status, couple_title, couple_names, groom_nickname, bride_nickname, venue_name, gallery_urls, invitation_data',
+        null,
+        (selectCsv) =>
+          supabasePublic
+            .from('events')
+            .select(selectCsv)
+            .eq('slug', slug)
+            .eq('status', 'Live')
+            .maybeSingle()
+      );
 
       if (eventRow) {
         coupleNames = extractCoupleNamesFromRow(eventRow);
@@ -1710,7 +1884,7 @@ export function createApiApp() {
   });
 
   const PUBLIC_EVENT_COLUMNS =
-    'id, slug, status, package_tier, theme_id, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
+    'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
 
   const isUuidLike = (val) =>
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || '').trim());
@@ -1730,17 +1904,19 @@ export function createApiApp() {
       authHeader.slice(7).trim().split('.').length === 3;
     const selectCols = serviceClient || hasJwt ? '*' : PUBLIC_EVENT_COLUMNS;
     try {
-      const { data: configRow, error: configError } = await supabase
-        .from('events')
-        .select(selectCols)
-        .eq('slug', '_site_config_')
-        .maybeSingle();
-
-      const { data: eventRows, error: eventsError } = await supabase
-        .from('events')
-        .select(selectCols)
-        .neq('slug', '_site_config_')
-        .order('updated_at', { ascending: false });
+      const [{ data: configRow, error: configError }, { data: eventRows, error: eventsError }] =
+        await Promise.all([
+          runAdaptiveEventSelect(selectCols, null, (cols) =>
+            supabase.from('events').select(cols).eq('slug', '_site_config_').maybeSingle()
+          ),
+          runAdaptiveEventSelect(selectCols, 'updated_at', (cols, orderCol) => {
+            let query = supabase.from('events').select(cols).neq('slug', '_site_config_');
+            if (orderCol) {
+              query = query.order(orderCol, { ascending: false });
+            }
+            return query;
+          }),
+        ]);
 
       if (configError && eventsError) {
         res.status(500).json({ ok: false, error: configError.message || eventsError.message });
@@ -1768,16 +1944,7 @@ export function createApiApp() {
     }
     try {
       const { siteContent, themes } = req.body || {};
-      const baseFields = {
-        slug: '_site_config_',
-        status: 'Live',
-        couple_title: 'Site Configuration',
-        invitation_data: {
-          siteContent,
-          themes,
-        },
-        updated_at: new Date().toISOString(),
-      };
+      const writeCfg = buildSiteConfigWriteConfig(siteContent, themes);
 
       const { data: existing } = await supabaseAdmin
         .from('events')
@@ -1786,40 +1953,40 @@ export function createApiApp() {
         .maybeSingle();
 
       if (existing?.id) {
-        const { error } = await supabaseAdmin
-          .from('events')
-          .update(baseFields)
-          .eq('id', existing.id);
-        if (error) {
-          res.status(500).json({ ok: false, error: error.message });
+        const updateRes = await runAdaptiveEventMutation({
+          ...writeCfg,
+          executor: (payload) => supabaseAdmin.from('events').update(payload).eq('id', existing.id),
+        });
+        if (updateRes.error) {
+          res.status(500).json({ ok: false, error: formatSupabaseWriteError(updateRes.error) });
           return;
         }
         res.json({ ok: true });
         return;
       }
 
-      let insertRes = await supabaseAdmin.from('events').insert(baseFields).select('id').maybeSingle();
-      if (insertRes.error && /null value in column "id"|id/i.test(insertRes.error.message || '')) {
-        insertRes = await supabaseAdmin
-          .from('events')
-          .insert({ id: crypto.randomUUID(), ...baseFields })
-          .select('id')
-          .maybeSingle();
-      }
-      if (insertRes.error && (insertRes.error.code === '23505' || /duplicate/i.test(insertRes.error.message || ''))) {
-        const { error: retryErr } = await supabaseAdmin
-          .from('events')
-          .update(baseFields)
-          .eq('slug', '_site_config_');
-        if (retryErr) {
-          res.status(500).json({ ok: false, error: retryErr.message });
+      const insertRes = await runAdaptiveEventMutation({
+        ...writeCfg,
+        executor: (payload) => supabaseAdmin.from('events').insert(payload).select('id').maybeSingle(),
+      });
+
+      if (
+        insertRes.error &&
+        (insertRes.error.code === '23505' || /duplicate/i.test(insertRes.error.message || ''))
+      ) {
+        const retryRes = await runAdaptiveEventMutation({
+          ...writeCfg,
+          executor: (payload) => supabaseAdmin.from('events').update(payload).eq('slug', '_site_config_'),
+        });
+        if (retryRes.error) {
+          res.status(500).json({ ok: false, error: formatSupabaseWriteError(retryRes.error) });
           return;
         }
         res.json({ ok: true });
         return;
       }
       if (insertRes.error) {
-        res.status(500).json({ ok: false, error: insertRes.error.message });
+        res.status(500).json({ ok: false, error: formatSupabaseWriteError(insertRes.error) });
         return;
       }
       res.json({ ok: true });
@@ -1875,12 +2042,14 @@ export function createApiApp() {
         res.status(400).json({ ok: false, error: 'Data undangan tidak valid.' });
         return;
       }
+      const coupleLabel = `${inv.groom?.nickname || 'Mempelai Pria'} & ${inv.bride?.nickname || 'Mempelai Wanita'}`;
+      const nowIso = new Date().toISOString();
       const baseFields = {
         slug: inv.slug,
         status: inv.isPublished ? 'Live' : 'Draft',
         package_tier: inv.packageTier,
         theme_id: inv.themeId,
-        couple_title: `${inv.groom?.nickname || 'Mempelai Pria'} & ${inv.bride?.nickname || 'Mempelai Wanita'}`,
+        couple_title: coupleLabel,
         groom_name: inv.groom?.fullName || '',
         groom_nickname: inv.groom?.nickname || '',
         bride_name: inv.bride?.fullName || '',
@@ -1892,7 +2061,27 @@ export function createApiApp() {
         maps_url: inv.akad?.mapsUrl || '',
         gallery_urls: Array.isArray(inv.galleryPhotos) ? inv.galleryPhotos : [],
         invitation_data: inv,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
+      };
+      const aliasValues = {
+        couple_names: coupleLabel,
+        package_name: inv.packageTier || 'Sora',
+        theme_name: inv.themeId || 'Custom Theme',
+        event_date: inv.akad?.date || '',
+      };
+      const notNullDefaults = {
+        ...aliasValues,
+        status: inv.isPublished ? 'Live' : 'Draft',
+        couple_title: coupleLabel,
+        package_tier: inv.packageTier || 'Sora',
+        theme_id: inv.themeId || 'custom',
+        wedding_date: inv.akad?.date || '2027-01-01',
+        wedding_time: inv.akad?.startTime || '09:00',
+        venue_name: inv.akad?.venue || 'Venue Acara',
+        venue_address: inv.akad?.address || '',
+        maps_url: inv.akad?.mapsUrl || '',
+        gallery_urls: [],
+        updated_at: nowIso,
       };
 
       let existingId = null;
@@ -1922,9 +2111,14 @@ export function createApiApp() {
       }
 
       if (existingId) {
-        const { error } = await supabaseAdmin.from('events').update(baseFields).eq('id', existingId);
-        if (error) {
-          res.status(500).json({ ok: false, error: error.message });
+        const updateRes = await runAdaptiveEventMutation({
+          initialPayload: baseFields,
+          aliasValues,
+          notNullDefaults,
+          executor: (payload) => supabaseAdmin.from('events').update(payload).eq('id', existingId),
+        });
+        if (updateRes.error) {
+          res.status(500).json({ ok: false, error: formatSupabaseWriteError(updateRes.error) });
           return;
         }
         res.json({ ok: true, id: existingId });
@@ -1932,16 +2126,14 @@ export function createApiApp() {
       }
 
       const initialInsert = isUuidLike(inv.id) ? { id: inv.id, ...baseFields } : baseFields;
-      let insertRes = await supabaseAdmin.from('events').insert(initialInsert).select('id').maybeSingle();
-      if (insertRes.error && /null value in column "id"|id/i.test(insertRes.error.message || '')) {
-        insertRes = await supabaseAdmin
-          .from('events')
-          .insert({ id: crypto.randomUUID(), ...baseFields })
-          .select('id')
-          .maybeSingle();
-      }
+      const insertRes = await runAdaptiveEventMutation({
+        initialPayload: initialInsert,
+        aliasValues,
+        notNullDefaults,
+        executor: (payload) => supabaseAdmin.from('events').insert(payload).select('id').maybeSingle(),
+      });
       if (insertRes.error) {
-        res.status(500).json({ ok: false, error: insertRes.error.message });
+        res.status(500).json({ ok: false, error: formatSupabaseWriteError(insertRes.error) });
         return;
       }
       res.json({ ok: true, id: insertRes.data?.id });
@@ -2006,9 +2198,16 @@ export function createApiApp() {
       if (req.body?.payment_status !== undefined) patch.payment_status = req.body.payment_status;
       if (req.body?.payment_method !== undefined) patch.payment_method = req.body.payment_method;
 
-      const { error } = await supabaseAdmin.from('orders').update(patch).eq('id', id);
-      if (error) {
-        res.status(500).json({ ok: false, error: error.message });
+      const updateRes = await runAdaptiveEventMutation({
+        initialPayload: patch,
+        requiredColumns: new Set(['status']),
+        executor: (payload) =>
+          Object.keys(payload).length === 0
+            ? Promise.resolve({ data: null, error: null })
+            : supabaseAdmin.from('orders').update(payload).eq('id', id),
+      });
+      if (updateRes.error) {
+        res.status(500).json({ ok: false, error: updateRes.error.message });
         return;
       }
       res.json({ ok: true });

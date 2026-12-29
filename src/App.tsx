@@ -21,6 +21,12 @@ import {
   submitGuestRsvpToSupabase,
 } from './lib/supabaseEvents';
 import {
+  buildSiteConfigWriteConfig,
+  isUniqueViolationError,
+  runAdaptiveEventMutation,
+  runAdaptiveEventSelect,
+} from './lib/supabaseSchema';
+import {
   buildInvitationSeoMetadata,
   buildPrivateSeoMetadata,
   buildPublicHomeSeoMetadata,
@@ -102,7 +108,7 @@ function readRouteFromWindow(): RouteState {
 }
 
 const PUBLIC_EVENT_COLUMNS =
-  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
+  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
 
 function buildAdminAuthHeaders(token?: string | null): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -174,18 +180,19 @@ export default function App() {
       }
 
       if (isSupabaseConfigured && supabase) {
+        const sb = supabase;
         try {
           const [configRes, eventsRes] = await Promise.all([
-            supabase
-              .from('events')
-              .select(PUBLIC_EVENT_COLUMNS)
-              .eq('slug', '_site_config_')
-              .maybeSingle(),
-            supabase
-              .from('events')
-              .select(PUBLIC_EVENT_COLUMNS)
-              .neq('slug', '_site_config_')
-              .order('updated_at', { ascending: false }),
+            runAdaptiveEventSelect(PUBLIC_EVENT_COLUMNS, null, (cols) =>
+              sb.from('events').select(cols).eq('slug', '_site_config_').maybeSingle()
+            ),
+            runAdaptiveEventSelect(PUBLIC_EVENT_COLUMNS, 'updated_at', (cols, orderCol) => {
+              let query = sb.from('events').select(cols).neq('slug', '_site_config_');
+              if (orderCol) {
+                query = query.order(orderCol, { ascending: false });
+              }
+              return query;
+            }),
           ]);
           if (isCancelled) return;
           const siteData = (configRes.data as { invitation_data?: { siteContent?: Partial<SiteContent>; themes?: ThemeTemplate[] } } | null)
@@ -465,13 +472,16 @@ export default function App() {
       }
 
       if (!savedViaApi && isSupabaseConfigured && supabase) {
+        const sb = supabase;
         try {
-          const baseFields = {
+          const coupleLabel = `${inv.groom.nickname} & ${inv.bride.nickname}`;
+          const nowIso = new Date().toISOString();
+          const baseFields: Record<string, unknown> = {
             slug: inv.slug,
             status: inv.isPublished ? 'Live' : 'Draft',
             package_tier: inv.packageTier,
             theme_id: inv.themeId,
-            couple_title: `${inv.groom.nickname} & ${inv.bride.nickname}`,
+            couple_title: coupleLabel,
             groom_name: inv.groom.fullName,
             groom_nickname: inv.groom.nickname,
             bride_name: inv.bride.fullName,
@@ -483,29 +493,55 @@ export default function App() {
             maps_url: inv.akad.mapsUrl,
             gallery_urls: inv.galleryPhotos,
             invitation_data: inv,
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
+          };
+          const aliasValues: Record<string, unknown> = {
+            couple_names: coupleLabel,
+            package_name: inv.packageTier || 'Sora',
+            theme_name: inv.themeId || 'Custom Theme',
+            event_date: inv.akad.date,
+          };
+          const notNullDefaults: Record<string, unknown> = {
+            ...aliasValues,
+            status: inv.isPublished ? 'Live' : 'Draft',
+            couple_title: coupleLabel,
+            package_tier: inv.packageTier || 'Sora',
+            theme_id: inv.themeId || 'custom',
+            wedding_date: inv.akad.date || '2027-01-01',
+            wedding_time: inv.akad.startTime || '09:00',
+            venue_name: inv.akad.venue || 'Venue Acara',
+            venue_address: inv.akad.address || '',
+            maps_url: inv.akad.mapsUrl || '',
+            gallery_urls: [],
+            updated_at: nowIso,
           };
           const lookupSlug = previousSlug?.trim() || inv.slug;
-          const { data: existing } = await supabase
+          const { data: existing } = await sb
             .from('events')
             .select('id')
             .eq('slug', lookupSlug)
             .maybeSingle();
 
           if (existing?.id) {
-            const { error } = await supabase.from('events').update(baseFields).eq('id', existing.id);
-            if (error) throw new Error(error.message);
+            const updateRes = await runAdaptiveEventMutation({
+              initialPayload: baseFields,
+              aliasValues,
+              notNullDefaults,
+              executor: (payload) => sb.from('events').update(payload).eq('id', existing.id),
+            });
+            if (updateRes.error) throw new Error(updateRes.error.message || 'Gagal memperbarui undangan.');
             persistedId = existing.id;
             savedViaApi = true;
           } else {
             const insertBody = isUuidLike(inv.id) ? { id: inv.id, ...baseFields } : baseFields;
-            const { data: inserted, error } = await supabase
-              .from('events')
-              .insert(insertBody)
-              .select('id')
-              .maybeSingle();
-            if (error) throw new Error(error.message);
-            if (inserted?.id) persistedId = inserted.id;
+            const insertRes = await runAdaptiveEventMutation<{ id?: string } | null>({
+              initialPayload: insertBody,
+              aliasValues,
+              notNullDefaults,
+              executor: (payload) => sb.from('events').insert(payload).select('id').maybeSingle(),
+            });
+            if (insertRes.error) throw new Error(insertRes.error.message || 'Gagal membuat undangan.');
+            if (insertRes.data?.id) persistedId = insertRes.data.id;
             savedViaApi = true;
           }
         } catch (err) {
@@ -565,31 +601,39 @@ export default function App() {
       }
 
       if (!saved && isSupabaseConfigured && supabase) {
+        const sb = supabase;
         try {
-          const baseFields = {
-            slug: '_site_config_',
-            status: 'Live',
-            couple_title: 'Site Configuration',
-            invitation_data: {
-              siteContent: siteContentPayload,
-              themes: themesPayload,
-            },
-            updated_at: new Date().toISOString(),
-          };
-          const { data: existing } = await supabase
+          const writeCfg = buildSiteConfigWriteConfig(siteContentPayload, themesPayload);
+          const { data: existing } = await sb
             .from('events')
             .select('id')
             .eq('slug', '_site_config_')
             .maybeSingle();
 
           if (existing?.id) {
-            const { error } = await supabase.from('events').update(baseFields).eq('id', existing.id);
-            if (error) throw new Error(error.message);
+            const updateRes = await runAdaptiveEventMutation({
+              ...writeCfg,
+              executor: (payload) => sb.from('events').update(payload).eq('id', existing.id),
+            });
+            if (updateRes.error) throw new Error(updateRes.error.message || 'Gagal memperbarui konfigurasi.');
             saved = true;
           } else {
-            const { error } = await supabase.from('events').insert(baseFields);
-            if (error) throw new Error(error.message);
-            saved = true;
+            const insertRes = await runAdaptiveEventMutation({
+              ...writeCfg,
+              executor: (payload) => sb.from('events').insert(payload).select('id').maybeSingle(),
+            });
+            if (insertRes.error && isUniqueViolationError(insertRes.error)) {
+              const retryRes = await runAdaptiveEventMutation({
+                ...writeCfg,
+                executor: (payload) => sb.from('events').update(payload).eq('slug', '_site_config_'),
+              });
+              if (retryRes.error) throw new Error(retryRes.error.message || 'Gagal memperbarui konfigurasi.');
+              saved = true;
+            } else if (insertRes.error) {
+              throw new Error(insertRes.error.message || 'Gagal menyimpan konfigurasi.');
+            } else {
+              saved = true;
+            }
           }
         } catch (err) {
           lastErrorMsg = err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi ke Supabase.';

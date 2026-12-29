@@ -14,14 +14,16 @@ import {
   type OrderPaymentStatus,
 } from './supabase';
 
+import { runAdaptiveEventSelect } from './supabaseSchema';
+
 const PUBLIC_EVENT_COLUMNS =
-  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
+  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
 
 const PUBLIC_GUEST_COLUMNS =
   'id, event_id, name, guest_name, status, guest_count, message, sticker, created_at';
 
 const CLIENT_EVENT_COLUMNS =
-  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, owner_user_id, client_email, client_phone, token_enabled, qr_checkin_active, amount, payment_status, order_code, invitation_data, created_at, updated_at';
+  'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, owner_user_id, client_email, client_phone, token_enabled, qr_checkin_active, amount, payment_status, order_code, invitation_data, created_at, updated_at';
 
 const SUPABASE_UNCONFIGURED_ERROR = 'Konfigurasi Supabase belum aktif di lingkungan production.';
 
@@ -383,13 +385,13 @@ export async function fetchLivePublicEventBySlug(
   availableThemes?: Array<{ id: string; name: string }>
 ): Promise<{ eventId: string; invitation: Invitation; rsvps: RsvpEntry[] } | null> {
   if (!isSupabaseConfigured || !supabase || !slug.trim()) return null;
+  const sb = supabase;
 
-  const { data: eventRow, error } = await supabase
-    .from('events')
-    .select(PUBLIC_EVENT_COLUMNS)
-    .eq('slug', slug.trim())
-    .eq('status', 'Live')
-    .maybeSingle();
+  const { data: eventRow, error } = await runAdaptiveEventSelect<unknown>(
+    PUBLIC_EVENT_COLUMNS,
+    null,
+    (cols) => sb.from('events').select(cols).eq('slug', slug.trim()).eq('status', 'Live').maybeSingle()
+  );
 
   if (error || !eventRow) return null;
 
@@ -523,12 +525,19 @@ export async function fetchClientEventForAuthUser(
   preferredSlug?: string
 ): Promise<{ event: MockClientEvent; guests: MockClientGuest[] } | null> {
   if (!isSupabaseConfigured || !supabase || !userId) return null;
+  const sb = supabase;
 
-  const { data: eventsData, error } = await supabase
-    .from('events')
-    .select(CLIENT_EVENT_COLUMNS)
-    .eq('owner_user_id', userId)
-    .order('created_at', { ascending: false });
+  const { data: eventsData, error } = await runAdaptiveEventSelect<unknown>(
+    CLIENT_EVENT_COLUMNS,
+    'created_at',
+    (cols, orderCol) => {
+      let query = sb.from('events').select(cols).eq('owner_user_id', userId);
+      if (orderCol) {
+        query = query.order(orderCol, { ascending: false });
+      }
+      return query;
+    }
+  );
 
   if (error || !Array.isArray(eventsData) || eventsData.length === 0) return null;
 
@@ -865,12 +874,19 @@ export async function fetchOwnerConsoleData(): Promise<{
   if (!isSupabaseConfigured || !supabase) {
     return { events: [], orders: apiOrders ?? [] };
   }
+  const sb = supabase;
 
   const [eventsRes, ordersRes] = await Promise.all([
-    supabase.from('events').select('*').order('updated_at', { ascending: false }),
+    runAdaptiveEventSelect<unknown>('*', 'updated_at', (cols, orderCol) => {
+      let query = sb.from('events').select(cols);
+      if (orderCol) {
+        query = query.order(orderCol, { ascending: false });
+      }
+      return query;
+    }),
     apiOrders
       ? Promise.resolve({ data: apiOrders })
-      : supabase.from('orders').select('*').order('created_at', { ascending: false }),
+      : sb.from('orders').select('*').order('created_at', { ascending: false }),
   ]);
 
   return {
