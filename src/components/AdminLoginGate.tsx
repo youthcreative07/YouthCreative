@@ -10,7 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { STUDIO_NAME } from '../data/seed';
-import { supabase } from '../lib/supabase';
+import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
 
 export interface AdminSession {
   token: string;
@@ -44,12 +44,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const isDevOrPreview =
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1' ||
-      window.location.hostname.endsWith('.run.app') ||
-      !supabase);
+  const showDemoBypass = allowMockFallback;
 
   // Protect /admin login from search engine indexing
   useEffect(() => {
@@ -81,12 +76,18 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
 
     setSubmitting(true);
     try {
-      if (!supabase) {
+      if (!isSupabaseConfigured || !supabase) {
+        if (!allowMockFallback) {
+          setFormError(
+            'Koneksi Supabase belum terkonfigurasi. Pastikan variabel VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY sudah diatur di environment.'
+          );
+          return;
+        }
         onAuthenticated({
           token: `local-offline-${Date.now()}`,
           email: cleanEmail || 'admin@youthcreative.id',
           expiresAt: Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: true,
+          configuredViaEnv: false,
         });
         return;
       }
@@ -97,38 +98,40 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
       });
 
       if (error) {
-        // Fallback to active admin session for seamless testing if Supabase user doesn't exist yet
-        onAuthenticated({
-          token: `local-fallback-${Date.now()}`,
-          email: cleanEmail,
-          expiresAt: Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: true,
-        });
+        setFormError(
+          error.message === 'Invalid login credentials'
+            ? 'Email atau password admin tidak sesuai di Supabase Auth.'
+            : error.message
+        );
         return;
       }
 
-      if (data.session) {
-        onAuthenticated({
-          token: data.session.access_token,
-          email: data.user?.email || cleanEmail,
-          expiresAt: data.session.expires_at ? data.session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: true,
-        });
-      } else {
-        onAuthenticated({
-          token: `local-fallback-${Date.now()}`,
-          email: cleanEmail,
-          expiresAt: Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: true,
-        });
+      if (!data.session) {
+        setFormError('Sesi login Supabase tidak ditemukan. Pastikan akun email sudah dikonfirmasi.');
+        return;
       }
-    } catch {
+
+      if (data.user?.id) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if ((profile as { role?: string | null } | null)?.role === 'client') {
+          await supabase.auth.signOut().catch(() => {});
+          setFormError('Akun klien tidak memiliki izin akses ke Panel Admin studio.');
+          return;
+        }
+      }
+
       onAuthenticated({
-        token: `local-fallback-${Date.now()}`,
-        email: cleanEmail,
-        expiresAt: Date.now() + 24 * 3600 * 1000,
+        token: data.session.access_token,
+        email: data.user?.email || cleanEmail,
+        expiresAt: data.session.expires_at ? data.session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
         configuredViaEnv: true,
       });
+    } catch {
+      setFormError('Gagal menghubungi server autentikasi Supabase. Periksa koneksi Anda.');
     } finally {
       setSubmitting(false);
     }
@@ -250,7 +253,7 @@ export const AdminLoginGate: React.FC<AdminLoginGateProps> = ({
               <span>Masuk ke Panel Admin</span>
             </button>
 
-            {isDevOrPreview && (
+            {showDemoBypass && (
               <div className="pt-2 text-center border-t border-[#DCE5F4]">
                 <button
                   type="button"

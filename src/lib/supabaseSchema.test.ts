@@ -137,3 +137,43 @@ test('runAdaptiveEventSelect strips missing columns and falls back when updated_
   assert.equal(calls[2].selectCsv, 'id, slug, invitation_data, updated_at');
   assert.equal(calls[2].orderCol, 'created_at');
 });
+
+test('runAdaptiveEventMutation handles guests table fallback from name/guest_group/updated_at to guest_name', async () => {
+  const attempts: Array<Record<string, unknown>> = [];
+  const res = await runAdaptiveEventMutation({
+    initialPayload: {
+      event_id: 'ev-1',
+      name: 'Budi Santoso',
+      guest_group: 'VIP',
+      status: 'Hadir',
+      guest_count: 2,
+      updated_at: '2026-12-29T00:00:00.000Z',
+    },
+    aliasValues: {
+      guest_name: 'Budi Santoso',
+    },
+    requiredColumns: new Set(['event_id']),
+    executor: async (payload) => {
+      attempts.push({ ...payload });
+      if ('name' in payload) {
+        return { data: null, error: { message: "Could not find the 'name' column of 'guests' in the schema cache" } };
+      }
+      if ('guest_group' in payload) {
+        return { data: null, error: { message: "Could not find the 'guest_group' column of 'guests' in the schema cache" } };
+      }
+      if ('updated_at' in payload) {
+        return { data: null, error: { message: "Could not find the 'updated_at' column of 'guests' in the schema cache" } };
+      }
+      return { data: { id: 'g-1', guest_name: 'Budi Santoso' }, error: null };
+    },
+  });
+
+  assert.equal(res.error, null);
+  assert.deepEqual(res.data, { id: 'g-1', guest_name: 'Budi Santoso' });
+  const final = attempts[attempts.length - 1];
+  assert.equal('name' in final, false);
+  assert.equal('guest_group' in final, false);
+  assert.equal('updated_at' in final, false);
+  assert.equal(final.guest_name, 'Budi Santoso');
+});
+

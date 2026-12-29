@@ -43,6 +43,8 @@ interface ClientThemeSettingsPanelProps {
   packageTier?: PackageTier | string;
   isTopTier?: boolean;
   isMidTier?: boolean;
+  initialAccentColor?: string;
+  initialFontId?: string;
   initialMusicPreset?: MusicPresetId;
   initialAutoScrollEnabled?: boolean;
   initialAutoScrollSpeed?: AutoScrollSpeed;
@@ -60,6 +62,8 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
   packageTier,
   isTopTier = false,
   isMidTier = false,
+  initialAccentColor,
+  initialFontId,
   initialMusicPreset = 'romantic-piano',
   initialAutoScrollEnabled = true,
   initialAutoScrollSpeed = 'sedang',
@@ -77,14 +81,14 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
   const [prefs, setPrefs] = useState<ClientThemePrefs>(() => {
     const saved = loadClientThemePrefs(slug);
     return {
-      accentColor: saved.accentColor || accentPresets[0].hex,
-      fontId: saved.fontId || 'editorial-serif',
-      musicPreset: saved.musicPreset || initialMusicPreset,
-      enableAutoScroll: saved.enableAutoScroll ?? initialAutoScrollEnabled,
-      autoScrollSpeed: saved.autoScrollSpeed || initialAutoScrollSpeed,
-      showShareButton: saved.showShareButton ?? initialShareEnabled,
+      accentColor: initialAccentColor || saved.accentColor || accentPresets[0].hex,
+      fontId: (initialFontId as KintsugiFontId | undefined) || saved.fontId || 'editorial-serif',
+      musicPreset: initialMusicPreset || saved.musicPreset || 'romantic-piano',
+      enableAutoScroll: initialAutoScrollEnabled ?? saved.enableAutoScroll ?? true,
+      autoScrollSpeed: initialAutoScrollSpeed || saved.autoScrollSpeed || 'sedang',
+      showShareButton: initialShareEnabled ?? saved.showShareButton ?? true,
       shareMessageTemplate:
-        saved.shareMessageTemplate || initialShareTemplate || DEFAULT_SHARE_TEMPLATE,
+        initialShareTemplate || saved.shareMessageTemplate || DEFAULT_SHARE_TEMPLATE,
     };
   });
 
@@ -93,17 +97,26 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
   useEffect(() => {
     const saved = loadClientThemePrefs(slug);
     setPrefs({
-      accentColor: saved.accentColor || accentPresets[0].hex,
-      fontId: saved.fontId || 'editorial-serif',
-      musicPreset: saved.musicPreset || initialMusicPreset,
-      enableAutoScroll: saved.enableAutoScroll ?? initialAutoScrollEnabled,
-      autoScrollSpeed: saved.autoScrollSpeed || initialAutoScrollSpeed,
-      showShareButton: saved.showShareButton ?? initialShareEnabled,
+      accentColor: initialAccentColor || saved.accentColor || accentPresets[0].hex,
+      fontId: (initialFontId as KintsugiFontId | undefined) || saved.fontId || 'editorial-serif',
+      musicPreset: initialMusicPreset || saved.musicPreset || 'romantic-piano',
+      enableAutoScroll: initialAutoScrollEnabled ?? saved.enableAutoScroll ?? true,
+      autoScrollSpeed: initialAutoScrollSpeed || saved.autoScrollSpeed || 'sedang',
+      showShareButton: initialShareEnabled ?? saved.showShareButton ?? true,
       shareMessageTemplate:
-        saved.shareMessageTemplate || initialShareTemplate || DEFAULT_SHARE_TEMPLATE,
+        initialShareTemplate || saved.shareMessageTemplate || DEFAULT_SHARE_TEMPLATE,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug]);
+  }, [
+    slug,
+    initialAccentColor,
+    initialFontId,
+    initialMusicPreset,
+    initialAutoScrollEnabled,
+    initialAutoScrollSpeed,
+    initialShareEnabled,
+    initialShareTemplate,
+  ]);
 
   const updatePrefs = (patch: Partial<ClientThemePrefs>, feedback?: string) => {
     const next: ClientThemePrefs = { ...prefs, ...patch };

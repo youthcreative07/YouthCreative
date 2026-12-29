@@ -12,12 +12,16 @@ import { LivePreviewModal } from './components/LivePreviewModal';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
 import { ThemeDesignerStudio } from './components/ThemeDesignerStudio';
 import { type MockCatalogThemeItem } from './data/mockData';
+import { SEED_DATABASE } from './data/seed';
 import { audioEngine } from './lib/audio';
-import { isProductionBuild, isSupabaseConfigured, supabase } from './lib/supabase';
+import { allowMockFallback, isProductionBuild, isSupabaseConfigured, supabase } from './lib/supabase';
 import {
   clientLogoutViaApi,
+  fetchKelolaEventRemote,
   fetchLivePublicEventBySlug,
+  fetchRecentRsvpsFromSupabase,
   mapEventRowToInvitation,
+  saveKelolaInvitationRemote,
   submitGuestRsvpToSupabase,
 } from './lib/supabaseEvents';
 import {
@@ -132,7 +136,6 @@ export default function App() {
   const [selectedThemeName, setSelectedThemeName] = useState<string | null>(null);
   const [previewTheme, setPreviewTheme] = useState<ThemeTemplate | null>(null);
   const [previewGuestName, setPreviewGuestName] = useState<string>('');
-  const [hiddenThemeIds, setHiddenThemeIds] = useState<Record<string, boolean>>({});
   // Session token is kept strictly in JS/React memory (never in localStorage/sessionStorage)
   const [adminSession, setAdminSession] = useState<AdminSession | null>(null);
   const [clientSession, setClientSession] = useState<ClientPortalSession | null>(null);
@@ -149,8 +152,23 @@ export default function App() {
     invitation: null,
     rsvps: [],
   });
+  const [remoteKelolaState, setRemoteKelolaState] = useState<{
+    slug: string;
+    key: string;
+    loading: boolean;
+    error: string;
+    invitation: Invitation | null;
+    rsvps: RsvpEntry[];
+  }>({
+    slug: '',
+    key: '',
+    loading: false,
+    error: '',
+    invitation: null,
+    rsvps: [],
+  });
 
-  // Load site content, themes, and invitations exclusively from Supabase (/api/site-content or RLS-safe query)
+  // Load site content, themes, invitations, and RSVPs from Supabase (/api/site-content or RLS-safe query)
   useEffect(() => {
     let isCancelled = false;
     async function loadFromRemote() {
@@ -163,15 +181,20 @@ export default function App() {
         if (res.ok) {
           const data = await res.json().catch(() => null);
           if (!isCancelled && data?.ok) {
-            setDb((prev) => ({
-              ...prev,
-              siteContent: data.siteContent ? mergeSiteContent(data.siteContent) : prev.siteContent,
-              themes: Array.isArray(data.themes) && data.themes.length > 0 ? data.themes : prev.themes,
-              invitations:
-                Array.isArray(data.events) && data.events.length > 0
-                  ? data.events.map((row: any) => mapEventRowToInvitation(row))
-                  : prev.invitations,
-            }));
+            setDb((prev) => {
+              const nextThemes =
+                Array.isArray(data.themes) && data.themes.length > 0 ? data.themes : prev.themes;
+              const nextEvents = Array.isArray(data.events)
+                ? data.events.map((row: any) => mapEventRowToInvitation(row, nextThemes))
+                : prev.invitations;
+              return {
+                ...prev,
+                siteContent: data.siteContent ? mergeSiteContent(data.siteContent) : prev.siteContent,
+                themes: nextThemes,
+                invitations: nextEvents,
+                rsvps: Array.isArray(data.rsvps) && data.rsvps.length > 0 ? data.rsvps : prev.rsvps,
+              };
+            });
             return;
           }
         }
@@ -197,19 +220,28 @@ export default function App() {
           if (isCancelled) return;
           const siteData = (configRes.data as { invitation_data?: { siteContent?: Partial<SiteContent>; themes?: ThemeTemplate[] } } | null)
             ?.invitation_data;
-          const eventsData = eventsRes.data;
-          setDb((prev) => ({
-            ...prev,
-            siteContent: siteData?.siteContent ? mergeSiteContent(siteData.siteContent) : prev.siteContent,
-            themes:
+          const eventsData = Array.isArray(eventsRes.data) ? (eventsRes.data as any[]) : [];
+          const slugByEventId = new Map<string, string>(
+            eventsData.map((row) => [String(row.id), String(row.slug || '')])
+          );
+          const remoteRsvps = await fetchRecentRsvpsFromSupabase(slugByEventId).catch(() => []);
+          if (isCancelled) return;
+          setDb((prev) => {
+            const nextThemes =
               Array.isArray(siteData?.themes) && siteData.themes.length > 0
                 ? siteData.themes
-                : prev.themes,
-            invitations:
-              Array.isArray(eventsData) && eventsData.length > 0
-                ? eventsData.map((row: any) => mapEventRowToInvitation(row))
-                : prev.invitations,
-          }));
+                : prev.themes;
+            const nextEvents = !eventsRes.error
+              ? eventsData.map((row) => mapEventRowToInvitation(row, nextThemes))
+              : prev.invitations;
+            return {
+              ...prev,
+              siteContent: siteData?.siteContent ? mergeSiteContent(siteData.siteContent) : prev.siteContent,
+              themes: nextThemes,
+              invitations: nextEvents,
+              rsvps: remoteRsvps.length > 0 ? remoteRsvps : prev.rsvps,
+            };
+          });
         } catch {
           // ignore
         }
@@ -752,31 +784,50 @@ export default function App() {
     setDb(resetDatabase());
   }, []);
 
-  // Listen to Supabase Auth state changes
+  // Listen to Supabase Auth state changes (only hydrate adminSession for non-client roles)
   useEffect(() => {
     if (!supabase) return;
-    void supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (data.session) {
-          setAdminSession({
-            token: data.session.access_token,
-            email: data.session.user?.email || 'admin',
-            expiresAt: data.session.expires_at ? data.session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
-            configuredViaEnv: true,
-          });
+    const sb = supabase;
+    let ignore = false;
+
+    const hydrateAdminSessionIfAllowed = async (session: {
+      access_token: string;
+      expires_at?: number;
+      user?: { id?: string; email?: string };
+    } | null) => {
+      if (!session) return;
+      try {
+        if (session.user?.id) {
+          const { data: profile } = await sb
+            .from('profiles')
+            .select('role')
+            .eq('id', session.user.id)
+            .maybeSingle();
+          if (ignore) return;
+          if ((profile as { role?: string | null } | null)?.role === 'client') {
+            return;
+          }
         }
-      })
+      } catch {
+        // Proceed with session if profiles lookup is unavailable
+      }
+      if (ignore) return;
+      setAdminSession({
+        token: session.access_token,
+        email: session.user?.email || 'admin',
+        expiresAt: session.expires_at ? session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
+        configuredViaEnv: true,
+      });
+    };
+
+    void sb.auth
+      .getSession()
+      .then(({ data }) => hydrateAdminSessionIfAllowed(data.session))
       .catch(() => {});
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: authListener } = sb.auth.onAuthStateChange((_event, session) => {
       if (session) {
-        setAdminSession({
-          token: session.access_token,
-          email: session.user?.email || 'admin',
-          expiresAt: session.expires_at ? session.expires_at * 1000 : Date.now() + 24 * 3600 * 1000,
-          configuredViaEnv: true,
-        });
+        void hydrateAdminSessionIfAllowed(session);
       } else {
         setAdminSession((prev) =>
           _event !== 'SIGNED_OUT' && prev && !prev.configuredViaEnv ? prev : null
@@ -785,6 +836,7 @@ export default function App() {
     });
 
     return () => {
+      ignore = true;
       authListener?.subscription.unsubscribe();
     };
   }, []);
@@ -813,10 +865,18 @@ export default function App() {
     if (bySample) return bySample;
     const byTheme = db.invitations.find((inv) => inv.themeId === previewTheme.id);
     if (byTheme) return byTheme;
-    return db.invitations[0] ?? null;
+    return db.invitations[0] ?? SEED_DATABASE.invitations[0] ?? null;
   }, [previewTheme, db.invitations]);
 
   const siteContent = useMemo(() => mergeSiteContent(db.siteContent), [db.siteContent]);
+
+  const hiddenThemeIds = useMemo<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    for (const id of siteContent.hiddenThemeIds ?? []) {
+      map[id] = true;
+    }
+    return map;
+  }, [siteContent.hiddenThemeIds]);
 
   const syncedCatalogThemes = useMemo<MockCatalogThemeItem[]>(() => {
     return db.themes.map((t, index) => {
@@ -839,12 +899,64 @@ export default function App() {
     return db.themes.filter((t) => hiddenThemeIds[t.id]).map((t) => t.name);
   }, [db.themes, hiddenThemeIds]);
 
-  const handleToggleCatalogTheme = useCallback((themeId: string) => {
-    setHiddenThemeIds((prev) => ({
-      ...prev,
-      [themeId]: !prev[themeId],
-    }));
-  }, []);
+  const handleToggleCatalogTheme = useCallback(
+    async (themeId: string): Promise<boolean> => {
+      const currentHidden = siteContent.hiddenThemeIds ?? [];
+      const exists = currentHidden.includes(themeId);
+      const nextHidden = exists
+        ? currentHidden.filter((id) => id !== themeId)
+        : [...currentHidden, themeId];
+      return handleSaveSiteContent({
+        ...siteContent,
+        hiddenThemeIds: nextHidden,
+      });
+    },
+    [siteContent, handleSaveSiteContent]
+  );
+
+  // Load private /:slug/kelola?key=... directly from Supabase API when needed
+  useEffect(() => {
+    const match = route.pathname.match(/^\/([^/]+)\/kelola$/);
+    if (!match || !route.accessKey) return;
+    const kelolaSlug = safeDecodeURIComponent(match[1]);
+    let cancelled = false;
+
+    setRemoteKelolaState({
+      slug: kelolaSlug,
+      key: route.accessKey,
+      loading: true,
+      error: '',
+      invitation: null,
+      rsvps: [],
+    });
+
+    void fetchKelolaEventRemote(kelolaSlug, route.accessKey, db.themes).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.invitation) {
+        setRemoteKelolaState({
+          slug: kelolaSlug,
+          key: route.accessKey,
+          loading: false,
+          error: '',
+          invitation: res.invitation,
+          rsvps: res.rsvps ?? [],
+        });
+      } else {
+        setRemoteKelolaState({
+          slug: kelolaSlug,
+          key: route.accessKey,
+          loading: false,
+          error: res.error || '',
+          invitation: null,
+          rsvps: [],
+        });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [route.pathname, route.accessKey, db.themes]);
 
   const handleClientPortalLoginSuccess = useCallback(
     (session: ClientPortalSession) => {
@@ -1094,7 +1206,24 @@ export default function App() {
   const clientDashMatch = route.pathname.match(/^\/([^/]+)\/kelola$/);
   if (clientDashMatch) {
     const dashSlug = safeDecodeURIComponent(clientDashMatch[1]);
-    const targetInvitation = db.invitations.find((inv) => inv.slug === dashSlug);
+    const localInvitation = db.invitations.find((inv) => inv.slug === dashSlug);
+    const kelolaMatched =
+      remoteKelolaState.slug === dashSlug && remoteKelolaState.key === route.accessKey
+        ? remoteKelolaState
+        : null;
+
+    if (kelolaMatched?.loading && !localInvitation) {
+      return (
+        <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <p className="font-display text-2xl font-medium tracking-tight text-[#181715]">
+            {siteContent.studioName}
+          </p>
+          <p className="text-xs text-[#7D6540]">Memuat dashboard kelola klien...</p>
+        </div>
+      );
+    }
+
+    const targetInvitation = kelolaMatched?.invitation ?? localInvitation;
 
     if (!targetInvitation) {
       return (
@@ -1102,7 +1231,8 @@ export default function App() {
           <p className="text-xs text-[#7D6540] font-mono-data">/{dashSlug}/kelola</p>
           <h1 className="font-display text-4xl font-medium">Undangan Tidak Ditemukan</h1>
           <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
-            Dashboard klien yang Anda buka belum tersedia atau tautan undangan telah berubah.
+            {kelolaMatched?.error ||
+              'Dashboard klien yang Anda buka belum tersedia atau tautan undangan telah berubah.'}
           </p>
           <button
             type="button"
@@ -1118,9 +1248,10 @@ export default function App() {
 
     const expectedKey = targetInvitation.clientAccessKey ?? '';
     const hasValidKey =
-      expectedKey.length >= 8 &&
-      route.accessKey.length === expectedKey.length &&
-      route.accessKey === expectedKey;
+      Boolean(kelolaMatched?.invitation) ||
+      (expectedKey.length >= 8 &&
+        route.accessKey.length === expectedKey.length &&
+        route.accessKey === expectedKey);
 
     if (!hasValidKey) {
       return (
@@ -1161,12 +1292,35 @@ export default function App() {
       );
     }
 
+    const kelolaRsvps = kelolaMatched?.invitation ? kelolaMatched.rsvps : db.rsvps;
+
+    const handleKelolaUpdate = async (updatedInv: Invitation) => {
+      if (route.accessKey) {
+        const res = await saveKelolaInvitationRemote(dashSlug, route.accessKey, updatedInv);
+        if (res.ok) {
+          setRemoteKelolaState((prev) =>
+            prev.slug === dashSlug ? { ...prev, invitation: updatedInv } : prev
+          );
+          setDb((prev) => ({
+            ...prev,
+            invitations: prev.invitations.map((item) =>
+              item.slug === updatedInv.slug ? updatedInv : item
+            ),
+          }));
+          return;
+        }
+      }
+      if (adminSession || allowMockFallback) {
+        await handleSaveInvitation(updatedInv).catch(() => {});
+      }
+    };
+
     return (
       <ClientDashboard
         studioName={siteContent.studioName}
         invitation={targetInvitation}
-        rsvps={db.rsvps}
-        onUpdateInvitation={handleSaveInvitation}
+        rsvps={kelolaRsvps}
+        onUpdateInvitation={(inv) => void handleKelolaUpdate(inv)}
         onNavigateInvitation={(slug, guestName) => navigate(`/${slug}`, guestName)}
         onNavigateHome={() => navigate('/')}
       />

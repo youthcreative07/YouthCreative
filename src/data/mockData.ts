@@ -126,6 +126,8 @@ export interface MockClientEvent {
   paymentMethod?: OrderPaymentMethod;
   totalAmount?: number;
   paidAmount?: number;
+  musicPreset?: import('../types').MusicPresetId;
+  features?: import('../types').InvitationFeaturesConfig;
 }
 
 export interface MockOrderPipelineItem {

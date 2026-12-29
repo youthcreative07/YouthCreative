@@ -51,6 +51,7 @@ import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supaba
 import {
   clientCreateGuestRemote,
   clientDeleteGuestRemote,
+  clientSaveEventSettingsRemote,
   clientSaveGalleryUrls,
   clientUpdateGuestRemote,
   fetchClientEventForAuthUser,
@@ -210,9 +211,11 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
       }
 
       if (supabase) {
-        const uid = authUserId || (await supabase.auth.getUser()).data.user?.id;
+        const userRes = await supabase.auth.getUser();
+        const uid = authUserId || userRes.data.user?.id;
+        const email = userRes.data.user?.email;
         if (uid) {
-          const workspace = await fetchClientEventForAuthUser(uid, slug);
+          const workspace = await fetchClientEventForAuthUser(uid, slug, email);
           if (!cancelled && workspace) {
             setEvent(workspace.event);
             setGuests(workspace.guests);
@@ -1644,6 +1647,38 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             packageTier={event.packageTier}
             isTopTier={isTopTier}
             isMidTier={isMidTier}
+            initialAccentColor={event.features?.accentColor}
+            initialFontId={event.features?.fontId}
+            initialMusicPreset={event.musicPreset}
+            initialAutoScrollEnabled={event.features?.enableAutoScroll ?? true}
+            initialAutoScrollSpeed={event.features?.autoScrollSpeed ?? 'sedang'}
+            initialShareEnabled={event.features?.showShareButton ?? true}
+            initialShareTemplate={event.features?.shareMessageTemplate}
+            onChangePrefs={(next) => {
+              setEvent((prev) => ({
+                ...prev,
+                musicPreset: next.musicPreset ?? prev.musicPreset,
+                features: {
+                  ...prev.features,
+                  accentColor: next.accentColor ?? prev.features?.accentColor,
+                  fontId: next.fontId ?? prev.features?.fontId,
+                  enableAutoScroll: next.enableAutoScroll ?? prev.features?.enableAutoScroll,
+                  autoScrollSpeed: next.autoScrollSpeed ?? prev.features?.autoScrollSpeed,
+                  showShareButton: next.showShareButton ?? prev.features?.showShareButton,
+                  shareMessageTemplate:
+                    next.shareMessageTemplate ?? prev.features?.shareMessageTemplate,
+                },
+              }));
+              void clientSaveEventSettingsRemote({
+                eventId: event.id,
+                prefs: next,
+                clientToken: clientSessionToken,
+              }).then((res) => {
+                if (!res.ok) {
+                  showToast(res.error || 'Gagal menyimpan pengaturan tema ke database Supabase.');
+                }
+              });
+            }}
             onNotify={showToast}
             onOpenInvitation={
               onNavigateInvitation ? () => onNavigateInvitation(event.slug) : undefined

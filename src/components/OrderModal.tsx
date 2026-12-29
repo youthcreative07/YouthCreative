@@ -27,7 +27,8 @@ import {
   resolvePackageSlot,
 } from '../lib/packages';
 import { slugify } from '../lib/storage';
-import { supabase, type OrderItem } from '../lib/supabase';
+import { isProductionBuild, isSupabaseConfigured, supabase, type OrderItem } from '../lib/supabase';
+import { runAdaptiveEventMutation } from '../lib/supabaseSchema';
 import type {
   BankAccount,
   LoveStoryItem,
@@ -254,8 +255,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       }
 
       if (!savedViaApi && supabase) {
-        const { error } = await supabase.from('orders').insert([
-          {
+        const sb = supabase;
+        const { error } = await runAdaptiveEventMutation<unknown>({
+          initialPayload: {
             nama_klien: orderPayload.nama_klien,
             no_wa: orderPayload.no_wa,
             paket_pilihan: orderPayload.paket_pilihan,
@@ -264,7 +266,15 @@ export const OrderModal: React.FC<OrderModalProps> = ({
             catatan: orderPayload.catatan,
             status: 'Pesanan Baru',
           },
-        ]);
+          notNullDefaults: {
+            nama_klien: orderPayload.nama_klien,
+            no_wa: orderPayload.no_wa,
+            paket_pilihan: orderPayload.paket_pilihan,
+            status: 'Pesanan Baru',
+          },
+          requiredColumns: new Set(['nama_klien', 'no_wa']),
+          executor: (payload) => sb.from('orders').insert([payload]),
+        });
 
         if (error) {
           setErrorMsg(apiErrorMsg || error.message || 'Gagal menyimpan pesanan ke database Supabase.');
@@ -273,8 +283,11 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         savedViaApi = true;
       }
 
-      if (!savedViaApi && apiErrorMsg) {
-        setErrorMsg(apiErrorMsg);
+      if (!savedViaApi && (isSupabaseConfigured || isProductionBuild || apiErrorMsg)) {
+        setErrorMsg(
+          apiErrorMsg ||
+            'Koneksi Supabase belum aktif atau pesanan gagal disimpan ke database. Silakan coba lagi.'
+        );
         return;
       }
 

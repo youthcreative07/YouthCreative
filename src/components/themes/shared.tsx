@@ -232,15 +232,20 @@ export function useInvitationEngine(
     [invitation.slug]
   );
 
-  // Kintsugi live personalization state (honors Client Admin prefs, customDesign, or palette default)
+  // Kintsugi live personalization state (honors Supabase invitation.features, local cache, customDesign, or palette default)
   const [customAccent, setCustomAccent] = useState<string>(
-    savedPrefs.accentColor || theme.customDesign?.accentColor || theme.palette.accent
+    invitation.features?.accentColor ||
+      savedPrefs.accentColor ||
+      theme.customDesign?.accentColor ||
+      theme.palette.accent
   );
   const [customFontId, setCustomFontId] = useState<KintsugiFontId>(
-    savedPrefs.fontId || 'editorial-serif'
+    (invitation.features?.fontId as KintsugiFontId | undefined) ||
+      savedPrefs.fontId ||
+      'editorial-serif'
   );
   const [customMusicPreset, setCustomMusicPreset] = useState<MusicPresetId>(
-    savedPrefs.musicPreset || invitation.music.preset
+    invitation.music.preset || savedPrefs.musicPreset
   );
   const [showPersonalizer, setShowPersonalizer] = useState(false);
   const [showMusicPicker, setShowMusicPicker] = useState(false);
@@ -278,14 +283,28 @@ export function useInvitationEngine(
   useEffect(() => {
     const nextPrefs = loadClientThemePrefs(invitation.slug);
     setCustomAccent(
-      nextPrefs.accentColor || theme.customDesign?.accentColor || theme.palette.accent
+      invitation.features?.accentColor ||
+        nextPrefs.accentColor ||
+        theme.customDesign?.accentColor ||
+        theme.palette.accent
     );
-    setCustomFontId(nextPrefs.fontId || 'editorial-serif');
-  }, [invitation.slug, theme.id, theme.customDesign?.accentColor, theme.palette.accent]);
+    setCustomFontId(
+      (invitation.features?.fontId as KintsugiFontId | undefined) ||
+        nextPrefs.fontId ||
+        'editorial-serif'
+    );
+  }, [
+    invitation.slug,
+    invitation.features?.accentColor,
+    invitation.features?.fontId,
+    theme.id,
+    theme.customDesign?.accentColor,
+    theme.palette.accent,
+  ]);
 
   useEffect(() => {
     const nextPrefs = loadClientThemePrefs(invitation.slug);
-    setCustomMusicPreset(nextPrefs.musicPreset || invitation.music.preset);
+    setCustomMusicPreset(invitation.music.preset || nextPrefs.musicPreset);
   }, [invitation.slug, invitation.music.preset]);
 
   useEffect(() => {

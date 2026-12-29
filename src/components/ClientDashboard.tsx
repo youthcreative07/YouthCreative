@@ -867,6 +867,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             packageTier={invitation.packageTier}
             isTopTier={invitation.packageTier === 'Kintsugi'}
             isMidTier={invitation.packageTier === 'Dalkom'}
+            initialAccentColor={invitation.features?.accentColor}
+            initialFontId={invitation.features?.fontId}
             initialMusicPreset={invitation.music.preset}
             initialAutoScrollEnabled={invitation.features?.enableAutoScroll ?? true}
             initialAutoScrollSpeed={invitation.features?.autoScrollSpeed ?? 'sedang'}
@@ -881,6 +883,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 },
                 features: {
                   ...invitation.features,
+                  accentColor: next.accentColor ?? invitation.features?.accentColor,
+                  fontId: next.fontId ?? invitation.features?.fontId,
                   enableAutoScroll: next.enableAutoScroll ?? invitation.features?.enableAutoScroll,
                   autoScrollSpeed: next.autoScrollSpeed ?? invitation.features?.autoScrollSpeed,
                   showShareButton: next.showShareButton ?? invitation.features?.showShareButton,

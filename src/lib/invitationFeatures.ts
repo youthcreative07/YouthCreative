@@ -94,6 +94,8 @@ export function resolveInvitationFeatures(
     showPreweddingVideo: f.showPreweddingVideo ?? Boolean(f.preweddingVideoUrl?.trim()),
     preweddingVideoLabel: f.preweddingVideoLabel ?? 'Video Pre-wedding',
     preweddingVideoUrl: f.preweddingVideoUrl ?? '',
+    accentColor: f.accentColor ?? '',
+    fontId: f.fontId ?? '',
   };
 }
 

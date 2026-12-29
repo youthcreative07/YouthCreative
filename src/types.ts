@@ -466,6 +466,9 @@ export interface InvitationFeaturesConfig {
   showShareButton?: boolean;
   shareButtonLabel?: string;
   shareMessageTemplate?: string;
+  // Personalisasi gaya klien (sinkron lewat Supabase)
+  accentColor?: string;
+  fontId?: string;
   // 5. RSVP & Buku Ucapan (Real-time)
   showRsvp?: boolean;
   rsvpHeading?: string;
@@ -675,6 +678,7 @@ export interface SiteContent {
   appearance?: SiteAppearance;
   promoBanner?: SitePromoBanner;
   paymentMethods?: SitePaymentMethodItem[];
+  hiddenThemeIds?: string[];
   nav: {
     catalogLabel: string;
     pricingLabel: string;

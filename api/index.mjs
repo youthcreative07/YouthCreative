@@ -166,11 +166,29 @@ function verifyBearerToken(authHeader) {
 
 const DEFAULT_SITE_URL = 'https://youthcreative.id';
 
-function getServerSupabase() {
-  const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+function resolveServerSupabaseUrl() {
+  return (
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ''
+  )
     .trim()
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
+}
+
+function resolveServerSupabaseAnonKey() {
+  return (
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+}
+
+function getServerSupabase() {
+  const rawUrl = resolveServerSupabaseUrl();
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!rawUrl || !serviceKey || rawUrl.includes('your-project.supabase.co')) {
     return null;
@@ -187,11 +205,8 @@ function getPublicReadSupabase() {
   const serviceClient = getServerSupabase();
   if (serviceClient) return serviceClient;
 
-  const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-    .trim()
-    .replace(/\/rest\/v1\/?$/i, '')
-    .replace(/\/+$/, '');
-  const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const rawUrl = resolveServerSupabaseUrl();
+  const anonKey = resolveServerSupabaseAnonKey();
   if (!rawUrl || !anonKey || rawUrl.includes('your-project.supabase.co')) {
     return null;
   }
@@ -207,11 +222,8 @@ function getAdminWriteSupabase(req) {
   const serviceClient = getServerSupabase();
   if (serviceClient) return serviceClient;
 
-  const rawUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-    .trim()
-    .replace(/\/rest\/v1\/?$/i, '')
-    .replace(/\/+$/, '');
-  const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const rawUrl = resolveServerSupabaseUrl();
+  const anonKey = resolveServerSupabaseAnonKey();
   if (!rawUrl || !anonKey || rawUrl.includes('your-project.supabase.co')) {
     return null;
   }
@@ -241,6 +253,10 @@ const EVENT_COLUMN_ALIASES = {
   package_name: 'package_tier',
   theme_id: 'theme_name',
   theme_name: 'theme_id',
+  name: 'guest_name',
+  guest_name: 'name',
+  guest_group: 'group_name',
+  group_name: 'guest_group',
 };
 
 const CRITICAL_EVENT_COLUMNS = new Set(['slug', 'invitation_data']);
@@ -805,6 +821,105 @@ async function resolveAuthorizedClientEvent(req, res) {
   return { supabaseAdmin, session, eventRow };
 }
 
+async function resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId) {
+  const clientSession = verifyClientBearerToken(req.headers.authorization);
+  if (clientSession) {
+    return resolveAuthorizedClientEvent(req, res);
+  }
+
+  const supabaseAdmin = getAdminWriteSupabase(req);
+  if (!supabaseAdmin) {
+    res.status(503).json({
+      unconfigured: true,
+      error: 'Konfigurasi Supabase belum tersedia.',
+    });
+    return null;
+  }
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Autentikasi klien diperlukan.' });
+    return null;
+  }
+
+  const jwt = authHeader.slice(7).trim();
+  const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+  const user = userData?.user;
+  if (userErr || !user) {
+    res.status(401).json({ error: 'Sesi login klien tidak valid atau telah berakhir.' });
+    return null;
+  }
+
+  const cleanEventId = typeof requestedEventId === 'string' ? requestedEventId.trim() : '';
+  if (!cleanEventId || cleanEventId.length > 80) {
+    res.status(400).json({ error: 'ID event tidak valid.' });
+    return null;
+  }
+
+  const { data: eventRow, error: evErr } = await runAdaptiveEventSelect('*', null, (cols) =>
+    supabaseAdmin.from('events').select(cols).eq('id', cleanEventId).maybeSingle()
+  );
+  if (evErr || !eventRow) {
+    res.status(404).json({ error: 'Event tidak ditemukan.' });
+    return null;
+  }
+
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  const eventEmail = String(eventRow.client_email || '').trim().toLowerCase();
+  const isOwnerMatch = eventRow.owner_user_id === user.id;
+  const isEmailMatch = !eventRow.owner_user_id && Boolean(userEmail && eventEmail && userEmail === eventEmail);
+
+  if (!isOwnerMatch && !isEmailMatch) {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profile?.role !== 'owner') {
+      res.status(403).json({ error: 'Anda tidak memiliki izin pada event ini.' });
+      return null;
+    }
+  }
+
+  return { supabaseAdmin, user, eventRow };
+}
+
+async function resolveKelolaAuthorizedEvent(supabaseAdmin, rawSlug, rawKey) {
+  const cleanSlug = String(rawSlug || '').trim();
+  const cleanKey = String(rawKey || '').trim();
+  if (!cleanSlug || !cleanKey || cleanKey.length < 8 || cleanKey.length > 200) {
+    return { error: 'Kode akses atau tautan undangan tidak valid.', status: 401 };
+  }
+
+  const { data: eventRow, error } = await runAdaptiveEventSelect('*', null, (cols) =>
+    supabaseAdmin.from('events').select(cols).eq('slug', cleanSlug).maybeSingle()
+  );
+
+  if (error || !eventRow) {
+    return { error: 'Undangan tidak ditemukan.', status: 404 };
+  }
+
+  const expectedInviteKey =
+    typeof eventRow.invitation_data?.clientAccessKey === 'string'
+      ? eventRow.invitation_data.clientAccessKey.trim()
+      : '';
+  const expectedAccessToken =
+    typeof eventRow.access_token === 'string' && eventRow.token_enabled !== false
+      ? eventRow.access_token.trim()
+      : '';
+
+  const matchesInviteKey =
+    expectedInviteKey.length >= 8 && verifyStringsTimingSafe(cleanKey, expectedInviteKey);
+  const matchesToken =
+    expectedAccessToken.length >= 8 && verifyStringsTimingSafe(cleanKey, expectedAccessToken);
+
+  if (!matchesInviteKey && !matchesToken) {
+    return { error: 'Kode akses dashboard klien tidak valid.', status: 403 };
+  }
+
+  return { eventRow };
+}
+
 function getCloudinaryServerConfig() {
   const cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || '').trim();
   const apiKey = String(process.env.CLOUDINARY_API_KEY || '').trim();
@@ -1181,9 +1296,17 @@ export function createApiApp() {
   });
 
   app.get('/api/health', (_req, res) => {
+    const rawUrl = resolveServerSupabaseUrl();
+    const anonKey = resolveServerSupabaseAnonKey();
+    const serviceRole = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     res.json({
       ok: true,
       runtime: IS_VERCEL ? 'vercel' : 'node',
+      supabase: {
+        url: Boolean(rawUrl && !rawUrl.includes('your-project.supabase.co')),
+        anonKey: Boolean(anonKey),
+        serviceRole: Boolean(serviceRole),
+      },
     });
   });
 
@@ -1438,7 +1561,7 @@ export function createApiApp() {
     if (!supabaseAdmin) {
       res.status(503).json({
         unconfigured: true,
-        error: 'Konfigurasi server Supabase belum aktif.',
+        error: 'Konfigurasi server Supabase (SUPABASE_SERVICE_ROLE_KEY) belum aktif di environment.',
       });
       return;
     }
@@ -1479,11 +1602,11 @@ export function createApiApp() {
 
     clearRateLimit(req);
 
-    const { data: guestRows } = await supabaseAdmin
-      .from('guests')
-      .select('*')
-      .eq('event_id', eventRow.id)
-      .order('created_at', { ascending: false });
+    const { data: guestRows } = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+      let gq = supabaseAdmin.from('guests').select(cols).eq('event_id', eventRow.id);
+      if (orderCol) gq = gq.order(orderCol, { ascending: false });
+      return gq;
+    });
 
     const { clientToken, expiresAt } = createClientSessionToken(
       eventRow.id,
@@ -1504,16 +1627,231 @@ export function createApiApp() {
     const ctx = await resolveAuthorizedClientEvent(req, res);
     if (!ctx) return;
 
-    const { data: guestRows } = await ctx.supabaseAdmin
-      .from('guests')
-      .select('*')
-      .eq('event_id', ctx.eventRow.id)
-      .order('created_at', { ascending: false });
+    const { data: guestRows } = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+      let gq = ctx.supabaseAdmin.from('guests').select(cols).eq('event_id', ctx.eventRow.id);
+      if (orderCol) gq = gq.order(orderCol, { ascending: false });
+      return gq;
+    });
 
     res.json({
       event: sanitizeEventForClient(ctx.eventRow),
       guests: Array.isArray(guestRows) ? guestRows : [],
     });
+  });
+
+  // Client Workspace Read for Supabase Auth Client (owner_user_id or client_email match)
+  app.get('/api/client/my-event', async (req, res) => {
+    const supabaseAdmin = getAdminWriteSupabase(req);
+    if (!supabaseAdmin) {
+      res.status(503).json({ unconfigured: true, error: 'Konfigurasi Supabase belum aktif.' });
+      return;
+    }
+    const authHeader = req.headers.authorization;
+    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Token sesi Supabase diperlukan.' });
+      return;
+    }
+    const jwt = authHeader.slice(7).trim();
+    const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(jwt);
+    const user = userData?.user;
+    if (userErr || !user) {
+      res.status(401).json({ error: 'Sesi login tidak valid atau telah berakhir.' });
+      return;
+    }
+
+    const preferredSlug = typeof req.query?.slug === 'string' ? req.query.slug.trim() : '';
+    let { data: eventsData } = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+      let q = supabaseAdmin.from('events').select(cols).eq('owner_user_id', user.id);
+      if (orderCol) q = q.order(orderCol, { ascending: false });
+      return q;
+    });
+
+    if ((!Array.isArray(eventsData) || eventsData.length === 0) && user.email) {
+      const emailRes = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+        let q = supabaseAdmin.from('events').select(cols).ilike('client_email', user.email.trim());
+        if (orderCol) q = q.order(orderCol, { ascending: false });
+        return q;
+      });
+      if (Array.isArray(emailRes.data) && emailRes.data.length > 0) {
+        eventsData = emailRes.data;
+      }
+    }
+
+    if (!Array.isArray(eventsData) || eventsData.length === 0) {
+      res.status(404).json({ error: 'Belum ada undangan yang terhubung ke akun ini.' });
+      return;
+    }
+
+    const chosen =
+      (preferredSlug ? eventsData.find((e) => e.slug === preferredSlug) : undefined) ??
+      eventsData[0];
+
+    const { data: guestRows } = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+      let gq = supabaseAdmin.from('guests').select(cols).eq('event_id', chosen.id);
+      if (orderCol) gq = gq.order(orderCol, { ascending: false });
+      return gq;
+    });
+
+    res.json({
+      event: sanitizeEventForClient(chosen),
+      guests: Array.isArray(guestRows) ? guestRows : [],
+    });
+  });
+
+  // Private Client Dashboard Read (`/:slug/kelola?key=...`)
+  app.get('/api/client/kelola/event', async (req, res) => {
+    const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
+    if (!supabaseAdmin) {
+      res.status(503).json({ unconfigured: true, error: 'Konfigurasi Supabase belum aktif.' });
+      return;
+    }
+    const slug = typeof req.query?.slug === 'string' ? req.query.slug.trim() : '';
+    const key = typeof req.query?.key === 'string' ? req.query.key.trim() : '';
+    const authRes = await resolveKelolaAuthorizedEvent(supabaseAdmin, slug, key);
+    if (authRes.error) {
+      res.status(authRes.status || 403).json({ error: authRes.error });
+      return;
+    }
+
+    const eventRow = authRes.eventRow;
+    const { data: guestRows } = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+      let gq = supabaseAdmin.from('guests').select(cols).eq('event_id', eventRow.id);
+      if (orderCol) gq = gq.order(orderCol, { ascending: false });
+      return gq;
+    });
+
+    res.json({
+      ok: true,
+      event: sanitizeEventForClient(eventRow),
+      guests: Array.isArray(guestRows) ? guestRows : [],
+    });
+  });
+
+  // Private Client Dashboard Save (`/:slug/kelola?key=...`)
+  app.post('/api/client/kelola/update', async (req, res) => {
+    const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
+    if (!supabaseAdmin) {
+      res.status(503).json({ ok: false, error: 'Konfigurasi Supabase belum aktif.' });
+      return;
+    }
+    const slug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
+    const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+    const inv = req.body?.invitation;
+    if (!inv || typeof inv !== 'object') {
+      res.status(400).json({ ok: false, error: 'Data undangan tidak valid.' });
+      return;
+    }
+
+    const authRes = await resolveKelolaAuthorizedEvent(supabaseAdmin, slug, key);
+    if (authRes.error) {
+      res.status(authRes.status || 403).json({ ok: false, error: authRes.error });
+      return;
+    }
+
+    const eventRow = authRes.eventRow;
+    const prevData =
+      eventRow.invitation_data && typeof eventRow.invitation_data === 'object'
+        ? eventRow.invitation_data
+        : {};
+    const nextInvitationData = {
+      ...prevData,
+      guestList: Array.isArray(inv.guestList) ? inv.guestList : prevData.guestList,
+      waTemplate: typeof inv.waTemplate === 'string' ? inv.waTemplate : prevData.waTemplate,
+      music: inv.music && typeof inv.music === 'object' ? inv.music : prevData.music,
+      features: inv.features && typeof inv.features === 'object' ? inv.features : prevData.features,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updateRes = await runAdaptiveEventMutation({
+      initialPayload: {
+        invitation_data: nextInvitationData,
+        updated_at: new Date().toISOString(),
+      },
+      requiredColumns: new Set(['invitation_data']),
+      executor: (payload) => supabaseAdmin.from('events').update(payload).eq('id', eventRow.id),
+    });
+
+    if (updateRes.error) {
+      res.status(500).json({ ok: false, error: formatSupabaseWriteError(updateRes.error) });
+      return;
+    }
+
+    res.json({ ok: true });
+  });
+
+  // Save Client Theme/Music/Auto-Scroll/Share Settings to Supabase events.invitation_data
+  app.patch('/api/client/event/settings', async (req, res) => {
+    const requestedEventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+    const ctx = await resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId);
+    if (!ctx) return;
+
+    const prefs = req.body?.prefs;
+    if (!prefs || typeof prefs !== 'object') {
+      res.status(400).json({ error: 'Pengaturan tema tidak valid.' });
+      return;
+    }
+
+    const prevData =
+      ctx.eventRow.invitation_data && typeof ctx.eventRow.invitation_data === 'object'
+        ? ctx.eventRow.invitation_data
+        : {};
+    const prevMusic =
+      prevData.music && typeof prevData.music === 'object' ? prevData.music : {};
+    const prevFeatures =
+      prevData.features && typeof prevData.features === 'object' ? prevData.features : {};
+
+    const nextMusic = {
+      ...prevMusic,
+      ...(typeof prefs.musicPreset === 'string' && prefs.musicPreset.trim()
+        ? { preset: prefs.musicPreset.trim() }
+        : {}),
+    };
+
+    const nextFeatures = {
+      ...prevFeatures,
+      ...(typeof prefs.accentColor === 'string' && prefs.accentColor.trim()
+        ? { accentColor: prefs.accentColor.trim() }
+        : {}),
+      ...(typeof prefs.fontId === 'string' && prefs.fontId.trim()
+        ? { fontId: prefs.fontId.trim() }
+        : {}),
+      ...(typeof prefs.enableAutoScroll === 'boolean'
+        ? { enableAutoScroll: prefs.enableAutoScroll }
+        : {}),
+      ...(typeof prefs.autoScrollSpeed === 'string' && prefs.autoScrollSpeed.trim()
+        ? { autoScrollSpeed: prefs.autoScrollSpeed.trim() }
+        : {}),
+      ...(typeof prefs.showShareButton === 'boolean'
+        ? { showShareButton: prefs.showShareButton }
+        : {}),
+      ...(typeof prefs.shareMessageTemplate === 'string'
+        ? { shareMessageTemplate: prefs.shareMessageTemplate.slice(0, 600) }
+        : {}),
+    };
+
+    const nextInvitationData = {
+      ...prevData,
+      music: nextMusic,
+      features: nextFeatures,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updateRes = await runAdaptiveEventMutation({
+      initialPayload: {
+        invitation_data: nextInvitationData,
+        updated_at: new Date().toISOString(),
+      },
+      requiredColumns: new Set(['invitation_data']),
+      executor: (payload) =>
+        ctx.supabaseAdmin.from('events').update(payload).eq('id', ctx.eventRow.id),
+    });
+
+    if (updateRes.error) {
+      res.status(500).json({ error: formatSupabaseWriteError(updateRes.error) });
+      return;
+    }
+
+    res.json({ ok: true, invitation_data: nextInvitationData });
   });
 
   // Explicit client logout invalidates active Magic Link session token
@@ -1665,26 +2003,32 @@ export function createApiApp() {
       patch.token_enabled = true;
     }
 
-    const { data, error } = await ownerCtx.supabaseAdmin
-      .from('events')
-      .update(patch)
-      .eq('id', eventId)
-      .select('id, token_enabled')
-      .maybeSingle();
+    const updateRes = await runAdaptiveEventMutation({
+      initialPayload: patch,
+      requiredColumns: new Set(['token_enabled']),
+      executor: (payload) =>
+        ownerCtx.supabaseAdmin
+          .from('events')
+          .update(payload)
+          .eq('id', eventId)
+          .select('id, token_enabled')
+          .maybeSingle(),
+    });
 
-    if (error) {
+    if (updateRes.error) {
       res.status(500).json({ error: 'Gagal memperbarui status token di database.' });
       return;
     }
-    if (!data) {
+    if (!updateRes.data) {
       res.status(404).json({ error: 'Event tidak ditemukan.' });
       return;
     }
 
     res.json({
       ok: true,
-      token_enabled: Boolean(data.token_enabled),
-      ...(newToken ? { access_token: newToken } : {}),
+      token_enabled: Boolean(updateRes.data.token_enabled),
+      tokenEnabled: Boolean(updateRes.data.token_enabled),
+      ...(newToken ? { access_token: newToken, accessToken: newToken } : {}),
     });
   });
 
@@ -1714,12 +2058,14 @@ export function createApiApp() {
       ? ctx.eventRow.gallery_urls.filter((u) => typeof u === 'string')
       : [];
 
-    const { error } = await ctx.supabaseAdmin
-      .from('events')
-      .update({ gallery_urls: cleanUrls, updated_at: new Date().toISOString() })
-      .eq('id', ctx.eventRow.id);
+    const updateRes = await runAdaptiveEventMutation({
+      initialPayload: { gallery_urls: cleanUrls, updated_at: new Date().toISOString() },
+      requiredColumns: new Set(['gallery_urls']),
+      executor: (payload) =>
+        ctx.supabaseAdmin.from('events').update(payload).eq('id', ctx.eventRow.id),
+    });
 
-    if (error) {
+    if (updateRes.error) {
       res.status(500).json({ error: 'Gagal menyimpan daftar foto galeri ke database.' });
       return;
     }
@@ -1756,37 +2102,34 @@ export function createApiApp() {
     const allowedStatuses = new Set(['Hadir', 'Tidak Hadir', 'Belum Konfirmasi', 'Masih Ragu']);
     const guestGroup = allowedGroups.has(rawGroup) ? rawGroup : 'Teman';
     const status = allowedStatuses.has(rawStatus) ? rawStatus : 'Belum Konfirmasi';
+    const normalizedCount = status === 'Tidak Hadir' ? 0 : guestCount;
 
-    let insertResult = await ctx.supabaseAdmin
-      .from('guests')
-      .insert([
-        {
-          event_id: ctx.eventRow.id,
-          name,
-          ...(phone ? { phone } : {}),
-          guest_group: guestGroup,
-          status,
-          guest_count: status === 'Tidak Hadir' ? 0 : guestCount,
-          checked_in: false,
-        },
-      ])
-      .select('*')
-      .single();
-
-    if (insertResult.error) {
-      insertResult = await ctx.supabaseAdmin
-        .from('guests')
-        .insert([
-          {
-            event_id: ctx.eventRow.id,
-            guest_name: name,
-            status,
-            guest_count: status === 'Tidak Hadir' ? 0 : guestCount,
-          },
-        ])
-        .select('*')
-        .single();
-    }
+    const insertResult = await runAdaptiveEventMutation({
+      initialPayload: {
+        event_id: ctx.eventRow.id,
+        invitation_slug: ctx.eventRow.slug,
+        name,
+        ...(phone ? { phone } : {}),
+        guest_group: guestGroup,
+        status,
+        guest_count: normalizedCount,
+        checked_in: false,
+      },
+      aliasValues: {
+        guest_name: name,
+        group_name: guestGroup,
+      },
+      notNullDefaults: {
+        event_id: ctx.eventRow.id,
+        name,
+        guest_name: name,
+        status,
+        guest_count: normalizedCount,
+      },
+      requiredColumns: new Set(['event_id', 'status']),
+      executor: (payload) =>
+        ctx.supabaseAdmin.from('guests').insert([payload]).select('*').single(),
+    });
 
     if (insertResult.error || !insertResult.data) {
       res.status(500).json({ error: 'Gagal menambahkan tamu baru.' });
@@ -1834,18 +2177,25 @@ export function createApiApp() {
       updatePayload.checked_in_at = null;
     }
 
-    const { data: updatedRows, error } = await ctx.supabaseAdmin
-      .from('guests')
-      .update(updatePayload)
-      .eq('id', guestId)
-      .eq('event_id', ctx.eventRow.id)
-      .select('id');
+    const updateRes = await runAdaptiveEventMutation({
+      initialPayload: updatePayload,
+      requiredColumns: new Set(),
+      executor: (payload) =>
+        Object.keys(payload).length === 0
+          ? Promise.resolve({ data: [{ id: guestId }], error: null })
+          : ctx.supabaseAdmin
+              .from('guests')
+              .update(payload)
+              .eq('id', guestId)
+              .eq('event_id', ctx.eventRow.id)
+              .select('id'),
+    });
 
-    if (error) {
+    if (updateRes.error) {
       res.status(500).json({ error: 'Gagal memperbarui status tamu.' });
       return;
     }
-    if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
+    if (!Array.isArray(updateRes.data) || updateRes.data.length === 0) {
       res.status(404).json({ error: 'Data tamu tidak ditemukan pada acara ini.' });
       return;
     }
@@ -1903,32 +2253,75 @@ export function createApiApp() {
       authHeader.startsWith('Bearer ') &&
       authHeader.slice(7).trim().split('.').length === 3;
     const selectCols = serviceClient || hasJwt ? '*' : PUBLIC_EVENT_COLUMNS;
+    const PUBLIC_GUEST_COLUMNS =
+      'id, event_id, invitation_slug, name, guest_name, status, guest_count, message, sticker, created_at';
+
     try {
-      const [{ data: configRow, error: configError }, { data: eventRows, error: eventsError }] =
-        await Promise.all([
-          runAdaptiveEventSelect(selectCols, null, (cols) =>
-            supabase.from('events').select(cols).eq('slug', '_site_config_').maybeSingle()
-          ),
-          runAdaptiveEventSelect(selectCols, 'updated_at', (cols, orderCol) => {
-            let query = supabase.from('events').select(cols).neq('slug', '_site_config_');
-            if (orderCol) {
-              query = query.order(orderCol, { ascending: false });
-            }
-            return query;
-          }),
-        ]);
+      const [
+        { data: configRow, error: configError },
+        { data: eventRows, error: eventsError },
+        { data: guestRows },
+      ] = await Promise.all([
+        runAdaptiveEventSelect(selectCols, null, (cols) =>
+          supabase.from('events').select(cols).eq('slug', '_site_config_').maybeSingle()
+        ),
+        runAdaptiveEventSelect(selectCols, 'updated_at', (cols, orderCol) => {
+          let query = supabase.from('events').select(cols).neq('slug', '_site_config_');
+          if (orderCol) {
+            query = query.order(orderCol, { ascending: false });
+          }
+          return query;
+        }),
+        runAdaptiveEventSelect(PUBLIC_GUEST_COLUMNS, 'created_at', (cols, orderCol) => {
+          let query = supabase.from('guests').select(cols).limit(200);
+          if (orderCol) {
+            query = query.order(orderCol, { ascending: false });
+          }
+          return query;
+        }).catch(() => ({ data: [] })),
+      ]);
 
       if (configError && eventsError) {
         res.status(500).json({ ok: false, error: configError.message || eventsError.message });
         return;
       }
 
+      const eventsArr = Array.isArray(eventRows) ? eventRows : [];
+      const slugByEventId = new Map(eventsArr.map((ev) => [String(ev.id), String(ev.slug || '')]));
+      const rsvpsArr = Array.isArray(guestRows)
+        ? guestRows
+            .filter(
+              (g) =>
+                Boolean(String(g.message || '').trim()) ||
+                g.status === 'Hadir' ||
+                g.status === 'Tidak Hadir' ||
+                g.status === 'Masih Ragu'
+            )
+            .map((g) => ({
+              id: g.id,
+              invitationSlug: g.invitation_slug || slugByEventId.get(String(g.event_id || '')) || '',
+              guestName: String(g.name || g.guest_name || 'Tamu Undangan').trim(),
+              status:
+                g.status === 'Hadir'
+                  ? 'Hadir'
+                  : g.status === 'Tidak Hadir'
+                  ? 'Tidak Hadir'
+                  : 'Masih Ragu',
+              guestCount: typeof g.guest_count === 'number' ? Math.max(0, g.guest_count) : 1,
+              message: g.message || '',
+              sticker: g.sticker || undefined,
+              createdAt: g.created_at || new Date().toISOString(),
+            }))
+            .filter((entry) => Boolean(entry.invitationSlug))
+        : [];
+
       const siteData = configRow?.invitation_data;
       res.json({
         ok: true,
         siteContent: siteData?.siteContent || null,
         themes: siteData?.themes || null,
-        events: Array.isArray(eventRows) ? eventRows : [],
+        events: eventsArr,
+        rsvps: rsvpsArr,
       });
     } catch (err) {
       res.status(500).json({ ok: false, error: String(err) });
@@ -2008,22 +2401,30 @@ export function createApiApp() {
         res.status(400).json({ ok: false, error: 'Nama klien dan nomor WhatsApp wajib diisi.' });
         return;
       }
-      const { data, error } = await supabaseAdmin.from('orders').insert([
-        {
-          nama_klien: order.nama_klien,
-          no_wa: order.no_wa,
-          paket_pilihan: order.paket_pilihan,
-          tema_pilihan: order.tema_pilihan,
-          tanggal_acara: order.tanggal_acara,
-          catatan: order.catatan,
+      const orderRes = await runAdaptiveEventMutation({
+        initialPayload: {
+          nama_klien: String(order.nama_klien).trim(),
+          no_wa: String(order.no_wa).trim(),
+          paket_pilihan: order.paket_pilihan || 'Sora',
+          tema_pilihan: order.tema_pilihan || '',
+          tanggal_acara: order.tanggal_acara || '',
+          catatan: order.catatan || '',
           status: 'Pesanan Baru',
         },
-      ]).select();
-      if (error) {
-        res.status(500).json({ ok: false, error: error.message });
+        notNullDefaults: {
+          nama_klien: String(order.nama_klien).trim(),
+          no_wa: String(order.no_wa).trim(),
+          paket_pilihan: order.paket_pilihan || 'Sora',
+          status: 'Pesanan Baru',
+        },
+        requiredColumns: new Set(['nama_klien', 'no_wa']),
+        executor: (payload) => supabaseAdmin.from('orders').insert([payload]).select(),
+      });
+      if (orderRes.error) {
+        res.status(500).json({ ok: false, error: orderRes.error.message });
         return;
       }
-      res.json({ ok: true, data: data?.[0] });
+      res.json({ ok: true, data: Array.isArray(orderRes.data) ? orderRes.data[0] : orderRes.data });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal membuat pesanan' });
     }

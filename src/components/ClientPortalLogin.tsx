@@ -202,7 +202,11 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
         return;
       }
 
-      const workspace = await fetchClientEventForAuthUser(data.user.id, targetSlug);
+      const workspace = await fetchClientEventForAuthUser(
+        data.user.id,
+        targetSlug,
+        data.user.email || cleanEmail
+      );
       if (!workspace) {
         await supabase.auth.signOut().catch(() => {});
         setErrorMsg(

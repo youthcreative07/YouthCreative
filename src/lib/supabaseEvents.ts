@@ -14,13 +14,14 @@ import {
   type OrderPaymentStatus,
 } from './supabase';
 
-import { runAdaptiveEventSelect } from './supabaseSchema';
+import { runAdaptiveEventMutation, runAdaptiveEventSelect } from './supabaseSchema';
+import type { ClientThemePrefs } from './clientThemePrefs';
 
 const PUBLIC_EVENT_COLUMNS =
   'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
 
 const PUBLIC_GUEST_COLUMNS =
-  'id, event_id, name, guest_name, status, guest_count, message, sticker, created_at';
+  'id, event_id, invitation_slug, name, guest_name, status, guest_count, message, sticker, created_at';
 
 const CLIENT_EVENT_COLUMNS =
   'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, owner_user_id, client_email, client_phone, token_enabled, qr_checkin_active, amount, payment_status, order_code, invitation_data, created_at, updated_at';
@@ -36,6 +37,7 @@ export interface SupabaseEventRow {
   theme_id?: string | null;
   theme_name?: string | null;
   couple_title?: string | null;
+  couple_names?: string | null;
   groom_name?: string | null;
   groom_nickname?: string | null;
   bride_name?: string | null;
@@ -135,7 +137,7 @@ function sanitizeGalleryUrls(raw: unknown): string[] {
 }
 
 function splitCoupleNames(row: SupabaseEventRow) {
-  const fallbackCouple = row.couple_title?.trim() || 'Mempelai';
+  const fallbackCouple = row.couple_title?.trim() || row.couple_names?.trim() || 'Mempelai';
   const parts = fallbackCouple.split('&').map((p) => p.trim());
   const groomNick =
     row.groom_nickname?.trim() || parts[0]?.split(' ')[0] || 'Mempelai Pria';
@@ -143,7 +145,8 @@ function splitCoupleNames(row: SupabaseEventRow) {
     row.bride_nickname?.trim() || parts[1]?.split(' ')[0] || 'Mempelai Wanita';
   const groomName = row.groom_name?.trim() || parts[0] || groomNick;
   const brideName = row.bride_name?.trim() || parts[1] || brideNick;
-  const coupleTitle = row.couple_title?.trim() || `${groomNick} & ${brideNick}`;
+  const coupleTitle =
+    row.couple_title?.trim() || row.couple_names?.trim() || `${groomNick} & ${brideNick}`;
   return { coupleTitle, groomName, groomNick, brideName, brideNick };
 }
 
@@ -151,6 +154,8 @@ export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent
   const names = splitCoupleNames(row);
   const pkg = normalizePackageTierToCanonical(row.package_tier ?? row.package_name);
   const photos = sanitizeGalleryUrls(row.gallery_urls);
+  const extra =
+    row.invitation_data && typeof row.invitation_data === 'object' ? row.invitation_data : {};
   const totalAmount =
     typeof row.amount === 'number' && row.amount > 0 ? row.amount : getPackagePriceByTier(pkg);
   const rawPayStatus = String(row.payment_status ?? '').trim();
@@ -183,7 +188,7 @@ export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent
     venueAddress: row.venue_address || INITIAL_CLIENT_EVENT.venueAddress,
     mapsUrl: row.maps_url || INITIAL_CLIENT_EVENT.mapsUrl,
     packageTier: pkg,
-    themeName: row.theme_name || INITIAL_CLIENT_EVENT.themeName,
+    themeName: row.theme_name || row.theme_id || INITIAL_CLIENT_EVENT.themeName,
     clientEmail: row.client_email || '',
     clientPhone: row.client_phone || '',
     magicToken: row.access_token || '',
@@ -194,6 +199,8 @@ export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent
     paymentMethod: (row.payment_method as OrderPaymentMethod) || 'BCA',
     totalAmount,
     paidAmount,
+    musicPreset: extra.music?.preset,
+    features: extra.features,
   };
 }
 
@@ -396,11 +403,15 @@ export async function fetchLivePublicEventBySlug(
   if (error || !eventRow) return null;
 
   const typedEvent = eventRow as unknown as SupabaseEventRow;
-  const { data: guestRows } = await supabase
-    .from('guests')
-    .select(PUBLIC_GUEST_COLUMNS)
-    .eq('event_id', typedEvent.id)
-    .order('created_at', { ascending: false });
+  const { data: guestRows } = await runAdaptiveEventSelect<unknown>(
+    PUBLIC_GUEST_COLUMNS,
+    'created_at',
+    (cols, orderCol) => {
+      let query = sb.from('guests').select(cols).eq('event_id', typedEvent.id);
+      if (orderCol) query = query.order(orderCol, { ascending: false });
+      return query;
+    }
+  );
 
   const rsvps: RsvpEntry[] = Array.isArray(guestRows)
     ? (guestRows as SupabaseGuestRow[])
@@ -413,6 +424,37 @@ export async function fetchLivePublicEventBySlug(
     invitation: mapEventRowToInvitation(typedEvent, availableThemes),
     rsvps,
   };
+}
+
+export async function fetchRecentRsvpsFromSupabase(
+  slugByEventId: Map<string, string>
+): Promise<RsvpEntry[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const sb = supabase;
+  const { data: guestRows } = await runAdaptiveEventSelect<unknown>(
+    PUBLIC_GUEST_COLUMNS,
+    'created_at',
+    (cols, orderCol) => {
+      let query = sb.from('guests').select(cols).limit(200);
+      if (orderCol) query = query.order(orderCol, { ascending: false });
+      return query;
+    }
+  );
+
+  if (!Array.isArray(guestRows)) return [];
+  return (guestRows as SupabaseGuestRow[])
+    .filter(
+      (g) =>
+        Boolean(g.message?.trim()) ||
+        g.status === 'Hadir' ||
+        g.status === 'Tidak Hadir' ||
+        g.status === 'Masih Ragu'
+    )
+    .map((g) => {
+      const slug = g.invitation_slug || (g.event_id ? slugByEventId.get(g.event_id) : '') || '';
+      return mapGuestRowToRsvpEntry(g, slug);
+    })
+    .filter((entry) => Boolean(entry.invitationSlug));
 }
 
 async function insertGuestRowWithAdaptiveColumns(
@@ -431,53 +473,51 @@ async function insertGuestRowWithAdaptiveColumns(
   isPublicRsvp = false
 ): Promise<SupabaseGuestRow | null> {
   if (!supabase) return null;
+  const sb = supabase;
 
-  const primarySelect = isPublicRsvp
-    ? 'id, event_id, name, status, guest_count, message, sticker, created_at'
+  const initialPayload: Record<string, unknown> = {
+    event_id: payload.event_id,
+    ...(payload.invitation_slug ? { invitation_slug: payload.invitation_slug } : {}),
+    name: payload.name,
+    ...(payload.phone ? { phone: payload.phone } : {}),
+    ...(payload.guest_group ? { guest_group: payload.guest_group } : {}),
+    status: payload.status,
+    guest_count: payload.guest_count,
+    ...(payload.message !== undefined ? { message: payload.message } : {}),
+    ...(payload.sticker ? { sticker: payload.sticker } : {}),
+    checked_in: payload.checked_in,
+  };
+
+  const selectCols = isPublicRsvp
+    ? 'id, event_id, status, guest_count, message, created_at'
     : '*';
-  const fallbackSelect = isPublicRsvp
-    ? 'id, event_id, guest_name, status, guest_count, message, created_at'
-    : '*';
 
-  const primaryInsert = await supabase
-    .from('guests')
-    .insert([
-      {
-        event_id: payload.event_id,
-        name: payload.name,
-        ...(payload.phone ? { phone: payload.phone } : {}),
-        ...(payload.guest_group ? { guest_group: payload.guest_group } : {}),
-        status: payload.status,
-        guest_count: payload.guest_count,
-        ...(payload.message !== undefined ? { message: payload.message } : {}),
-        ...(payload.sticker ? { sticker: payload.sticker } : {}),
-        checked_in: payload.checked_in,
-      },
-    ])
-    .select(primarySelect)
-    .single();
+  const result = await runAdaptiveEventMutation<unknown>({
+    initialPayload,
+    aliasValues: {
+      guest_name: payload.name,
+      ...(payload.guest_group ? { group_name: payload.guest_group } : {}),
+    },
+    notNullDefaults: {
+      event_id: payload.event_id,
+      name: payload.name,
+      guest_name: payload.name,
+      status: payload.status,
+      guest_count: payload.guest_count,
+    },
+    requiredColumns: new Set(['event_id', 'status']),
+    executor: (mutPayload) =>
+      sb.from('guests').insert([mutPayload]).select(selectCols).single(),
+  });
 
-  if (!primaryInsert.error && primaryInsert.data) {
-    return primaryInsert.data as unknown as SupabaseGuestRow;
-  }
-
-  // Fallback for minimal schema variations (`guest_name` instead of `name`, without optional columns)
-  const fallbackInsert = await supabase
-    .from('guests')
-    .insert([
-      {
-        event_id: payload.event_id,
-        guest_name: payload.name,
-        status: payload.status,
-        guest_count: payload.guest_count,
-        message: payload.message ?? '',
-      },
-    ])
-    .select(fallbackSelect)
-    .single();
-
-  if (!fallbackInsert.error && fallbackInsert.data) {
-    return fallbackInsert.data as unknown as SupabaseGuestRow;
+  if (!result.error && result.data) {
+    const row = result.data as unknown as SupabaseGuestRow;
+    return {
+      ...row,
+      name: row.name || row.guest_name || payload.name,
+      sticker: row.sticker || payload.sticker,
+      invitation_slug: row.invitation_slug || payload.invitation_slug,
+    };
   }
 
   return null;
@@ -522,12 +562,40 @@ export async function submitGuestRsvpToSupabase(params: {
 
 export async function fetchClientEventForAuthUser(
   userId: string,
-  preferredSlug?: string
+  preferredSlug?: string,
+  userEmail?: string
 ): Promise<{ event: MockClientEvent; guests: MockClientGuest[] } | null> {
   if (!isSupabaseConfigured || !supabase || !userId) return null;
   const sb = supabase;
 
-  const { data: eventsData, error } = await runAdaptiveEventSelect<unknown>(
+  try {
+    const { data: sessionData } = await sb.auth.getSession();
+    const jwt = sessionData?.session?.access_token;
+    if (jwt) {
+      const qs = preferredSlug ? `?slug=${encodeURIComponent(preferredSlug)}` : '';
+      const res = await fetch(`/api/client/my-event${qs}`, {
+        headers: { Authorization: `Bearer ${jwt}` },
+      });
+      if (res.ok) {
+        const apiData = (await res.json().catch(() => null)) as {
+          event?: SupabaseEventRow;
+          guests?: SupabaseGuestRow[];
+        } | null;
+        if (apiData?.event) {
+          return {
+            event: mapEventRowToClientEvent(apiData.event),
+            guests: Array.isArray(apiData.guests)
+              ? apiData.guests.map(mapGuestRowToClientGuest)
+              : [],
+          };
+        }
+      }
+    }
+  } catch {
+    // Fallback to direct Supabase query
+  }
+
+  let { data: eventsData, error } = await runAdaptiveEventSelect<unknown>(
     CLIENT_EVENT_COLUMNS,
     'created_at',
     (cols, orderCol) => {
@@ -539,6 +607,25 @@ export async function fetchClientEventForAuthUser(
     }
   );
 
+  const cleanEmail = userEmail?.trim();
+  if ((!Array.isArray(eventsData) || eventsData.length === 0) && cleanEmail) {
+    const emailRes = await runAdaptiveEventSelect<unknown>(
+      CLIENT_EVENT_COLUMNS,
+      'created_at',
+      (cols, orderCol) => {
+        let query = sb.from('events').select(cols).ilike('client_email', cleanEmail);
+        if (orderCol) {
+          query = query.order(orderCol, { ascending: false });
+        }
+        return query;
+      }
+    );
+    if (!emailRes.error && Array.isArray(emailRes.data) && emailRes.data.length > 0) {
+      eventsData = emailRes.data;
+      error = null;
+    }
+  }
+
   if (error || !Array.isArray(eventsData) || eventsData.length === 0) return null;
 
   const typedEvents = eventsData as unknown as SupabaseEventRow[];
@@ -546,11 +633,15 @@ export async function fetchClientEventForAuthUser(
     (preferredSlug ? typedEvents.find((e) => e.slug === preferredSlug) : undefined) ??
     typedEvents[0];
 
-  const { data: guestRows } = await supabase
-    .from('guests')
-    .select('*')
-    .eq('event_id', chosen.id)
-    .order('created_at', { ascending: false });
+  const { data: guestRows } = await runAdaptiveEventSelect<unknown>(
+    '*',
+    'created_at',
+    (cols, orderCol) => {
+      let gq = sb.from('guests').select(cols).eq('event_id', chosen.id);
+      if (orderCol) gq = gq.order(orderCol, { ascending: false });
+      return gq;
+    }
+  );
 
   return {
     event: mapEventRowToClientEvent(chosen),
@@ -665,13 +756,159 @@ export async function clientSaveGalleryUrls(params: {
   if (!isSupabaseConfigured || !supabase) {
     return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
   }
+  const sb = supabase;
 
-  const { error } = await supabase
+  const { error } = await runAdaptiveEventMutation<unknown>({
+    initialPayload: { gallery_urls: params.photos, updated_at: new Date().toISOString() },
+    requiredColumns: new Set(['gallery_urls']),
+    executor: (payload) => sb.from('events').update(payload).eq('id', params.eventId),
+  });
+
+  return error ? { ok: false, error: error.message || 'Gagal menyimpan galeri ke Supabase.' } : { ok: true };
+}
+
+export async function clientSaveEventSettingsRemote(params: {
+  eventId: string;
+  prefs: ClientThemePrefs;
+  clientToken?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.clientToken) {
+    headers.Authorization = `Bearer ${params.clientToken}`;
+  } else if (supabase) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const jwt = data?.session?.access_token;
+      if (jwt) headers.Authorization = `Bearer ${jwt}`;
+    } catch {
+      // ignore
+    }
+  }
+
+  if (headers.Authorization) {
+    try {
+      const res = await fetch('/api/client/event/settings', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ eventId: params.eventId, prefs: params.prefs }),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (res.ok && data?.ok) return { ok: true };
+      if (!data?.error || res.status === 404) {
+        // fallback below if route unavailable
+      } else if (params.clientToken) {
+        return { ok: false, error: data.error };
+      }
+    } catch {
+      if (params.clientToken) {
+        return { ok: false, error: 'Gagal menyimpan pengaturan tema ke server.' };
+      }
+    }
+  }
+
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
+  const sb = supabase;
+
+  const { data: existingRow } = await sb
     .from('events')
-    .update({ gallery_urls: params.photos, updated_at: new Date().toISOString() })
-    .eq('id', params.eventId);
+    .select('id, invitation_data')
+    .eq('id', params.eventId)
+    .maybeSingle();
 
-  return error ? { ok: false, error: error.message } : { ok: true };
+  const existingData =
+    (existingRow as { invitation_data?: Partial<Invitation> | null } | null)?.invitation_data ?? {};
+  const nextInvitationData = {
+    ...existingData,
+    music: {
+      ...(existingData.music ?? {}),
+      ...(params.prefs.musicPreset ? { preset: params.prefs.musicPreset } : {}),
+    },
+    features: {
+      ...(existingData.features ?? {}),
+      ...(params.prefs.accentColor ? { accentColor: params.prefs.accentColor } : {}),
+      ...(params.prefs.fontId ? { fontId: params.prefs.fontId } : {}),
+      ...(params.prefs.enableAutoScroll !== undefined
+        ? { enableAutoScroll: params.prefs.enableAutoScroll }
+        : {}),
+      ...(params.prefs.autoScrollSpeed ? { autoScrollSpeed: params.prefs.autoScrollSpeed } : {}),
+      ...(params.prefs.showShareButton !== undefined
+        ? { showShareButton: params.prefs.showShareButton }
+        : {}),
+      ...(params.prefs.shareMessageTemplate !== undefined
+        ? { shareMessageTemplate: params.prefs.shareMessageTemplate }
+        : {}),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+
+  const { error } = await runAdaptiveEventMutation<unknown>({
+    initialPayload: { invitation_data: nextInvitationData, updated_at: new Date().toISOString() },
+    requiredColumns: new Set(['invitation_data']),
+    executor: (payload) => sb.from('events').update(payload).eq('id', params.eventId),
+  });
+
+  return error ? { ok: false, error: error.message || 'Gagal menyimpan pengaturan tema ke Supabase.' } : { ok: true };
+}
+
+export async function fetchKelolaEventRemote(
+  slug: string,
+  accessKey: string,
+  availableThemes?: Array<{ id: string; name: string }>
+): Promise<{ ok: boolean; invitation?: Invitation; rsvps?: RsvpEntry[]; error?: string }> {
+  try {
+    const res = await fetch(
+      `/api/client/kelola/event?slug=${encodeURIComponent(slug)}&key=${encodeURIComponent(accessKey)}`
+    );
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      event?: SupabaseEventRow;
+      guests?: SupabaseGuestRow[];
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.event) {
+      return { ok: false, error: data?.error || 'Gagal memuat dashboard klien.' };
+    }
+    const rsvps = Array.isArray(data.guests)
+      ? data.guests
+          .filter(
+            (g) =>
+              Boolean(g.message?.trim()) ||
+              g.status === 'Hadir' ||
+              g.status === 'Tidak Hadir' ||
+              g.status === 'Masih Ragu'
+          )
+          .map((g) => mapGuestRowToRsvpEntry(g, data.event!.slug))
+      : [];
+    return {
+      ok: true,
+      invitation: mapEventRowToInvitation(data.event, availableThemes),
+      rsvps,
+    };
+  } catch {
+    return { ok: false, error: 'Gagal terhubung ke server dashboard klien.' };
+  }
+}
+
+export async function saveKelolaInvitationRemote(
+  slug: string,
+  accessKey: string,
+  invitation: Invitation
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/client/kelola/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug, key: accessKey, invitation }),
+    });
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    return res.ok && data?.ok
+      ? { ok: true }
+      : { ok: false, error: data?.error || 'Gagal menyimpan perubahan dashboard klien.' };
+  } catch {
+    return { ok: false, error: 'Gagal terhubung ke server untuk menyimpan.' };
+  }
 }
 
 export async function clientCreateGuestRemote(params: {
@@ -759,6 +996,7 @@ export async function clientUpdateGuestRemote(params: {
   if (!isSupabaseConfigured || !supabase) {
     return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
   }
+  const sb = supabase;
 
   const updateBody: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
@@ -768,13 +1006,20 @@ export async function clientUpdateGuestRemote(params: {
   if (params.patch.checkedIn !== undefined) updateBody.checked_in = params.patch.checkedIn;
   if (params.patch.checkedInAt !== undefined) updateBody.checked_in_at = params.patch.checkedInAt;
 
-  const { error } = await supabase
-    .from('guests')
-    .update(updateBody)
-    .eq('id', params.guestId)
-    .eq('event_id', params.eventId);
+  const { error } = await runAdaptiveEventMutation<unknown>({
+    initialPayload: updateBody,
+    requiredColumns: new Set(),
+    executor: (payload) =>
+      Object.keys(payload).length === 0
+        ? Promise.resolve({ data: null, error: null })
+        : sb
+            .from('guests')
+            .update(payload)
+            .eq('id', params.guestId)
+            .eq('event_id', params.eventId),
+  });
 
-  return error ? { ok: false, error: error.message } : { ok: true };
+  return error ? { ok: false, error: error.message || 'Gagal memperbarui tamu di Supabase.' } : { ok: true };
 }
 
 export async function clientDeleteGuestRemote(params: {
@@ -857,6 +1102,7 @@ async function getOptionalOwnerAuthHeaders(withJson = false): Promise<Record<str
 export async function fetchOwnerConsoleData(): Promise<{
   events: SupabaseEventRow[];
   orders: OrderItem[];
+  error?: string;
 }> {
   let apiOrders: OrderItem[] | null = null;
   try {
@@ -885,13 +1131,22 @@ export async function fetchOwnerConsoleData(): Promise<{
       return query;
     }),
     apiOrders
-      ? Promise.resolve({ data: apiOrders })
-      : sb.from('orders').select('*').order('created_at', { ascending: false }),
+      ? Promise.resolve({ data: apiOrders, error: null })
+      : runAdaptiveEventSelect<unknown>('*', 'created_at', (cols, orderCol) => {
+          let query = sb.from('orders').select(cols);
+          if (orderCol) {
+            query = query.order(orderCol, { ascending: false });
+          }
+          return query;
+        }),
   ]);
+
+  const combinedErr = eventsRes.error?.message || (ordersRes as { error?: { message?: string } | null }).error?.message;
 
   return {
     events: Array.isArray(eventsRes.data) ? (eventsRes.data as SupabaseEventRow[]) : [],
     orders: Array.isArray(ordersRes.data) ? (ordersRes.data as OrderItem[]) : (apiOrders ?? []),
+    ...(combinedErr ? { error: combinedErr } : {}),
   };
 }
 
@@ -908,18 +1163,23 @@ export async function ownerUpdateEventRow(
   if (!isSupabaseConfigured || !supabase) {
     return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
   }
+  const sb = supabase;
 
-  const { error } = await supabase
-    .from('events')
-    .update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', eventId);
+  const { error } = await runAdaptiveEventMutation<unknown>({
+    initialPayload: { ...patch, updated_at: new Date().toISOString() },
+    requiredColumns: new Set(),
+    executor: (payload) =>
+      Object.keys(payload).length === 0
+        ? Promise.resolve({ data: null, error: null })
+        : sb.from('events').update(payload).eq('id', eventId),
+  });
 
   if (error) {
-    const msg = error.message.toLowerCase();
+    const msg = (error.message || '').toLowerCase();
     if (msg.includes('column') && (msg.includes('payment_method') || msg.includes('payment_status'))) {
       return { ok: true, columnMissing: true };
     }
-    return { ok: false, error: error.message };
+    return { ok: false, error: error.message || 'Gagal memperbarui event di Supabase.' };
   }
 
   return { ok: true };
@@ -949,7 +1209,9 @@ export async function ownerManageEventTokenViaApi(
       ok?: boolean;
       unconfigured?: boolean;
       tokenEnabled?: boolean;
+      token_enabled?: boolean;
       accessToken?: string;
+      access_token?: string;
       error?: string;
     } | null;
 
@@ -961,10 +1223,23 @@ export async function ownerManageEventTokenViaApi(
       };
     }
 
+    const resolvedEnabled =
+      typeof data?.tokenEnabled === 'boolean'
+        ? data.tokenEnabled
+        : typeof data?.token_enabled === 'boolean'
+        ? data.token_enabled
+        : undefined;
+    const resolvedToken =
+      typeof data?.accessToken === 'string'
+        ? data.accessToken
+        : typeof data?.access_token === 'string'
+        ? data.access_token
+        : undefined;
+
     return {
       ok: true,
-      tokenEnabled: typeof data?.tokenEnabled === 'boolean' ? data.tokenEnabled : undefined,
-      accessToken: typeof data?.accessToken === 'string' ? data.accessToken : undefined,
+      tokenEnabled: resolvedEnabled,
+      accessToken: resolvedToken,
     };
   } catch {
     return { ok: false, error: 'Gagal menghubungi server untuk mengelola Magic Link.' };

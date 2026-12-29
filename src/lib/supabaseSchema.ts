@@ -19,6 +19,10 @@ const COLUMN_ALIASES: Record<string, string> = {
   package_name: 'package_tier',
   theme_id: 'theme_name',
   theme_name: 'theme_id',
+  name: 'guest_name',
+  guest_name: 'name',
+  guest_group: 'group_name',
+  group_name: 'guest_group',
 };
 
 const CRITICAL_SITE_CONFIG_COLUMNS = new Set(['slug', 'invitation_data']);

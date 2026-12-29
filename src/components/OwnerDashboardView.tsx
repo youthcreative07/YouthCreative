@@ -73,7 +73,7 @@ interface OwnerDashboardViewProps {
   onNavigateClientAdmin: (slug: string) => void;
   onNavigateAdminPanel?: () => void;
   catalogThemes?: MockCatalogThemeItem[];
-  onToggleCatalogTheme?: (themeId: string) => void;
+  onToggleCatalogTheme?: (themeId: string) => boolean | void | Promise<boolean | void>;
   siteContent?: SiteContent;
   onSaveSiteContent?: (content: SiteContent) => boolean | void | Promise<boolean | void>;
 }
@@ -147,6 +147,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   );
   const [rawSupabaseOrders, setRawSupabaseOrders] = useState<OrderItem[]>([]);
   const [dataLoading, setDataLoading] = useState<boolean>(false);
+  const [dataError, setDataError] = useState<string>('');
 
   const [internalCatalogThemes, setInternalCatalogThemes] = useState<MockCatalogThemeItem[]>(
     INITIAL_CATALOG_THEMES
@@ -157,15 +158,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const loadOwnerWorkspace = useCallback(async () => {
     if (!isSupabaseConfigured) return;
     setDataLoading(true);
+    setDataError('');
     try {
-      const { events, orders: dbOrders } = await fetchOwnerConsoleData();
+      const { events, orders: dbOrders, error } = await fetchOwnerConsoleData();
+      if (error) {
+        setDataError(error);
+      }
       setRawSupabaseOrders(dbOrders);
       const mappedEvents: PipelineOrderRow[] = events.map((ev) => {
+        const eventCouple = (ev.couple_title || ev.couple_names || '').toLowerCase();
         const linked = dbOrders.find(
           (ord) =>
             (ev.order_code && ord.id === ev.order_code) ||
-            (ev.couple_title &&
-              ord.nama_klien?.toLowerCase() === ev.couple_title.toLowerCase())
+            (eventCouple && ord.nama_klien?.toLowerCase() === eventCouple)
         );
         return mapEventRowToPipelineOrder(ev, linked) as PipelineOrderRow;
       });
@@ -266,6 +271,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     const pendingAmount = pendingList.reduce((sum, o) => sum + o.amount, 0);
     const avg = orders.length > 0 ? Math.round(orders.reduce((s, o) => s + o.amount, 0) / orders.length) : 0;
 
+    const packageCounts = new Map<string, number>();
+    for (const o of orders) {
+      const slot = resolvePackageSlot(o.packageName, effectiveSiteContent.pricing);
+      const pkgLabel = getPackageDisplayNameForSlot(slot, effectiveSiteContent.pricing).name || o.packageName;
+      packageCounts.set(pkgLabel, (packageCounts.get(pkgLabel) || 0) + 1);
+    }
+    let resolvedTopPackage = 'Belum ada pesanan';
+    if (packageCounts.size > 0 && orders.length > 0) {
+      const [topName, topCount] = Array.from(packageCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+      const pct = Math.round((topCount / orders.length) * 100);
+      resolvedTopPackage = `${topName} (Terpopuler - ${pct}%)`;
+    }
+
     return {
       monthlyRevenue: paidTotal,
       monthlyRevenueFormatted: formatRupiah(paidTotal),
@@ -276,17 +294,20 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       pendingPaymentAmountFormatted: formatRupiah(pendingAmount),
       averageOrderValue: avg,
       averageOrderValueFormatted: formatRupiah(avg),
-      topPackage: MOCK_OWNER_KPI.topPackage,
+      topPackage: resolvedTopPackage,
     };
-  }, [orders, rawSupabaseOrders]);
+  }, [orders, rawSupabaseOrders, effectiveSiteContent.pricing]);
 
   const midPkgInfo = useMemo(
     () => getPackageDisplayNameForSlot('dalkom', effectiveSiteContent.pricing),
     [effectiveSiteContent.pricing]
   );
-  const topPkgName = midPkgInfo.active
-    ? `${midPkgInfo.name} (Best Seller - 62%)`
-    : 'Paket Terpopuler (62%)';
+  const topPkgName =
+    allowMockFallback
+      ? midPkgInfo.active
+        ? `${midPkgInfo.name} (Best Seller - 62%)`
+        : 'Paket Terpopuler (62%)'
+      : kpi.topPackage;
   const hasUnsavedPricingChanges = useMemo(
     () => JSON.stringify(pricingDraft) !== JSON.stringify(effectiveSiteContent.pricing),
     [pricingDraft, effectiveSiteContent.pricing]
@@ -452,17 +473,26 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
     showToast(`Metode pembayaran order diperbarui menjadi "${newPaymentMethod}".`);
   };
 
-  // Toggle theme visibility in catalog
-  const handleToggleThemeCatalog = (theme: MockCatalogThemeItem) => {
+  // Toggle theme visibility in catalog (persists to Supabase via onToggleCatalogTheme)
+  const handleToggleThemeCatalog = async (theme: MockCatalogThemeItem) => {
     const next = !theme.activeInCatalog;
     if (onToggleCatalogTheme) {
-      onToggleCatalogTheme(theme.id);
+      try {
+        const res = await onToggleCatalogTheme(theme.id);
+        if (res === false) {
+          showToast(`Gagal menyimpan status tema "${theme.name}" ke Supabase.`);
+          return;
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : `Gagal memperbarui status tema "${theme.name}".`);
+        return;
+      }
     } else {
       setInternalCatalogThemes((prev) =>
         prev.map((t) => (t.id === theme.id ? { ...t, activeInCatalog: next } : t))
       );
     }
-    showToast(`Tema "${theme.name}" sekarang ${next ? 'Aktif' : 'Nonaktif'} di katalog.`);
+    showToast(`Tema "${theme.name}" sekarang ${next ? 'Aktif' : 'Nonaktif'} di katalog (tersimpan).`);
   };
 
   // Toggle magic token active state (prefers server-side owner endpoint so revocation is immediate)
@@ -663,20 +693,36 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   }
 
   if (requireOwnerAuth && ownerAuth.authenticated && !ownerAuth.isOwner) {
+    const sqlHint = `UPDATE public.profiles SET role = 'owner' WHERE email = '${(ownerAuth.email || 'admin@studio.com').replace(/'/g, "''")}';`;
     return (
       <div className="min-h-[100dvh] yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm yc-elevated-card bg-white border border-[#DCE5F4] rounded-2xl p-7 text-center space-y-4">
+        <div className="w-full max-w-md yc-elevated-card bg-white border border-[#DCE5F4] rounded-2xl p-7 text-center space-y-4">
           <div className="w-11 h-11 mx-auto rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center">
             <ShieldAlert className="w-5 h-5 text-rose-600" />
           </div>
           <div className="space-y-1.5">
             <h1 className="text-lg font-bold text-[#0F1B3D]">Akses Terbatas</h1>
             <p className="text-xs text-[#52607D] leading-relaxed">
-              Akun <span className="text-[#0F1B3D] font-mono">{ownerAuth.email}</span> tidak memiliki peran{' '}
-              <code className="text-[#192D73]">owner</code> pada tabel profiles.
+              Akun <span className="text-[#0F1B3D] font-mono">{ownerAuth.email}</span> belum memiliki peran{' '}
+              <code className="text-[#192D73]">owner</code> pada tabel <code>profiles</code> di Supabase.
             </p>
+            <div className="mt-2 p-2.5 rounded-lg bg-[#F8FAFC] border border-[#DCE5F4] text-left">
+              <p className="text-[10px] font-medium text-[#52607D] mb-1">
+                Jalankan SQL ini di Supabase SQL Editor untuk mengaktifkan Owner:
+              </p>
+              <code className="block text-[10px] font-mono-data text-[#192D73] break-all select-all">
+                {sqlHint}
+              </code>
+            </div>
           </div>
           <div className="flex flex-col gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => void copyToClipboard(sqlHint, 'Query SQL owner disalin!')}
+              className="w-full py-2 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] hover:bg-[#DCE5F4]/60 text-xs font-semibold text-[#192D73] cursor-pointer transition-colors"
+            >
+              Salin Query SQL Owner
+            </button>
             <button
               type="button"
               onClick={handleOwnerLogout}
@@ -777,6 +823,25 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
       {/* Main Body */}
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-8">
+        {dataError && (
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-800">
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <div>
+                <p className="font-semibold">Sinkronisasi database Supabase mengalami kendala</p>
+                <p className="text-rose-700 mt-0.5">{dataError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadOwnerWorkspace()}
+              className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 font-semibold hover:bg-rose-100 cursor-pointer shrink-0"
+            >
+              Coba Muat Ulang
+            </button>
+          </div>
+        )}
+
         {/* Section 1: 4 Top KPI Cards */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
