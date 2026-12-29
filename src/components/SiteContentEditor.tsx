@@ -2518,122 +2518,37 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                         />
                       </div>
-                      {(() => {
-                        const calc = resolvePackagePricing(pkg);
-                        const promoPresets = [0, 10, 20, 25, 30, 50];
-                        return (
-                          <div className="rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] p-3.5 space-y-2.5">
-                            <div className="grid grid-cols-5 gap-2">
-                              <div className="col-span-3 space-y-1">
-                                <label className="block text-[11px] font-medium text-[#0F1B3D]">
-                                  Harga Normal (Rp)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={calc.normalPrice || ''}
-                                  onChange={(e) => {
-                                    const nextNormal = Math.max(0, Number(e.target.value) || 0);
-                                    updatePkg(
-                                      applyPackageNormalPriceAndDiscount(
-                                        pkg,
-                                        nextNormal,
-                                        calc.discountPercent
-                                      )
-                                    );
-                                  }}
-                                  placeholder="Contoh: 150000"
-                                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D]"
-                                />
-                              </div>
-                              <div className="col-span-2 space-y-1">
-                                <label className="block text-[11px] font-medium text-[#192D73]">
-                                  Promo (%)
-                                </label>
-                                <div className="relative">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={99}
-                                    value={calc.discountPercent}
-                                    onChange={(e) => {
-                                      const nextPct = clampDiscountPercent(e.target.value);
-                                      updatePkg(
-                                        applyPackageNormalPriceAndDiscount(
-                                          pkg,
-                                          calc.normalPrice,
-                                          nextPct
-                                        )
-                                      );
-                                    }}
-                                    className="w-full pl-2.5 pr-6 py-2 rounded-lg border border-[#2352C4]/40 bg-white text-sm font-mono-data font-semibold text-[#192D73]"
-                                  />
-                                  <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#2352C4]">
-                                    %
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap gap-1">
-                              {promoPresets.map((pct) => (
-                                <button
-                                  key={pct}
-                                  type="button"
-                                  onClick={() =>
-                                    updatePkg(
-                                      applyPackageNormalPriceAndDiscount(
-                                        pkg,
-                                        calc.normalPrice,
-                                        pct
-                                      )
-                                    )
-                                  }
-                                  className={`px-2 py-0.5 rounded text-[10px] font-medium border cursor-pointer transition-colors ${
-                                    calc.discountPercent === pct
-                                      ? 'bg-[#192D73] text-white border-[#192D73]'
-                                      : 'bg-white text-[#52607D] border-[#DCE5F4] hover:border-[#2352C4]/40'
-                                  }`}
-                                >
-                                  {pct === 0 ? '0%' : `${pct}%`}
-                                </button>
-                              ))}
-                            </div>
-
-                            <div className="rounded-lg bg-[#EEF3FB] border border-[#2352C4]/20 px-3 py-2 flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <p className="text-[10px] uppercase tracking-wider text-[#2352C4] font-semibold">
-                                  Harga Akhir (Otomatis)
-                                </p>
-                                <div className="flex items-baseline gap-2 flex-wrap">
-                                  <span className="text-base font-mono-data font-bold text-[#0F1B3D]">
-                                    {calc.normalPrice > 0 ? formatRupiahPlain(calc.finalPrice) : 'Rp 0'}
-                                  </span>
-                                  {calc.hasPromo && (
-                                    <span className="text-[11px] font-mono-data line-through text-[#52607D]">
-                                      {formatRupiahPlain(calc.normalPrice)}
-                                    </span>
-                                  )}
-                                </div>
-                                {calc.hasPromo ? (
-                                  <p className="text-[11px] text-[#192D73] font-medium">
-                                    Hemat {formatRupiahPlain(calc.savings)} ({calc.discountPercent}% off)
-                                  </p>
-                                ) : (
-                                  <p className="text-[11px] text-[#52607D]">
-                                    Tanpa diskon — tampil harga normal
-                                  </p>
-                                )}
-                              </div>
-                              {calc.hasPromo && (
-                                <span className="shrink-0 px-2 py-0.5 rounded-md bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white text-[11px] font-semibold">
-                                  -{calc.discountPercent}%
-                                </span>
-                              )}
-                            </div>
+                      <div className="rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] p-3.5 space-y-3">
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-medium text-[#0F1B3D]">
+                              Teks Harga / Harga Utama (Bebas Ketik)
+                            </label>
+                            <input
+                              type="text"
+                              value={pkg.priceLabel}
+                              onChange={(e) => updatePkg({ priceLabel: e.target.value })}
+                              placeholder="Cth: Rp 150.000 / 150rb"
+                              className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D]"
+                            />
                           </div>
-                        );
-                      })()}
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-medium text-[#52607D]">
+                              Harga Coret / Normal (Opsional)
+                            </label>
+                            <input
+                              type="text"
+                              value={pkg.normalPriceLabel ?? ''}
+                              onChange={(e) => updatePkg({ normalPriceLabel: e.target.value })}
+                              placeholder="Cth: Rp 250.000"
+                              className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#52607D]"
+                            />
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-[#52607D]">
+                          💡 Tips: Anda bebas mengetik format harga apa saja secara langsung sesuai keinginan.
+                        </p>
+                      </div>
                       <textarea
                         rows={2}
                         value={pkg.description}
