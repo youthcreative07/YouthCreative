@@ -224,13 +224,14 @@ export interface CustomFeaturePageViewProps {
   onOpenLightbox?: (url: string) => void;
 }
 
+import { parseTargetDateTime } from './themes/shared';
+
 function getCountdownParts(dateStr?: string, startTime?: string) {
-  const safeTime = startTime && /^\d{2}:\d{2}$/.test(startTime) ? startTime : '09:00';
-  const target = dateStr ? new Date(`${dateStr}T${safeTime}:00`).getTime() : NaN;
-  if (Number.isNaN(target) || target <= Date.now()) {
+  const target = parseTargetDateTime(dateStr, startTime);
+  const diff = target - Date.now();
+  if (diff <= 0) {
     return { days: 0, hours: 0, minutes: 0 };
   }
-  const diff = target - Date.now();
   return {
     days: Math.floor(diff / (1000 * 60 * 60 * 24)),
     hours: Math.floor((diff / (1000 * 60 * 60)) % 24),

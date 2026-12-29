@@ -48,12 +48,83 @@ export interface CountdownParts {
   isPast: boolean;
 }
 
-export function computeCountdown(dateStr: string, startTime: string): CountdownParts {
-  const safeTime = /^\d{2}:\d{2}$/.test(startTime) ? startTime : '09:00';
-  const target = new Date(`${dateStr}T${safeTime}:00`).getTime();
-  if (Number.isNaN(target)) {
-    return { days: 0, hours: 0, minutes: 0, seconds: 0, isPast: false };
+const INDONESIAN_MONTHS: Record<string, number> = {
+  januari: 0, jan: 0,
+  februari: 1, feb: 1,
+  maret: 2, mar: 2,
+  april: 3, apr: 3,
+  mei: 4, may: 4,
+  juni: 5, jun: 5,
+  juli: 6, jul: 6,
+  agustus: 7, aug: 7, agust: 7,
+  september: 8, sep: 8, sept: 8,
+  oktober: 9, okt: 9, oct: 9,
+  november: 10, nov: 10,
+  desember: 11, des: 11, dec: 11,
+};
+
+export function parseTargetDateTime(dateStr?: string, startTime?: string): number {
+  const safeTime = startTime && /^\d{2}:\d{2}$/.test(startTime) ? startTime : '09:00';
+  const [hours, minutes] = safeTime.split(':').map(Number);
+
+  if (!dateStr || typeof dateStr !== 'string') {
+    return Date.now() + 30 * 24 * 60 * 60 * 1000;
   }
+
+  const clean = dateStr.trim();
+
+  // Try standard ISO YYYY-MM-DD
+  const isoMatch = clean.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]) - 1;
+    const d = Number(isoMatch[3]);
+    const dt = new Date(y, m, d, hours || 9, minutes || 0, 0);
+    if (!Number.isNaN(dt.getTime())) return dt.getTime();
+  }
+
+  // Try DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = clean.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const m = Number(dmyMatch[2]) - 1;
+    const y = Number(dmyMatch[3]);
+    const dt = new Date(y, m, d, hours || 9, minutes || 0, 0);
+    if (!Number.isNaN(dt.getTime())) return dt.getTime();
+  }
+
+  // Try Indonesian format like "12 Juni 2027"
+  const parts = clean.toLowerCase().replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(Boolean);
+  let dayNum: number | null = null;
+  let monthNum: number | null = null;
+  let yearNum: number | null = null;
+
+  for (const part of parts) {
+    if (/^\d{1,2}$/.test(part)) {
+      const val = Number(part);
+      if (val > 31 && !yearNum) yearNum = val;
+      else if (val <= 31 && !dayNum) dayNum = val;
+    } else if (/^\d{4}$/.test(part)) {
+      yearNum = Number(part);
+    } else if (INDONESIAN_MONTHS[part] !== undefined) {
+      monthNum = INDONESIAN_MONTHS[part];
+    }
+  }
+
+  if (dayNum !== null && monthNum !== null && yearNum !== null) {
+    const dt = new Date(yearNum, monthNum, dayNum, hours || 9, minutes || 0, 0);
+    if (!Number.isNaN(dt.getTime())) return dt.getTime();
+  }
+
+  // Fallback to standard parse
+  const fallback = new Date(`${clean} ${safeTime}`).getTime();
+  if (!Number.isNaN(fallback)) return fallback;
+
+  return Date.now() + 30 * 24 * 60 * 60 * 1000;
+}
+
+export function computeCountdown(dateStr: string, startTime: string): CountdownParts {
+  const target = parseTargetDateTime(dateStr, startTime);
   const diff = target - Date.now();
   if (diff <= 0) {
     return { days: 0, hours: 0, minutes: 0, seconds: 0, isPast: true };

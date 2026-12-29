@@ -7,4 +7,9 @@
 .env*
 !.env.example
 /data/
+bun.lock
+bun.lockb
+pnpm-lock.yaml
+yarn.lock
+
 

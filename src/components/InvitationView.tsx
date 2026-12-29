@@ -67,6 +67,7 @@ import { ResilientImage } from './ResilientImage';
 import { renderOrnamentSvg, ThemeArtwork } from './ThemeArtwork';
 import { ScrollReveal, ScrollTransitionProvider } from './ScrollReveal';
 import { getThemeComponentById, isCoreThemeId } from './themes';
+import { parseTargetDateTime } from './themes/shared';
 import { hasRealCanvasOverrides } from './themes/themeRegistry';
 
 interface InvitationViewProps {
@@ -95,11 +96,7 @@ interface CountdownParts {
 }
 
 function getCountdown(dateStr: string, startTime: string): CountdownParts {
-  const safeTime = /^\d{2}:\d{2}$/.test(startTime) ? startTime : '09:00';
-  const target = new Date(`${dateStr}T${safeTime}:00`).getTime();
-  if (Number.isNaN(target)) {
-    return { days: 0, hours: 0, minutes: 0, seconds: 0, isPast: false };
-  }
+  const target = parseTargetDateTime(dateStr, startTime);
   const diff = target - Date.now();
   if (diff <= 0) {
     return { days: 0, hours: 0, minutes: 0, seconds: 0, isPast: true };
