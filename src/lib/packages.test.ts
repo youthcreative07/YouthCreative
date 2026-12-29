@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyPackageManualPromoPrice,
   applyPackageNormalPriceAndDiscount,
   resolvePackagePricing,
   resolvePackagesFromSiteContent,
+  resolveThemePricing,
+  togglePackagePromo,
   updatePricingSlotTitle,
 } from './packages';
 import type { SiteContent } from '../types';
@@ -104,4 +107,37 @@ test('applyPackageNormalPriceAndDiscount and updatePricingSlotTitle update packa
   assert.equal(renamed.sora.title, 'Starter Pro');
   assert.equal(renamed.sora.buttonLabel, 'Pilih Paket Starter Pro');
   assert.equal(renamed.comparisonHeadingSora, 'Starter Pro');
+});
+
+test('applyPackageManualPromoPrice and togglePackagePromo preserve exact promo values', () => {
+  const pricing = makeMinimalPricing();
+  const manual = applyPackageManualPromoPrice(pricing.dalkom, 200000, 149000);
+  assert.equal(manual.normalPrice, 200000);
+  assert.equal(manual.promoPrice, 149000);
+  assert.equal(manual.promoEnabled, true);
+  assert.equal(manual.priceLabel, 'Rp 149.000');
+  assert.equal(manual.normalPriceLabel, 'Rp 200.000');
+
+  const resolvedManual = resolvePackagePricing(manual);
+  assert.equal(resolvedManual.finalPrice, 149000);
+  assert.equal(resolvedManual.savings, 51000);
+  assert.equal(resolvedManual.discountPercent, 26);
+
+  const syncedTheme = resolveThemePricing(
+    { id: 'dalkom-sage', category: 'Dalkom', priceBasic: 200000, priceExclusive: 200000 },
+    { ...pricing, dalkom: manual }
+  );
+  assert.equal(syncedTheme.basic.finalPrice, 149000);
+  assert.equal(syncedTheme.hasPromo, true);
+
+  const promoOff = togglePackagePromo(manual, false);
+  assert.equal(promoOff.promoEnabled, false);
+  assert.equal(promoOff.priceLabel, 'Rp 200.000');
+  assert.equal(promoOff.normalPriceLabel, '');
+  assert.equal(resolvePackagePricing(promoOff).hasPromo, false);
+
+  const promoBackOn = togglePackagePromo(promoOff, true);
+  assert.equal(promoBackOn.promoEnabled, true);
+  assert.equal(promoBackOn.priceLabel, 'Rp 149.000');
+  assert.equal(promoBackOn.normalPriceLabel, 'Rp 200.000');
 });

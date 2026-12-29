@@ -583,6 +583,8 @@ export interface PricingPackageContent {
   normalPriceLabel?: string;
   normalPrice?: number;
   discountPercent?: number;
+  promoPrice?: number;
+  promoEnabled?: boolean;
   badge?: string;
   hanja?: string;
   description: string;

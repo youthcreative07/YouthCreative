@@ -82,11 +82,45 @@ export function resolvePackagePricing(
 ): DiscountCalculationResult & { priceLabel: string; normalPriceLabel: string } {
   const hasExplicitNormal = typeof pkg?.normalPrice === 'number' && pkg.normalPrice > 0;
   const hasExplicitPercent = typeof pkg?.discountPercent === 'number';
+  const hasExplicitPromoPrice = typeof pkg?.promoPrice === 'number' && pkg.promoPrice > 0;
+  const isPromoExplicitlyOff = pkg?.promoEnabled === false;
 
-  if (hasExplicitNormal || hasExplicitPercent) {
+  if (hasExplicitNormal || hasExplicitPercent || hasExplicitPromoPrice || isPromoExplicitlyOff) {
     const baseNormal = hasExplicitNormal
       ? Math.round(pkg!.normalPrice!)
       : parseRupiahAmount(pkg?.normalPriceLabel) || parseRupiahAmount(pkg?.priceLabel);
+
+    if (isPromoExplicitlyOff) {
+      return {
+        normalPrice: baseNormal,
+        discountPercent: 0,
+        finalPrice: baseNormal,
+        savings: 0,
+        hasPromo: false,
+        priceLabel: baseNormal > 0 ? formatRupiahPlain(baseNormal) : (pkg?.priceLabel ?? ''),
+        normalPriceLabel: '',
+      };
+    }
+
+    if (
+      hasExplicitPromoPrice &&
+      baseNormal > 0 &&
+      Math.round(pkg!.promoPrice!) < baseNormal
+    ) {
+      const exactFinal = Math.round(pkg!.promoPrice!);
+      const savings = baseNormal - exactFinal;
+      const pct = clampDiscountPercent((savings / baseNormal) * 100);
+      return {
+        normalPrice: baseNormal,
+        discountPercent: pct,
+        finalPrice: exactFinal,
+        savings,
+        hasPromo: true,
+        priceLabel: formatRupiahPlain(exactFinal),
+        normalPriceLabel: formatRupiahPlain(baseNormal),
+      };
+    }
+
     const calc = calculateDiscountedPrice(baseNormal, pkg?.discountPercent ?? 0);
     return {
       ...calc,
@@ -133,9 +167,89 @@ export function applyPackageNormalPriceAndDiscount(
     ...pkg,
     normalPrice: calc.normalPrice,
     discountPercent: calc.discountPercent,
+    promoPrice: undefined,
+    promoEnabled: calc.hasPromo,
     priceLabel: calc.normalPrice > 0 ? formatRupiahPlain(calc.finalPrice) : '',
     normalPriceLabel: calc.hasPromo ? formatRupiahPlain(calc.normalPrice) : '',
   };
+}
+
+export function applyPackageManualPromoPrice(
+  pkg: PricingPackageContent,
+  rawNormalPrice: number | string,
+  rawPromoPrice: number | string
+): PricingPackageContent {
+  const normalPrice = parseRupiahAmount(rawNormalPrice);
+  const promoPrice = parseRupiahAmount(rawPromoPrice);
+
+  if (normalPrice <= 0) {
+    return {
+      ...pkg,
+      normalPrice: 0,
+      discountPercent: 0,
+      promoPrice: undefined,
+      promoEnabled: false,
+      priceLabel: '',
+      normalPriceLabel: '',
+    };
+  }
+
+  if (promoPrice <= 0 || promoPrice >= normalPrice) {
+    return {
+      ...pkg,
+      normalPrice,
+      discountPercent: 0,
+      promoPrice: undefined,
+      promoEnabled: true,
+      priceLabel: formatRupiahPlain(normalPrice),
+      normalPriceLabel: '',
+    };
+  }
+
+  const savings = normalPrice - promoPrice;
+  const pct = clampDiscountPercent((savings / normalPrice) * 100);
+  return {
+    ...pkg,
+    normalPrice,
+    discountPercent: pct,
+    promoPrice,
+    promoEnabled: true,
+    priceLabel: formatRupiahPlain(promoPrice),
+    normalPriceLabel: formatRupiahPlain(normalPrice),
+  };
+}
+
+export function togglePackagePromo(
+  pkg: PricingPackageContent,
+  enabled: boolean
+): PricingPackageContent {
+  const current = resolvePackagePricing({ ...pkg, promoEnabled: true });
+  const baseNormal =
+    current.normalPrice > 0
+      ? current.normalPrice
+      : parseRupiahAmount(pkg.normalPriceLabel) || parseRupiahAmount(pkg.priceLabel);
+
+  if (!enabled) {
+    return {
+      ...pkg,
+      normalPrice: baseNormal,
+      promoEnabled: false,
+      priceLabel: baseNormal > 0 ? formatRupiahPlain(baseNormal) : pkg.priceLabel,
+      normalPriceLabel: '',
+    };
+  }
+
+  const nextPct =
+    pkg.discountPercent && pkg.discountPercent > 0
+      ? clampDiscountPercent(pkg.discountPercent)
+      : current.discountPercent > 0
+        ? current.discountPercent
+        : 20;
+
+  if (pkg.promoPrice && pkg.promoPrice > 0 && baseNormal > pkg.promoPrice) {
+    return applyPackageManualPromoPrice(pkg, baseNormal, pkg.promoPrice);
+  }
+  return applyPackageNormalPriceAndDiscount(pkg, baseNormal, nextPct);
 }
 
 export function resolveThemePricing(
@@ -159,10 +273,19 @@ export function resolveThemePricing(
     if (pkg) {
       const pkgCalc = resolvePackagePricing(pkg);
       if (pkgCalc.normalPrice > 0) {
-        const syncedBasic = calculateDiscountedPrice(pkgCalc.normalPrice, pkgCalc.discountPercent);
+        const syncedBasic: DiscountCalculationResult = {
+          normalPrice: pkgCalc.normalPrice,
+          discountPercent: pkgCalc.discountPercent,
+          finalPrice: pkgCalc.finalPrice,
+          savings: pkgCalc.savings,
+          hasPromo: pkgCalc.hasPromo,
+        };
         const exclusiveBase =
           theme.priceExclusive > pkgCalc.normalPrice ? theme.priceExclusive : pkgCalc.normalPrice;
-        const syncedExclusive = calculateDiscountedPrice(exclusiveBase, pkgCalc.discountPercent);
+        const syncedExclusive: DiscountCalculationResult =
+          exclusiveBase === pkgCalc.normalPrice
+            ? syncedBasic
+            : calculateDiscountedPrice(exclusiveBase, pkgCalc.discountPercent);
         return {
           discountPercent: pkgCalc.discountPercent,
           hasPromo: syncedBasic.hasPromo || syncedExclusive.hasPromo,

@@ -33,12 +33,15 @@ import {
 import { uploadStudioImageWithFallback } from '../lib/cloudinary';
 import { slugify } from '../lib/storage';
 import {
+  applyPackageManualPromoPrice,
   applyPackageNormalPriceAndDiscount,
   clampDiscountPercent,
   formatRupiahPlain,
   isPackageSlotActive,
+  parseRupiahAmount,
   resolvePackagePricing,
   resolveThemePricing,
+  togglePackagePromo,
   updatePricingSlotTitle,
   type PackageSlotKey,
 } from '../lib/packages';
@@ -1938,13 +1941,18 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         <div className="relative">
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={0}
                             max={99}
-                            value={editingTheme.discountPercent ?? 0}
+                            value={(editingTheme.discountPercent ?? 0) > 0 ? editingTheme.discountPercent : ''}
+                            placeholder="0"
                             onChange={(e) =>
                               setEditingTheme({
                                 ...editingTheme,
-                                discountPercent: clampDiscountPercent(e.target.value),
+                                discountPercent:
+                                  e.target.value === ''
+                                    ? 0
+                                    : clampDiscountPercent(e.target.value),
                               })
                             }
                             className="w-full pl-3 pr-7 py-2 rounded-lg border border-[#2352C4]/40 bg-white text-sm font-mono-data text-[#192D73] font-semibold"
@@ -2480,49 +2488,211 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                         />
                       </div>
-                      <div className="rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] p-3.5 space-y-3">
-                        <div className="grid sm:grid-cols-2 gap-3">
-                          <div className="space-y-1">
-                            <label className="block text-[11px] font-medium text-[#0F1B3D]">
-                              Teks Harga / Harga Utama (Bebas Ketik)
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.priceLabel}
-                              onChange={(e) =>
-                                updatePkg({
-                                  priceLabel: e.target.value,
-                                  normalPrice: undefined,
-                                  discountPercent: undefined,
-                                })
-                              }
-                              placeholder="Cth: Rp 150.000 / 150rb"
-                              className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D]"
-                            />
+                      {(() => {
+                        const resolved = resolvePackagePricing(pkg);
+                        const isPromoOn =
+                          pkg.promoEnabled === true ||
+                          (pkg.promoEnabled !== false && (resolved.hasPromo || resolved.discountPercent > 0));
+                        const baseNormal = resolved.normalPrice;
+                        const activeDiscount = isPromoOn ? resolved.discountPercent : 0;
+
+                        return (
+                          <div className="rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] p-3.5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#0F1B3D]">
+                                Kalkulator Harga &amp; Promo
+                              </span>
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={isPromoOn}
+                                onClick={() => {
+                                  const next = togglePackagePromo(pkg, !isPromoOn);
+                                  setDraft({
+                                    ...draft,
+                                    pricing: { ...draft.pricing, [tier]: next },
+                                  });
+                                }}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition cursor-pointer ${
+                                  isPromoOn
+                                    ? 'bg-[#192D73] border-[#192D73] text-white'
+                                    : 'bg-white border-[#DCE5F4] text-[#52607D] hover:text-[#0F1B3D]'
+                                }`}
+                              >
+                                <span
+                                  className={`w-2 h-2 rounded-full ${
+                                    isPromoOn ? 'bg-emerald-300' : 'bg-[#CBD5E1]'
+                                  }`}
+                                />
+                                {isPromoOn ? 'Promo Aktif' : 'Promo Nonaktif'}
+                              </button>
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="block text-[11px] font-medium text-[#0F1B3D]">
+                                Harga Asli / Normal (Rp)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                step={1000}
+                                value={baseNormal > 0 ? baseNormal : ''}
+                                onChange={(e) => {
+                                  const nextNormal = parseRupiahAmount(e.target.value);
+                                  const next = isPromoOn
+                                    ? applyPackageNormalPriceAndDiscount(
+                                        pkg,
+                                        nextNormal,
+                                        activeDiscount
+                                      )
+                                    : {
+                                        ...pkg,
+                                        normalPrice: nextNormal,
+                                        promoEnabled: false,
+                                        priceLabel:
+                                          nextNormal > 0 ? formatRupiahPlain(nextNormal) : '',
+                                        normalPriceLabel: '',
+                                      };
+                                  setDraft({
+                                    ...draft,
+                                    pricing: { ...draft.pricing, [tier]: next },
+                                  });
+                                }}
+                                placeholder="Cth: 199000"
+                                className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D]"
+                              />
+                            </div>
+
+                            {isPromoOn && (
+                              <div className="space-y-2.5 pt-2 border-t border-[#DCE5F4]">
+                                <div className="grid sm:grid-cols-2 gap-3">
+                                  <div className="space-y-1">
+                                    <label className="block text-[11px] font-medium text-[#192D73]">
+                                      Diskon (%)
+                                    </label>
+                                    <div className="relative">
+                                      <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={0}
+                                        max={99}
+                                        value={activeDiscount > 0 ? activeDiscount : ''}
+                                        onChange={(e) => {
+                                          const pct =
+                                            e.target.value === ''
+                                              ? 0
+                                              : clampDiscountPercent(e.target.value);
+                                          const next = applyPackageNormalPriceAndDiscount(
+                                            pkg,
+                                            baseNormal,
+                                            pct
+                                          );
+                                          setDraft({
+                                            ...draft,
+                                            pricing: {
+                                              ...draft.pricing,
+                                              [tier]: { ...next, promoEnabled: true },
+                                            },
+                                          });
+                                        }}
+                                        placeholder="0"
+                                        className="w-full pl-3 pr-7 py-2 rounded-lg border border-[#2352C4]/40 bg-white text-sm font-mono-data font-semibold text-[#192D73]"
+                                      />
+                                      <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#2352C4]">
+                                        %
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label className="block text-[11px] font-medium text-[#0F1B3D]">
+                                      Harga Promo (Rp) — Otomatis / Manual
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={1000}
+                                      value={resolved.finalPrice > 0 ? resolved.finalPrice : ''}
+                                      onChange={(e) => {
+                                        const manualPromo = parseRupiahAmount(e.target.value);
+                                        const next = applyPackageManualPromoPrice(
+                                          pkg,
+                                          baseNormal,
+                                          manualPromo
+                                        );
+                                        setDraft({
+                                          ...draft,
+                                          pricing: { ...draft.pricing, [tier]: next },
+                                        });
+                                      }}
+                                      placeholder="Terhitung otomatis"
+                                      className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data font-semibold text-[#192D73]"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {[10, 20, 30, 50].map((presetPct) => (
+                                    <button
+                                      key={presetPct}
+                                      type="button"
+                                      onClick={() => {
+                                        const next = applyPackageNormalPriceAndDiscount(
+                                          pkg,
+                                          baseNormal,
+                                          presetPct
+                                        );
+                                        setDraft({
+                                          ...draft,
+                                          pricing: {
+                                            ...draft.pricing,
+                                            [tier]: { ...next, promoEnabled: true },
+                                          },
+                                        });
+                                      }}
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-medium border cursor-pointer transition ${
+                                        activeDiscount === presetPct
+                                          ? 'bg-[#192D73] text-white border-[#192D73]'
+                                          : 'bg-white text-[#52607D] border-[#DCE5F4] hover:border-[#2352C4]'
+                                      }`}
+                                    >
+                                      -{presetPct}%
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="rounded-lg bg-white border border-[#DCE5F4] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              {resolved.hasPromo ? (
+                                <>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="px-1.5 py-0.5 rounded bg-[#192D73] text-white font-semibold">
+                                      -{resolved.discountPercent}%
+                                    </span>
+                                    <span className="line-through text-[#52607D] font-mono-data">
+                                      {formatRupiahPlain(resolved.normalPrice)}
+                                    </span>
+                                    <strong className="font-mono-data text-[#192D73] text-xs">
+                                      {formatRupiahPlain(resolved.finalPrice)}
+                                    </strong>
+                                  </div>
+                                  <span className="text-[#2352C4] font-medium">
+                                    Hemat {formatRupiahPlain(resolved.savings)}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-[#52607D]">
+                                  Harga normal tampil di website:{' '}
+                                  <strong className="text-[#0F1B3D] font-mono-data">
+                                    {baseNormal > 0 ? formatRupiahPlain(baseNormal) : 'Rp 0'}
+                                  </strong>
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="space-y-1">
-                            <label className="block text-[11px] font-medium text-[#52607D]">
-                              Harga Coret / Normal (Opsional)
-                            </label>
-                            <input
-                              type="text"
-                              value={pkg.normalPriceLabel ?? ''}
-                              onChange={(e) =>
-                                updatePkg({
-                                  normalPriceLabel: e.target.value,
-                                  normalPrice: undefined,
-                                  discountPercent: undefined,
-                                })
-                              }
-                              placeholder="Cth: Rp 250.000"
-                              className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#52607D]"
-                            />
-                          </div>
-                        </div>
-                        <p className="text-[10px] text-[#52607D]">
-                          💡 Tips: Anda bebas mengetik format harga apa saja secara langsung sesuai keinginan.
-                        </p>
-                      </div>
+                        );
+                      })()}
                       <textarea
                         rows={2}
                         value={pkg.description}
