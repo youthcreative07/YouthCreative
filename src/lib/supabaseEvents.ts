@@ -4,7 +4,14 @@ import { SEED_DATABASE } from '../data/seed';
 import type { AttendanceStatus, Invitation, RsvpEntry } from '../types';
 import { normalizePackageTierToCanonical } from './packages';
 import { formatRupiah } from './storage';
-import { isProductionBuild, isSupabaseConfigured, supabase, type OrderItem } from './supabase';
+import {
+  isProductionBuild,
+  isSupabaseConfigured,
+  supabase,
+  type OrderItem,
+  type OrderPaymentMethod,
+  type OrderPaymentStatus,
+} from './supabase';
 
 const PUBLIC_EVENT_COLUMNS =
   'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
@@ -45,6 +52,7 @@ export interface SupabaseEventRow {
   qr_checkin_active?: boolean | null;
   amount?: number | null;
   payment_status?: string | null;
+  payment_method?: string | null;
   order_code?: string | null;
   invitation_data?: Partial<Invitation> | null;
   created_at?: string | null;
@@ -140,6 +148,23 @@ export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent
   const names = splitCoupleNames(row);
   const pkg = normalizePackageTierToCanonical(row.package_tier ?? row.package_name);
   const photos = sanitizeGalleryUrls(row.gallery_urls);
+  const totalAmount =
+    typeof row.amount === 'number' && row.amount > 0 ? row.amount : getPackagePriceByTier(pkg);
+  const rawPayStatus = String(row.payment_status ?? '').trim();
+  const paymentStatus: MockClientEvent['paymentStatus'] =
+    rawPayStatus === 'Lunas'
+      ? 'Lunas'
+      : rawPayStatus === 'DP'
+      ? 'DP'
+      : rawPayStatus === 'Menunggu Verifikasi'
+      ? 'Menunggu Verifikasi'
+      : 'Belum Bayar';
+  const paidAmount =
+    paymentStatus === 'Lunas'
+      ? totalAmount
+      : paymentStatus === 'DP'
+      ? Math.round(totalAmount / 2)
+      : 0;
 
   return {
     id: row.id,
@@ -162,6 +187,10 @@ export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent
     tokenActive: Boolean(row.token_enabled),
     qrCheckinActive: row.qr_checkin_active ?? pkg === 'Kintsugi',
     photos,
+    paymentStatus,
+    paymentMethod: (row.payment_method as OrderPaymentMethod) || 'BCA',
+    totalAmount,
+    paidAmount,
   };
 }
 
@@ -252,6 +281,17 @@ export function mapEventRowToPipelineOrder(
       : getPackagePriceByTier(pkg);
   const names = splitCoupleNames(row);
 
+  const resolvedPaymentStatus = (() => {
+    const candidate = row.payment_status || linkedOrder?.payment_status;
+    if (candidate === 'Lunas') return 'Lunas';
+    if (candidate === 'DP') return 'DP';
+    if (candidate === 'Belum Bayar') return 'Belum Bayar';
+    if (candidate === 'Pending Payment' || linkedOrder?.status === 'Menunggu DP') {
+      return 'DP';
+    }
+    return 'Belum Bayar';
+  })() as MockOrderPipelineItem['paymentStatus'];
+
   return {
     id: row.order_code || row.id,
     eventId: row.id,
@@ -267,10 +307,11 @@ export function mapEventRowToPipelineOrder(
     amount,
     amountFormatted: formatRupiah(amount),
     status: normalizePipelineStatus(row.status),
-    paymentStatus:
-      row.payment_status === 'Pending Payment' || linkedOrder?.status === 'Menunggu DP'
-        ? 'Pending Payment'
-        : 'Lunas',
+    paymentStatus: resolvedPaymentStatus,
+    paymentMethod:
+      (row.payment_method as OrderPaymentMethod | undefined) ||
+      linkedOrder?.payment_method ||
+      'BCA',
     createdAt: row.created_at
       ? new Date(row.created_at).toLocaleDateString('id-ID', {
           day: '2-digit',
@@ -807,10 +848,12 @@ export async function ownerUpdateEventRow(
   eventId: string,
   patch: Partial<{
     status: MockOrderPipelineItem['status'];
+    payment_status: string;
+    payment_method: OrderPaymentMethod;
     token_enabled: boolean;
     access_token: string;
   }>
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; columnMissing?: boolean }> {
   if (!isSupabaseConfigured || !supabase) {
     return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
   }
@@ -820,7 +863,15 @@ export async function ownerUpdateEventRow(
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', eventId);
 
-  return error ? { ok: false, error: error.message } : { ok: true };
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('column') && (msg.includes('payment_method') || msg.includes('payment_status'))) {
+      return { ok: true, columnMissing: true };
+    }
+    return { ok: false, error: error.message };
+  }
+
+  return { ok: true };
 }
 
 export async function ownerManageEventTokenViaApi(
@@ -891,4 +942,26 @@ export async function ownerUpdateOrderStatusRow(
 
   const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
   return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function ownerUpdateOrderPaymentRow(
+  orderId: string,
+  patch: Partial<{
+    payment_status: OrderPaymentStatus;
+    payment_method: OrderPaymentMethod;
+  }>
+): Promise<{ ok: boolean; error?: string; columnMissing?: boolean }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
+
+  const { error } = await supabase.from('orders').update(patch).eq('id', orderId);
+  if (error) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes('column') && (msg.includes('payment_method') || msg.includes('payment_status'))) {
+      return { ok: true, columnMissing: true };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
 }

@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  CreditCard,
   ExternalLink,
   Eye,
   EyeOff,
@@ -18,6 +19,7 @@ import {
   Mail,
   MessageSquare,
   Package,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
@@ -36,7 +38,7 @@ import {
   type MockCatalogThemeItem,
   type MockOrderPipelineItem,
 } from '../data/mockData';
-import { DEFAULT_SITE_CONTENT } from '../data/seed';
+import { DEFAULT_PAYMENT_METHODS, DEFAULT_SITE_CONTENT, STUDIO_NAME } from '../data/seed';
 import {
   getPackageDisplayNameForSlot,
   isPackageSlotActive,
@@ -45,21 +47,31 @@ import {
   type PackageSlotKey,
 } from '../lib/packages';
 import { formatRupiah } from '../lib/storage';
-import { allowMockFallback, isProductionBuild, isSupabaseConfigured, supabase, type OrderItem } from '../lib/supabase';
+import {
+  allowMockFallback,
+  isProductionBuild,
+  isSupabaseConfigured,
+  supabase,
+  type OrderItem,
+  type OrderPaymentMethod,
+  type OrderPaymentStatus,
+} from '../lib/supabase';
 import {
   fetchOwnerConsoleData,
   generateCryptoAccessToken,
   mapEventRowToPipelineOrder,
   ownerManageEventTokenViaApi,
   ownerUpdateEventRow,
+  ownerUpdateOrderPaymentRow,
   ownerUpdateOrderStatusRow,
   verifyOwnerAuthProfile,
 } from '../lib/supabaseEvents';
-import type { SiteContent } from '../types';
+import type { SiteContent, SitePaymentMethodItem } from '../types';
 
 interface OwnerDashboardViewProps {
   onNavigateHome: () => void;
   onNavigateClientAdmin: (slug: string) => void;
+  onNavigateAdminPanel?: () => void;
   catalogThemes?: MockCatalogThemeItem[];
   onToggleCatalogTheme?: (themeId: string) => void;
   siteContent?: SiteContent;
@@ -71,6 +83,7 @@ type PipelineOrderRow = MockOrderPipelineItem & { eventId?: string; ownerUserId?
 export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   onNavigateHome,
   onNavigateClientAdmin,
+  onNavigateAdminPanel,
   catalogThemes: externalCatalogThemes,
   onToggleCatalogTheme,
   siteContent,
@@ -83,6 +96,35 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   useEffect(() => {
     setPricingDraft(structuredClone(effectiveSiteContent.pricing));
   }, [effectiveSiteContent.pricing]);
+
+  const resolvedPaymentMethods = useMemo(
+    () =>
+      effectiveSiteContent.paymentMethods?.length
+        ? effectiveSiteContent.paymentMethods
+        : DEFAULT_PAYMENT_METHODS,
+    [effectiveSiteContent.paymentMethods]
+  );
+  const [paymentMethodsDraft, setPaymentMethodsDraft] = useState<SitePaymentMethodItem[]>(() =>
+    structuredClone(resolvedPaymentMethods)
+  );
+  useEffect(() => {
+    setPaymentMethodsDraft(structuredClone(resolvedPaymentMethods));
+  }, [resolvedPaymentMethods]);
+  const hasUnsavedPaymentChanges = useMemo(
+    () => JSON.stringify(paymentMethodsDraft) !== JSON.stringify(resolvedPaymentMethods),
+    [paymentMethodsDraft, resolvedPaymentMethods]
+  );
+  const paymentMethodOptions = useMemo(() => {
+    const names = Array.from(
+      new Set(
+        paymentMethodsDraft
+          .filter((m) => m.active !== false && m.name.trim())
+          .map((m) => m.name.trim())
+      )
+    );
+    if (!names.includes('Lainnya')) names.push('Lainnya');
+    return names;
+  }, [paymentMethodsDraft]);
 
   const requireOwnerAuth = isSupabaseConfigured || isProductionBuild;
 
@@ -212,7 +254,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   const kpi = useMemo(() => {
     if (allowMockFallback) return MOCK_OWNER_KPI;
     const activeList = orders.filter((o) => o.status !== 'Selesai');
-    const pendingList = orders.filter((o) => o.paymentStatus === 'Pending Payment');
+    const pendingList = orders.filter(
+      (o) =>
+        o.paymentStatus === 'Pending Payment' ||
+        o.paymentStatus === 'Belum Bayar' ||
+        o.paymentStatus === 'DP'
+    );
     const paidTotal = orders
       .filter((o) => o.paymentStatus === 'Lunas')
       .reduce((sum, o) => sum + o.amount, 0);
@@ -321,6 +368,88 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       return;
     }
     showToast(`Status order diperbarui menjadi "${newStatus}".`);
+  };
+
+  // Handle pipeline payment status & method updates
+  const handleUpdatePipelinePaymentStatus = async (
+    orderId: string,
+    newPaymentStatus: 'Belum Bayar' | 'DP' | 'Lunas'
+  ) => {
+    const prevOrders = orders;
+    const target = orders.find((o) => o.id === orderId);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: newPaymentStatus } : o))
+    );
+
+    if (isSupabaseConfigured && target?.eventId) {
+      const res = await ownerUpdateEventRow(target.eventId, {
+        payment_status: newPaymentStatus,
+      });
+      if (!res.ok) {
+        setOrders(prevOrders);
+        showToast(res.error || 'Gagal memperbarui status pembayaran.');
+        return;
+      }
+    }
+    showToast(`Status pembayaran ${orderId} diubah menjadi "${newPaymentStatus}".`);
+  };
+
+  const handleUpdatePipelinePaymentMethod = async (
+    orderId: string,
+    newPaymentMethod: OrderPaymentMethod
+  ) => {
+    const prevOrders = orders;
+    const target = orders.find((o) => o.id === orderId);
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, paymentMethod: newPaymentMethod } : o))
+    );
+
+    if (isSupabaseConfigured && target?.eventId) {
+      const res = await ownerUpdateEventRow(target.eventId, {
+        payment_method: newPaymentMethod,
+      });
+      if (!res.ok) {
+        setOrders(prevOrders);
+        showToast(res.error || 'Gagal memperbarui metode pembayaran.');
+        return;
+      }
+    }
+    showToast(`Metode pembayaran ${orderId} diubah menjadi "${newPaymentMethod}".`);
+  };
+
+  // Handle raw orders table payment updates
+  const handleUpdateRawOrderPaymentStatus = async (
+    orderId: string,
+    newPaymentStatus: OrderPaymentStatus
+  ) => {
+    const prev = rawSupabaseOrders;
+    setRawSupabaseOrders((curr) =>
+      curr.map((o) => (o.id === orderId ? { ...o, payment_status: newPaymentStatus } : o))
+    );
+    const res = await ownerUpdateOrderPaymentRow(orderId, { payment_status: newPaymentStatus });
+    if (!res.ok) {
+      setRawSupabaseOrders(prev);
+      showToast(res.error || 'Gagal mengubah status pembayaran order.');
+      return;
+    }
+    showToast(`Status pembayaran order diperbarui menjadi "${newPaymentStatus}".`);
+  };
+
+  const handleUpdateRawOrderPaymentMethod = async (
+    orderId: string,
+    newPaymentMethod: OrderPaymentMethod
+  ) => {
+    const prev = rawSupabaseOrders;
+    setRawSupabaseOrders((curr) =>
+      curr.map((o) => (o.id === orderId ? { ...o, payment_method: newPaymentMethod } : o))
+    );
+    const res = await ownerUpdateOrderPaymentRow(orderId, { payment_method: newPaymentMethod });
+    if (!res.ok) {
+      setRawSupabaseOrders(prev);
+      showToast(res.error || 'Gagal mengubah metode pembayaran order.');
+      return;
+    }
+    showToast(`Metode pembayaran order diperbarui menjadi "${newPaymentMethod}".`);
   };
 
   // Toggle theme visibility in catalog
@@ -443,9 +572,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   if (requireOwnerAuth && authChecking) {
     return (
-      <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] flex flex-col items-center justify-center p-6">
-        <div className="flex items-center gap-2.5 text-xs text-[#A1A1AA]">
-          <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+      <div className="min-h-[100dvh] yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6">
+        <div className="flex items-center gap-2.5 text-xs text-[#52607D]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#2352C4]" />
           <span>Memverifikasi akses Owner Console...</span>
         </div>
       </div>
@@ -454,44 +583,44 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   if (requireOwnerAuth && !ownerAuth.authenticated) {
     return (
-      <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm bg-[#121216] border border-[#1F1F26] rounded-2xl p-7 space-y-6">
+      <div className="min-h-[100dvh] yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm yc-elevated-card bg-white border border-[#DCE5F4] rounded-2xl p-7 space-y-6 animate-fade-up">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="text-[11px] font-mono uppercase tracking-wider text-[#8F8F9D]">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              <span className="text-[11px] font-mono-data uppercase tracking-wider text-[#52607D]">
                 Owner Console Auth
               </span>
             </div>
-            <h1 className="text-xl font-bold text-white tracking-tight">
-              YouthCreative Command Center
+            <h1 className="font-display text-2xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
+              Command Center
             </h1>
-            <p className="text-xs text-[#8F8F9D]">
+            <p className="text-xs text-[#52607D] leading-relaxed">
               Masuk menggunakan akun Supabase dengan peran owner untuk mengelola pesanan &amp; akses klien.
             </p>
           </div>
 
-          <form onSubmit={handleOwnerLogin} className="space-y-4">
+          <form onSubmit={handleOwnerLogin} className="space-y-4" noValidate>
             {loginError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
                 {loginError}
               </div>
             )}
 
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-[#A1A1AA]">Email Owner</label>
+              <label className="block text-xs font-medium text-[#0F1B3D]">Email Owner</label>
               <input
                 type="email"
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
                 placeholder="owner@youthcreative.id"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0B0D] border border-[#24242D] text-xs text-white placeholder-[#52525B] focus:outline-none focus:border-blue-500"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-[#A1A1AA]">Password</label>
+              <label className="block text-xs font-medium text-[#0F1B3D]">Password</label>
               <div className="relative">
                 <input
                   type={loginShowPass ? 'text' : 'password'}
@@ -499,12 +628,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-3.5 pr-9 py-2.5 rounded-xl bg-[#0B0B0D] border border-[#24242D] text-xs text-white placeholder-[#52525B] focus:outline-none focus:border-blue-500"
+                  className="w-full pl-3.5 pr-9 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15"
                 />
                 <button
                   type="button"
                   onClick={() => setLoginShowPass((p) => !p)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-white cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#52607D] hover:text-[#0F1B3D] cursor-pointer"
                 >
                   {loginShowPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -514,7 +643,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             <button
               type="submit"
               disabled={loginSubmitting}
-              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-lg yc-brand-btn text-xs font-semibold transition-all cursor-pointer disabled:opacity-75 flex items-center justify-center gap-2"
             >
               {loginSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>Masuk ke Command Center</span>
@@ -524,7 +653,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           <button
             type="button"
             onClick={onNavigateHome}
-            className="w-full py-2 rounded-xl border border-[#24242D] text-xs text-[#A1A1AA] hover:text-white hover:bg-[#18181F] transition-colors cursor-pointer"
+            className="w-full py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
           >
             ← Kembali ke Katalog Publik
           </button>
@@ -535,30 +664,30 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
   if (requireOwnerAuth && ownerAuth.authenticated && !ownerAuth.isOwner) {
     return (
-      <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm bg-[#121216] border border-[#1F1F26] rounded-2xl p-7 text-center space-y-4">
-          <div className="w-11 h-11 mx-auto rounded-full bg-rose-500/10 border border-rose-500/30 flex items-center justify-center">
-            <ShieldAlert className="w-5 h-5 text-rose-400" />
+      <div className="min-h-[100dvh] yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm yc-elevated-card bg-white border border-[#DCE5F4] rounded-2xl p-7 text-center space-y-4">
+          <div className="w-11 h-11 mx-auto rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center">
+            <ShieldAlert className="w-5 h-5 text-rose-600" />
           </div>
           <div className="space-y-1.5">
-            <h1 className="text-lg font-bold text-white">Akses Terbatas</h1>
-            <p className="text-xs text-[#8F8F9D] leading-relaxed">
-              Akun <span className="text-white font-mono">{ownerAuth.email}</span> tidak memiliki peran{' '}
-              <code className="text-amber-300">owner</code> pada tabel profiles.
+            <h1 className="text-lg font-bold text-[#0F1B3D]">Akses Terbatas</h1>
+            <p className="text-xs text-[#52607D] leading-relaxed">
+              Akun <span className="text-[#0F1B3D] font-mono">{ownerAuth.email}</span> tidak memiliki peran{' '}
+              <code className="text-[#192D73]">owner</code> pada tabel profiles.
             </p>
           </div>
           <div className="flex flex-col gap-2 pt-2">
             <button
               type="button"
               onClick={handleOwnerLogout}
-              className="w-full py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-xs font-semibold text-rose-300 cursor-pointer"
+              className="w-full py-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 cursor-pointer transition-colors"
             >
               Keluar dari Akun
             </button>
             <button
               type="button"
               onClick={onNavigateHome}
-              className="w-full py-2 rounded-xl border border-[#24242D] text-xs text-[#A1A1AA] hover:text-white cursor-pointer"
+              className="w-full py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#52607D] hover:text-[#192D73] cursor-pointer"
             >
               Kembali ke Katalog Publik
             </button>
@@ -569,33 +698,33 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] text-[#EDEDED] font-sans antialiased selection:bg-blue-600 selection:text-white pb-24">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] text-[#0F1B3D] font-sans antialiased selection:bg-[#2352C4]/20 pb-24">
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#1A1A22] text-white border border-[#2B2B36] px-4 py-2.5 rounded-xl text-xs font-medium shadow-2xl flex items-center gap-2 animate-fade-in pointer-events-none">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[#0F1B3D] text-white px-4 py-2.5 rounded-xl text-xs font-medium shadow-[0_12px_28px_-6px_rgba(15,27,61,0.38)] border border-white/15 flex items-center gap-2 animate-fade-in pointer-events-none">
+          <CheckCircle2 className="w-4 h-4 text-[#89B0FF]" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Top Bar - Sleek Dark SaaS Header */}
-      <header className="sticky top-0 z-40 bg-[#0B0B0D]/90 backdrop-blur-md border-b border-[#1E1E24] px-4 sm:px-8 py-3.5">
+      {/* Top Bar - YouthCreative Light SaaS Header */}
+      <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-[#DCE5F4] px-4 sm:px-8 py-3.5 shadow-[0_4px_20px_-6px_rgba(25,45,115,0.08)]">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onNavigateHome}
-              className="p-1.5 -ml-1.5 rounded-lg text-[#8F8F9D] hover:text-white hover:bg-[#1C1C22] transition-colors cursor-pointer"
+              className="p-1.5 -ml-1.5 rounded-lg text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
               title="Ke Halaman Utama"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="font-bold text-sm tracking-tight text-white">
+              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+              <span className="font-bold text-sm tracking-[-0.01em] text-[#0F1B3D]">
                 YouthCreative Command Center
               </span>
-              <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#1C1C24] text-[#A0A0AB] border border-[#282832]">
+              <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] font-mono-data font-medium bg-[#EEF3FB] text-[#192D73] border border-[#DCE5F4]">
                 SaaS Owner Console
               </span>
             </div>
@@ -607,26 +736,35 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 type="button"
                 onClick={() => void loadOwnerWorkspace()}
                 disabled={dataLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#272730] bg-[#141418] hover:bg-[#1B1B22] text-xs font-medium text-[#D4D4D8] transition-colors cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-xs font-medium text-[#0F1B3D] transition-colors cursor-pointer disabled:opacity-60 shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
                 title="Muat ulang data Supabase"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${dataLoading ? 'animate-spin' : ''}`} />
                 <span className="hidden sm:inline">Sync</span>
               </button>
             )}
+            {onNavigateAdminPanel && (
+              <button
+                type="button"
+                onClick={onNavigateAdminPanel}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] hover:bg-[#DCE5F4]/70 text-xs font-semibold text-[#192D73] transition-colors cursor-pointer"
+              >
+                <span>Admin Panel</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onNavigateHome}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#272730] bg-[#141418] hover:bg-[#1B1B22] text-xs font-medium text-[#D4D4D8] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-xs font-medium text-[#0F1B3D] transition-colors cursor-pointer shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
             >
               <span>Katalog Publik</span>
-              <ExternalLink className="w-3.5 h-3.5 text-[#8F8F9D]" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
             </button>
             {isSupabaseConfigured && ownerAuth.authenticated && (
               <button
                 type="button"
                 onClick={handleOwnerLogout}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#272730] bg-[#141418] hover:bg-[#1B1B22] text-xs font-medium text-[#A1A1AA] hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
                 title="Keluar dari Owner Console"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -642,87 +780,87 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         {/* Section 1: 4 Top KPI Cards */}
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-xs font-mono font-semibold uppercase tracking-wider text-[#71717A]">
+            <h2 className="text-xs font-mono-data uppercase tracking-wider text-[#52607D]">
               Ikhtisar Performa Bisnis
             </h2>
-            <span className="text-xs text-[#71717A] tabular-nums">Bulan Berjalan</span>
+            <span className="text-xs text-[#52607D] tabular-nums">Bulan Berjalan</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* KPI 1: Omzet Bulan Ini */}
-            <div className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 space-y-2 hover:border-[#2C2C38] transition-all">
-              <div className="flex items-center justify-between text-[#8F8F9D]">
+            <div className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 space-y-2 shadow-[0_4px_20px_-4px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 transition-all">
+              <div className="flex items-center justify-between text-[#52607D]">
                 <span className="text-xs font-medium">Omzet Bulan Ini</span>
-                <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400">
+                <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <TrendingUp className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-bold tracking-tight text-white tabular-nums">
+              <p className="text-2xl font-bold tracking-tight text-[#0F1B3D] tabular-nums">
                 {kpi.monthlyRevenueFormatted}
               </p>
-              <p className="text-[11px] text-emerald-400 font-medium">{kpi.revenueGrowth}</p>
+              <p className="text-[11px] text-emerald-700 font-medium">{kpi.revenueGrowth}</p>
             </div>
 
             {/* KPI 2: Order Aktif */}
-            <div className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 space-y-2 hover:border-[#2C2C38] transition-all">
-              <div className="flex items-center justify-between text-[#8F8F9D]">
+            <div className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 space-y-2 shadow-[0_4px_20px_-4px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 transition-all">
+              <div className="flex items-center justify-between text-[#52607D]">
                 <span className="text-xs font-medium">Order Aktif</span>
-                <span className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
+                <span className="p-1.5 rounded-lg bg-[#EEF3FB] text-[#2352C4] border border-[#2352C4]/20">
                   <Package className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-bold tracking-tight text-white tabular-nums">
-                {kpi.activeOrders} <span className="text-sm font-normal text-[#71717A]">Pesanan</span>
+              <p className="text-2xl font-bold tracking-tight text-[#0F1B3D] tabular-nums">
+                {kpi.activeOrders} <span className="text-sm font-normal text-[#52607D]">Pesanan</span>
               </p>
-              <p className="text-[11px] text-[#A1A1AA] font-medium truncate">
+              <p className="text-[11px] text-[#52607D] font-medium truncate">
                 {kpi.activeOrdersTrend}
               </p>
             </div>
 
             {/* KPI 3: Pending Payment */}
-            <div className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 space-y-2 hover:border-[#2C2C38] transition-all">
-              <div className="flex items-center justify-between text-[#8F8F9D]">
+            <div className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 space-y-2 shadow-[0_4px_20px_-4px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 transition-all">
+              <div className="flex items-center justify-between text-[#52607D]">
                 <span className="text-xs font-medium">Pending Payment</span>
-                <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400">
+                <span className="p-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
                   <Clock className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-bold tracking-tight text-amber-300 tabular-nums">
-                {kpi.pendingPayment} <span className="text-sm font-normal text-[#71717A]">Order</span>
+              <p className="text-2xl font-bold tracking-tight text-amber-800 tabular-nums">
+                {kpi.pendingPayment} <span className="text-sm font-normal text-[#52607D]">Order</span>
               </p>
-              <p className="text-[11px] text-[#A1A1AA] font-medium truncate">
+              <p className="text-[11px] text-[#52607D] font-medium truncate">
                 Total tertahan: {kpi.pendingPaymentAmountFormatted}
               </p>
             </div>
 
             {/* KPI 4: Rata-rata Paket */}
-            <div className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 space-y-2 hover:border-[#2C2C38] transition-all">
-              <div className="flex items-center justify-between text-[#8F8F9D]">
+            <div className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 space-y-2 shadow-[0_4px_20px_-4px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 transition-all">
+              <div className="flex items-center justify-between text-[#52607D]">
                 <span className="text-xs font-medium">Rata-rata Paket</span>
-                <span className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400">
+                <span className="p-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200">
                   <Sparkles className="w-4 h-4" />
                 </span>
               </div>
-              <p className="text-2xl font-bold tracking-tight text-white tabular-nums">
+              <p className="text-2xl font-bold tracking-tight text-[#0F1B3D] tabular-nums">
                 {kpi.averageOrderValueFormatted}
               </p>
-              <p className="text-[11px] text-purple-300 font-medium truncate">{topPkgName}</p>
+              <p className="text-[11px] text-purple-700 font-medium truncate">{topPkgName}</p>
             </div>
           </div>
         </section>
 
         {/* Section 2: Pipeline Order & Inline Hybrid Client Access Cards */}
-        <section className="bg-[#121216] rounded-2xl border border-[#1F1F26] overflow-hidden space-y-4 p-5 sm:p-6">
+        <section className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] overflow-hidden space-y-4 p-5 sm:p-6 shadow-[0_6px_24px_-6px_rgba(25,45,115,0.08)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <h3 className="text-lg font-bold text-white tracking-tight flex items-center gap-2">
-                <span>Pipeline Order & Kontrol Akses Klien (Hybrid)</span>
-                <span className="px-2 py-0.5 rounded text-[11px] bg-[#1E1E26] text-[#A1A1AA] font-mono">
+              <h3 className="font-display text-lg font-medium tracking-[-0.01em] text-[#0F1B3D] flex items-center gap-2">
+                <span>Pipeline Order &amp; Kontrol Akses Klien (Hybrid)</span>
+                <span className="px-2 py-0.5 rounded text-[11px] bg-[#EEF3FB] text-[#192D73] font-mono-data border border-[#DCE5F4]">
                   {filteredOrders.length} Order
                 </span>
               </h3>
-              <p className="text-xs text-[#8F8F9D]">
-                Ubah status pengerjaan (Baru → Proses → Live → Selesai) dan kelola Mode 1 Email Login & Mode 2 Magic Link per event.
+              <p className="text-xs text-[#52607D]">
+                Ubah status pengerjaan (Baru → Proses → Live → Selesai) dan kelola Mode 1 Email Login &amp; Mode 2 Magic Link per event.
               </p>
             </div>
 
@@ -735,8 +873,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   onClick={() => setStatusFilter(st)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                     statusFilter === st
-                      ? 'bg-blue-600 text-white font-semibold'
-                      : 'text-[#8F8F9D] hover:text-white hover:bg-[#1A1A22]'
+                      ? 'yc-brand-btn'
+                      : 'text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB]'
                   }`}
                 >
                   {st === 'all' ? 'Semua' : st}
@@ -747,30 +885,30 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
           {/* Search Bar */}
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#71717A]" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#52607D]/70" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama klien, nomor order (YC-), tema..."
-              className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#0B0B0D] border border-[#24242D] text-xs text-white placeholder-[#71717A] focus:outline-none focus:border-blue-500"
+              className="w-full pl-9 pr-4 py-2 rounded-xl bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
             />
           </div>
 
           {/* Pipeline Table + Expandable Hybrid Client Access Card per Order */}
-          <div className="overflow-x-auto border border-[#1E1E26] rounded-xl">
-            <table className="w-full text-left text-xs text-[#A1A1AA]">
-              <thead className="bg-[#0E0E12] text-[11px] uppercase tracking-wider text-[#71717A] border-b border-[#1E1E26]">
+          <div className="overflow-x-auto border border-[#DCE5F4] rounded-xl">
+            <table className="w-full text-left text-xs text-[#52607D]">
+              <thead className="bg-[#EEF3FB] text-[11px] uppercase tracking-wider text-[#192D73] font-semibold border-b border-[#DCE5F4]">
                 <tr>
-                  <th className="py-3 px-4 font-semibold">ID / Klien</th>
-                  <th className="py-3 px-4 font-semibold">Paket & Tema</th>
-                  <th className="py-3 px-4 font-semibold">Nominal</th>
-                  <th className="py-3 px-4 font-semibold">Status Pipeline</th>
-                  <th className="py-3 px-4 font-semibold">Akses Klien (Hybrid)</th>
-                  <th className="py-3 px-4 font-semibold text-right">Workspace</th>
+                  <th className="py-3 px-4">ID / Klien</th>
+                  <th className="py-3 px-4">Paket &amp; Tema</th>
+                  <th className="py-3 px-4">Nominal</th>
+                  <th className="py-3 px-4">Pembayaran</th>
+                  <th className="py-3 px-4">Status Pipeline</th>
+                  <th className="py-3 px-4 text-right">Akses &amp; Manage</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#1B1B22]">
+              <tbody className="divide-y divide-[#DCE5F4]">
                 {filteredOrders.map((order) => {
                   const isExpanded = expandedOrderId === order.id;
                   const magicUrl = `${window.location.origin}/manage/${order.slug}?token=${order.magicToken}`;
@@ -782,14 +920,14 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
                   return (
                     <React.Fragment key={order.id}>
-                      <tr className="hover:bg-[#16161C] transition-colors">
+                      <tr className="hover:bg-[#EEF3FB]/40 transition-colors">
                         <td className="py-3.5 px-4 space-y-0.5">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[11px] text-[#71717A]">{order.id}</span>
-                            <span className="text-[10px] text-[#71717A]">· {order.createdAt}</span>
+                            <span className="font-mono-data text-[11px] text-[#52607D]">{order.id}</span>
+                            <span className="text-[10px] text-[#52607D]/70">· {order.createdAt}</span>
                           </div>
-                          <p className="font-semibold text-white text-sm">{order.clientName}</p>
-                          <p className="text-[11px] text-[#8F8F9D]">{order.phone}</p>
+                          <p className="font-semibold text-[#0F1B3D] text-sm">{order.clientName}</p>
+                          <p className="text-[11px] text-[#52607D]">{order.phone}</p>
                         </td>
 
                         <td className="py-3.5 px-4 space-y-1">
@@ -797,34 +935,86 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                             <span
                               className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
                                 orderSlot === 'kintsugi'
-                                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                  ? 'bg-[#192D73] text-white shadow-xs'
                                   : orderSlot === 'dalkom'
-                                  ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                                  : 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                                  ? 'bg-[#EEF3FB] text-[#192D73] border border-[#2352C4]/30'
+                                  : 'bg-[#EEF3FB] text-[#52607D] border border-[#DCE5F4]'
                               }`}
                             >
                               Paket {livePkg.name}
                             </span>
                           ) : (
-                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">
+                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-medium bg-[#EEF3FB] text-[#52607D] border border-[#DCE5F4]">
                               Paket Dihapus
                             </span>
                           )}
-                          <p className="text-xs text-[#EDEDED] font-medium">{order.themeName}</p>
-                          <p className="text-[11px] text-[#71717A]">Acara: {order.eventDate}</p>
+                          <p className="text-xs text-[#0F1B3D] font-medium">{order.themeName}</p>
+                          <p className="text-[11px] text-[#52607D]">Acara: {order.eventDate}</p>
                         </td>
 
-                        <td className="py-3.5 px-4 space-y-0.5">
-                          <p className="font-bold text-white tabular-nums">{order.amountFormatted}</p>
+                        <td className="py-3.5 px-4 space-y-1">
+                          <p className="font-bold text-[#0F1B3D] tabular-nums">{order.amountFormatted}</p>
                           <span
                             className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
                               order.paymentStatus === 'Lunas'
-                                ? 'text-emerald-400 bg-emerald-500/10'
-                                : 'text-amber-400 bg-amber-500/10'
+                                ? 'text-emerald-800 bg-emerald-50 border border-emerald-200'
+                                : order.paymentStatus === 'DP'
+                                ? 'text-sky-800 bg-sky-50 border border-sky-200'
+                                : 'text-amber-800 bg-amber-50 border border-amber-200'
                             }`}
                           >
-                            {order.paymentStatus}
+                            {order.paymentStatus === 'Pending Payment' ? 'Belum Bayar' : order.paymentStatus}
                           </span>
+                        </td>
+
+                        <td className="py-3.5 px-4 space-y-1.5">
+                          <select
+                            value={
+                              order.paymentStatus === 'Pending Payment'
+                                ? 'Belum Bayar'
+                                : order.paymentStatus
+                            }
+                            onChange={(e) =>
+                              void handleUpdatePipelinePaymentStatus(
+                                order.id,
+                                e.target.value as 'Belum Bayar' | 'DP' | 'Lunas'
+                              )
+                            }
+                            aria-label={`Status pembayaran ${order.clientName}`}
+                            className={`block w-full text-[11px] px-2 py-1 rounded-lg border font-semibold cursor-pointer transition-colors ${
+                              order.paymentStatus === 'Lunas'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : order.paymentStatus === 'DP'
+                                ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            <option value="Belum Bayar">Belum Bayar</option>
+                            <option value="DP">DP</option>
+                            <option value="Lunas">Lunas</option>
+                          </select>
+
+                          <select
+                            value={order.paymentMethod || 'BCA'}
+                            onChange={(e) =>
+                              void handleUpdatePipelinePaymentMethod(
+                                order.id,
+                                e.target.value as OrderPaymentMethod
+                              )
+                            }
+                            aria-label={`Metode pembayaran ${order.clientName}`}
+                            className="block w-full text-[11px] px-2 py-1 rounded-lg border border-[#DCE5F4] bg-white text-[#0F1B3D] font-mono-data cursor-pointer"
+                          >
+                            {paymentMethodOptions.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                            {order.paymentMethod &&
+                              !paymentMethodOptions.includes(order.paymentMethod) && (
+                                <option value={order.paymentMethod}>{order.paymentMethod}</option>
+                              )}
+                          </select>
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -838,91 +1028,85 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                             }
                             className={`text-xs px-2.5 py-1 rounded-lg border font-semibold cursor-pointer transition-colors ${
                               order.status === 'Baru'
-                                ? 'bg-blue-500/15 text-blue-300 border-blue-500/40'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
                                 : order.status === 'Proses'
-                                ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
                                 : order.status === 'Live'
-                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                                : 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-[#EEF3FB] text-[#52607D] border-[#DCE5F4]'
                             }`}
                           >
-                            <option value="Baru" className="bg-[#121216] text-blue-400">
-                              ● Baru
-                            </option>
-                            <option value="Proses" className="bg-[#121216] text-amber-400">
-                              ● Proses
-                            </option>
-                            <option value="Live" className="bg-[#121216] text-emerald-400">
-                              ● Live
-                            </option>
-                            <option value="Selesai" className="bg-[#121216] text-zinc-400">
-                              ● Selesai
-                            </option>
+                            <option value="Baru">● Baru</option>
+                            <option value="Proses">● Proses</option>
+                            <option value="Live">● Live</option>
+                            <option value="Selesai">● Selesai</option>
                           </select>
                         </td>
 
-                        <td className="py-3.5 px-4">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedOrderId(isExpanded ? '' : order.id)
-                            }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                              isExpanded
-                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                                : 'bg-[#1B1B24] hover:bg-[#252532] text-white border-[#2D2D3B]'
-                            }`}
-                          >
-                            <KeyRound className="w-3 h-3 text-amber-400" />
-                            <span>Kartu Akses</span>
-                            {isExpanded ? (
-                              <ChevronUp className="w-3 h-3" />
-                            ) : (
-                              <ChevronDown className="w-3 h-3" />
-                            )}
-                          </button>
-                          <div className="text-[10px] text-[#71717A] mt-1">
-                            {order.tokenActive ? (
-                              <span className="text-emerald-400">Magic Token Aktif</span>
-                            ) : (
-                              <span className="text-zinc-500">Token Nonaktif</span>
-                            )}
-                          </div>
-                        </td>
-
                         <td className="py-3.5 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => onNavigateClientAdmin(order.slug)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 border border-blue-500/30 text-xs font-medium transition-colors cursor-pointer"
-                            title="Buka tampilan Admin Klien untuk pesanan ini"
-                          >
-                            <span>Manage</span>
-                            <ArrowUpRight className="w-3 h-3" />
-                          </button>
+                          <div className="flex flex-col items-end gap-1.5">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOrderId(isExpanded ? '' : order.id)
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                                  isExpanded
+                                    ? 'bg-[#EEF3FB] border-[#2352C4]/40 text-[#192D73]'
+                                    : 'bg-white hover:bg-[#EEF3FB] text-[#0F1B3D] border-[#DCE5F4]'
+                                }`}
+                              >
+                                <KeyRound className="w-3 h-3 text-[#2352C4]" />
+                                <span>Kartu Akses</span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => onNavigateClientAdmin(order.slug)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shadow-xs"
+                                title="Buka tampilan Client Admin untuk pesanan ini"
+                              >
+                                <span>Manage</span>
+                                <ArrowUpRight className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <div className="text-[10px] text-[#52607D]">
+                              {order.tokenActive ? (
+                                <span className="text-emerald-700 font-medium">Magic Token Aktif</span>
+                              ) : (
+                                <span className="text-rose-700">Token Nonaktif</span>
+                              )}
+                            </div>
+                          </div>
                         </td>
                       </tr>
 
                       {/* Inline Kartu Kontrol Akses Klien (Hybrid) */}
                       {isExpanded && (
-                        <tr className="bg-[#0E0E13]">
-                          <td colSpan={6} className="p-4 sm:p-5 border-t border-[#1E1E28]">
+                        <tr className="bg-[#EEF3FB]/60">
+                          <td colSpan={6} className="p-4 sm:p-5 border-t border-[#DCE5F4]">
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                               {/* Mode 1: Info Email Login Akun Klien */}
-                              <div className="p-4 rounded-xl bg-[#15151C] border border-[#242430] space-y-2.5">
+                              <div className="p-4 rounded-xl bg-white border border-[#DCE5F4] space-y-2.5 shadow-xs">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                                    <Mail className="w-3.5 h-3.5 text-blue-400" />
+                                  <span className="text-xs font-semibold text-[#0F1B3D] flex items-center gap-1.5">
+                                    <Mail className="w-3.5 h-3.5 text-[#2352C4]" />
                                     Mode 1: Email Login Akun Klien
                                   </span>
-                                  <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 text-[10px] font-medium">
+                                  <span className="px-2 py-0.5 rounded bg-[#EEF3FB] text-[#192D73] border border-[#DCE5F4] text-[10px] font-medium">
                                     {orderSlot === 'kintsugi' && livePkg.active
                                       ? `Default ${livePkg.name}`
                                       : 'Standar Akun'}
                                   </span>
                                 </div>
-                                <div className="p-2.5 rounded-lg bg-[#0B0B0D] border border-[#20202A] flex items-center justify-between gap-2">
-                                  <span className="font-mono text-xs text-white truncate">
+                                <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#DCE5F4] flex items-center justify-between gap-2">
+                                  <span className="font-mono-data text-xs text-[#0F1B3D] truncate">
                                     {order.email}
                                   </span>
                                   <button
@@ -930,21 +1114,31 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                     onClick={() =>
                                       copyToClipboard(order.email, 'Email login klien disalin!')
                                     }
-                                    className="text-[11px] text-[#A1A1AA] hover:text-white inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                    className="text-[11px] text-[#52607D] hover:text-[#192D73] inline-flex items-center gap-1 cursor-pointer shrink-0 font-medium"
                                   >
                                     <Copy className="w-3 h-3" /> Salin
                                   </button>
                                 </div>
-                                <p className="text-[11px] text-[#71717A] leading-relaxed">
-                                  Klien login mandiri ke <code className="text-[#A1A1AA]">/manage/{order.slug}</code> dengan akun email di atas.
-                                </p>
+                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                  <p className="text-[11px] text-[#52607D] leading-relaxed">
+                                    Portal: <code className="text-[#192D73]">/manage/{order.slug}</code>
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigateClientAdmin(order.slug)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <span>Buka Client Portal</span>
+                                    <ArrowUpRight className="w-3 h-3" />
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Mode 2: Magic Link / Token Rahasia Darurat */}
-                              <div className="p-4 rounded-xl bg-[#15151C] border border-[#242430] space-y-3">
+                              <div className="p-4 rounded-xl bg-white border border-[#DCE5F4] space-y-3 shadow-xs">
                                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                                  <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                                  <span className="text-xs font-semibold text-[#0F1B3D] flex items-center gap-1.5">
+                                    <KeyRound className="w-3.5 h-3.5 text-[#2352C4]" />
                                     Mode 2: Magic Link / Token Darurat
                                   </span>
 
@@ -953,8 +1147,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                     onClick={() => handleToggleTokenActive(order.id)}
                                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors ${
                                       order.tokenActive
-                                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                        : 'bg-zinc-800 text-zinc-400 border border-zinc-700'
+                                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                        : 'bg-rose-50 text-rose-800 border border-rose-200'
                                     }`}
                                   >
                                     {order.tokenActive ? (
@@ -969,10 +1163,10 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                   </button>
                                 </div>
 
-                                <div className="p-2.5 rounded-lg bg-[#0B0B0D] border border-[#20202A] flex items-center justify-between gap-2">
+                                <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#DCE5F4] flex items-center justify-between gap-2">
                                   <span
-                                    className={`font-mono text-xs truncate select-all ${
-                                      order.tokenActive ? 'text-amber-300' : 'text-zinc-500 line-through'
+                                    className={`font-mono-data text-xs truncate select-all ${
+                                      order.tokenActive ? 'text-[#192D73]' : 'text-[#52607D]/50 line-through'
                                     }`}
                                   >
                                     {magicUrl}
@@ -985,9 +1179,9 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                     onClick={() =>
                                       copyToClipboard(magicUrl, 'Magic Link berhasil disalin!')
                                     }
-                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-[#22222C] hover:bg-[#2B2B38] text-[11px] font-medium text-white transition-colors cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-[11px] font-medium text-[#0F1B3D] transition-colors cursor-pointer"
                                   >
-                                    <Copy className="w-3 h-3" />
+                                    <Copy className="w-3 h-3 text-[#2352C4]" />
                                     <span>Copy Link</span>
                                   </button>
 
@@ -1002,19 +1196,19 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                         'Format WhatsApp akses klien disalin!'
                                       )
                                     }
-                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 border border-emerald-500/30 text-[11px] font-medium transition-colors cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-medium transition-colors cursor-pointer"
                                   >
                                     <MessageSquare className="w-3 h-3" />
-                                    <span>Copy Format WA</span>
+                                    <span>Format WA</span>
                                   </button>
 
                                   <button
                                     type="button"
                                     onClick={() => handleResetToken(order.id)}
-                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-[11px] font-medium transition-colors cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-medium transition-colors cursor-pointer"
                                   >
                                     <RefreshCw className="w-3 h-3" />
-                                    <span>Reset Token Baru</span>
+                                    <span>Reset Token</span>
                                   </button>
                                 </div>
                               </div>
@@ -1032,42 +1226,90 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
         {/* Incoming Orders from Public Form (`orders` table) */}
         {isSupabaseConfigured && rawSupabaseOrders.length > 0 && (
-          <section className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 sm:p-6 space-y-4">
+          <section className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 sm:p-6 space-y-4 shadow-[0_6px_24px_-6px_rgba(25,45,115,0.08)]">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-white">
+                <h3 className="font-display text-base font-medium text-[#0F1B3D]">
                   Pesanan Website Masuk (Tabel orders)
                 </h3>
-                <p className="text-xs text-[#8F8F9D]">
+                <p className="text-xs text-[#52607D]">
                   Sinkron langsung dengan formulir pemesanan publik YouthCreative.
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-[#1A1A22] border border-[#282834] text-xs font-mono text-[#A1A1AA]">
+              <span className="px-2.5 py-1 rounded-lg bg-[#EEF3FB] border border-[#DCE5F4] text-xs font-mono-data text-[#192D73]">
                 {rawSupabaseOrders.length} Order
               </span>
             </div>
 
-            <div className="overflow-x-auto border border-[#1E1E26] rounded-xl">
-              <table className="w-full text-left text-xs text-[#A1A1AA]">
-                <thead className="bg-[#0E0E12] text-[11px] uppercase tracking-wider text-[#71717A] border-b border-[#1E1E26]">
+            <div className="overflow-x-auto border border-[#DCE5F4] rounded-xl">
+              <table className="w-full text-left text-xs text-[#52607D]">
+                <thead className="bg-[#EEF3FB] text-[11px] uppercase tracking-wider text-[#192D73] font-semibold border-b border-[#DCE5F4]">
                   <tr>
-                    <th className="py-2.5 px-4 font-semibold">Klien</th>
-                    <th className="py-2.5 px-4 font-semibold">WhatsApp</th>
-                    <th className="py-2.5 px-4 font-semibold">Paket &amp; Tema</th>
-                    <th className="py-2.5 px-4 font-semibold">Tgl Acara</th>
-                    <th className="py-2.5 px-4 font-semibold">Status Order</th>
+                    <th className="py-2.5 px-4">Klien</th>
+                    <th className="py-2.5 px-4">WhatsApp</th>
+                    <th className="py-2.5 px-4">Paket &amp; Tema</th>
+                    <th className="py-2.5 px-4">Tgl Acara</th>
+                    <th className="py-2.5 px-4">Metode Bayar</th>
+                    <th className="py-2.5 px-4">Status Bayar</th>
+                    <th className="py-2.5 px-4">Status Order</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1B1B22]">
+                <tbody className="divide-y divide-[#DCE5F4]">
                   {rawSupabaseOrders.map((ord) => (
-                    <tr key={ord.id} className="hover:bg-[#16161C]">
-                      <td className="py-3 px-4 font-medium text-white">{ord.nama_klien}</td>
-                      <td className="py-3 px-4 font-mono">{ord.no_wa}</td>
+                    <tr key={ord.id} className="hover:bg-[#EEF3FB]/40 transition-colors">
+                      <td className="py-3 px-4 font-medium text-[#0F1B3D]">{ord.nama_klien}</td>
+                      <td className="py-3 px-4 font-mono-data">{ord.no_wa}</td>
                       <td className="py-3 px-4">
-                        <span className="text-white font-medium">{ord.paket_pilihan}</span> ·{' '}
+                        <span className="text-[#0F1B3D] font-medium">{ord.paket_pilihan}</span> ·{' '}
                         <span>{ord.tema_pilihan}</span>
                       </td>
-                      <td className="py-3 px-4 font-mono">{ord.tanggal_acara}</td>
+                      <td className="py-3 px-4 font-mono-data">{ord.tanggal_acara}</td>
+                      <td className="py-3 px-4">
+                        <select
+                          value={ord.payment_method || 'BCA'}
+                          onChange={(e) =>
+                            void handleUpdateRawOrderPaymentMethod(
+                              ord.id,
+                              e.target.value as OrderPaymentMethod
+                            )
+                          }
+                          aria-label={`Metode pembayaran ${ord.nama_klien}`}
+                          className="text-xs px-2.5 py-1 rounded-lg border border-[#DCE5F4] bg-white text-[#0F1B3D] font-mono-data cursor-pointer"
+                        >
+                          {paymentMethodOptions.map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                          {ord.payment_method &&
+                            !paymentMethodOptions.includes(ord.payment_method) && (
+                              <option value={ord.payment_method}>{ord.payment_method}</option>
+                            )}
+                        </select>
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          value={ord.payment_status || 'Belum Bayar'}
+                          onChange={(e) =>
+                            void handleUpdateRawOrderPaymentStatus(
+                              ord.id,
+                              e.target.value as OrderPaymentStatus
+                            )
+                          }
+                          aria-label={`Status pembayaran ${ord.nama_klien}`}
+                          className={`text-xs px-2.5 py-1 rounded-lg border font-semibold cursor-pointer ${
+                            ord.payment_status === 'Lunas'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : ord.payment_status === 'DP'
+                              ? 'bg-sky-50 text-sky-800 border-sky-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          <option value="Belum Bayar">Belum Bayar</option>
+                          <option value="DP">DP</option>
+                          <option value="Lunas">Lunas</option>
+                        </select>
+                      </td>
                       <td className="py-3 px-4">
                         <select
                           value={ord.status}
@@ -1077,7 +1319,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                               e.target.value as OrderItem['status']
                             )
                           }
-                          className="text-xs px-2.5 py-1 rounded-lg border border-[#2D2D3B] bg-[#0B0B0D] text-white cursor-pointer"
+                          className="text-xs px-2.5 py-1 rounded-lg border border-[#DCE5F4] bg-white text-[#0F1B3D] cursor-pointer"
                         >
                           <option value="Pesanan Baru">Pesanan Baru</option>
                           <option value="Menunggu DP">Menunggu DP</option>
@@ -1094,18 +1336,18 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         )}
 
         {/* Section 3: Saklar On/Off Tema Katalog */}
-        <section className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 sm:p-6 space-y-4">
+        <section className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 sm:p-6 space-y-4 shadow-[0_6px_24px_-6px_rgba(25,45,115,0.08)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="space-y-0.5">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-purple-400" />
+              <h3 className="font-display text-base font-medium text-[#0F1B3D] flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[#2352C4]" />
                 <span>Saklar On/Off Tema Katalog</span>
               </h3>
-              <p className="text-xs text-[#8F8F9D]">
+              <p className="text-xs text-[#52607D]">
                 Kontrol langsung tema yang tampil atau disembunyikan di halaman Katalog Publik.
               </p>
             </div>
-            <div className="text-xs font-mono text-[#A1A1AA] bg-[#1A1A22] px-3 py-1.5 rounded-lg border border-[#282834]">
+            <div className="text-xs font-mono-data text-[#192D73] bg-[#EEF3FB] px-3 py-1.5 rounded-lg border border-[#DCE5F4]">
               {catalogThemes.filter((t) => t.activeInCatalog).length} dari {catalogThemes.length}{' '}
               Tema Aktif
             </div>
@@ -1117,12 +1359,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 key={theme.id}
                 className={`p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
                   theme.activeInCatalog
-                    ? 'bg-[#16161D] border-[#2A2A38]'
-                    : 'bg-[#101014] border-[#1D1D24] opacity-60'
+                    ? 'bg-[#EEF3FB]/50 border-[#DCE5F4]'
+                    : 'bg-[#F8FAFC] border-[#DCE5F4] opacity-60'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#24242E] shrink-0 border border-[#2A2A38]">
+                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#EEF3FB] shrink-0 border border-[#DCE5F4]">
                     {theme.thumbnail?.trim() && (
                       <img
                         src={theme.thumbnail.trim()}
@@ -1133,11 +1375,11 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{theme.name}</p>
-                    <p className="text-[10px] text-[#8F8F9D]">
+                    <p className="text-xs font-semibold text-[#0F1B3D] truncate">{theme.name}</p>
+                    <p className="text-[10px] text-[#52607D]">
                       {theme.category} · {theme.priceFormatted}
                     </p>
-                    <span className="text-[9.5px] font-mono text-purple-300">{theme.tag}</span>
+                    <span className="text-[9.5px] font-mono-data text-[#2352C4]">{theme.tag}</span>
                   </div>
                 </div>
 
@@ -1147,7 +1389,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   onClick={() => handleToggleThemeCatalog(theme)}
                   aria-label={`Toggle tema ${theme.name}`}
                   className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-                    theme.activeInCatalog ? 'bg-emerald-500' : 'bg-[#2B2B38]'
+                    theme.activeInCatalog ? 'bg-emerald-600' : 'bg-[#DCE5F4]'
                   }`}
                   title={
                     theme.activeInCatalog
@@ -1167,14 +1409,14 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
         </section>
 
         {/* Section 4: Pengaturan Nama & Status Paket (Sync ke 3 Tampilan) */}
-        <section className="bg-[#121216] rounded-2xl border border-[#1F1F26] p-5 sm:p-6 space-y-4">
+        <section className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 sm:p-6 space-y-4 shadow-[0_6px_24px_-6px_rgba(25,45,115,0.08)]">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Package className="w-4 h-4 text-blue-400" />
+              <h3 className="font-display text-base font-medium text-[#0F1B3D] flex items-center gap-2">
+                <Package className="w-4 h-4 text-[#2352C4]" />
                 <span>Pengaturan Nama Paket (Sync ke Publik, Klien &amp; Owner)</span>
               </h3>
-              <p className="text-xs text-[#8F8F9D]">
+              <p className="text-xs text-[#52607D]">
                 Ubah atau hapus paket di bawah, lalu klik Simpan untuk menyinkronkan otomatis ke seluruh 3 tampilan website.
               </p>
             </div>
@@ -1193,8 +1435,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                 }}
                 className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                   hasUnsavedPricingChanges
-                    ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                    : 'bg-[#1D1D25] text-[#71717A] cursor-not-allowed'
+                    ? 'yc-brand-btn'
+                    : 'bg-[#EEF3FB] text-[#52607D] cursor-not-allowed border border-[#DCE5F4]'
                 }`}
               >
                 <Save className="w-3.5 h-3.5" />
@@ -1213,12 +1455,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   key={slot}
                   className={`p-4 rounded-xl border space-y-3 transition-all ${
                     isEnabled
-                      ? 'bg-[#16161D] border-[#262632]'
-                      : 'bg-[#0F0F13] border-[#1D1D24] opacity-75'
+                      ? 'bg-white border-[#DCE5F4] shadow-xs'
+                      : 'bg-[#F8FAFC] border-[#DCE5F4] opacity-75'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono uppercase tracking-wider text-[#8F8F9D]">
+                    <span className="text-[11px] font-mono-data uppercase tracking-wider text-[#52607D]">
                       Tier 0{idx + 1} · {isActive ? 'Aktif' : 'Nonaktif'}
                     </span>
                     <button
@@ -1234,8 +1476,8 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                       }}
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                         isEnabled
-                          ? 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30'
-                          : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30'
+                          ? 'bg-rose-50 text-rose-800 hover:bg-rose-100 border border-rose-200'
+                          : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
                       }`}
                     >
                       {isEnabled ? (
@@ -1255,7 +1497,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                   {isEnabled ? (
                     <div className="space-y-2.5">
                       <div className="space-y-1">
-                        <label className="block text-[10px] text-[#8F8F9D]">Nama Paket</label>
+                        <label className="block text-[10px] text-[#52607D]">Nama Paket</label>
                         <input
                           type="text"
                           value={pkg.title}
@@ -1265,12 +1507,12 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                             )
                           }
                           placeholder="Kosong = sembunyikan paket"
-                          className="w-full px-3 py-2 rounded-lg bg-[#0B0B0D] border border-[#282834] text-xs font-semibold text-white placeholder-[#52525B] focus:outline-none focus:border-blue-500"
+                          className="w-full px-3 py-2 rounded-lg bg-white border border-[#DCE5F4] text-xs font-semibold text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4]"
                         />
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
-                          <label className="block text-[10px] text-[#8F8F9D]">Harga Promo</label>
+                          <label className="block text-[10px] text-[#52607D]">Harga Promo</label>
                           <input
                             type="text"
                             value={pkg.priceLabel}
@@ -1280,11 +1522,11 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                 [slot]: { ...prev[slot], priceLabel: e.target.value },
                               }))
                             }
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#0B0B0D] border border-[#282834] text-xs font-mono text-white focus:outline-none focus:border-blue-500"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-xs font-mono-data text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                           />
                         </div>
                         <div className="space-y-1">
-                          <label className="block text-[10px] text-[#8F8F9D]">Badge</label>
+                          <label className="block text-[10px] text-[#52607D]">Badge</label>
                           <input
                             type="text"
                             value={pkg.badge ?? ''}
@@ -1295,17 +1537,170 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                               }))
                             }
                             placeholder="Opsional"
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#0B0B0D] border border-[#282834] text-xs text-white placeholder-[#52525B] focus:outline-none focus:border-blue-500"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4]"
                           />
                         </div>
                       </div>
                     </div>
                   ) : (
-                    <p className="text-xs text-[#71717A] py-3">
+                    <p className="text-xs text-[#52607D] py-3">
                       Paket ini dihapus dari daftar publik &amp; formulir order. Klik{' '}
-                      <strong className="text-zinc-300">Pulihkan</strong> untuk mengaktifkan kembali.
+                      <strong className="text-[#0F1B3D]">Pulihkan</strong> untuk mengaktifkan kembali.
                     </p>
                   )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Section 5: Pengaturan Metode Pembayaran & Nomor Rekening */}
+        <section className="yc-elevated-card rounded-2xl bg-white border border-[#DCE5F4] p-5 sm:p-6 space-y-4 shadow-[0_6px_24px_-6px_rgba(25,45,115,0.08)]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <h3 className="font-display text-base font-medium text-[#0F1B3D] flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#2352C4]" />
+                <span>Pengaturan Metode Pembayaran &amp; Rekening</span>
+              </h3>
+              <p className="text-xs text-[#52607D]">
+                Tambah atau edit metode pembayaran (QRIS, BCA, Mandiri, E-Wallet, atau bank lain). Nama tampil di Halaman Publik; nomor rekening hanya muncul di Client Admin.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPaymentMethodsDraft((prev) => [
+                    ...prev,
+                    {
+                      id: `pm-${Date.now()}`,
+                      name: 'BRI',
+                      category: 'Transfer Bank',
+                      accountNumber: '',
+                      accountHolder: effectiveSiteContent.studioName || 'YouthCreative Studio',
+                      active: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#2352C4]/30 bg-[#EEF3FB] hover:bg-[#DCE5F4]/60 text-xs font-semibold text-[#192D73] transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Metode</span>
+              </button>
+              {onSaveSiteContent && (
+                <button
+                  type="button"
+                  disabled={!hasUnsavedPaymentChanges}
+                  onClick={() => {
+                    const ok = onSaveSiteContent({
+                      ...effectiveSiteContent,
+                      paymentMethods: paymentMethodsDraft,
+                    });
+                    if (ok !== false) {
+                      showToast('Metode pembayaran & rekening berhasil disimpan!');
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    hasUnsavedPaymentChanges
+                      ? 'yc-brand-btn'
+                      : 'bg-[#EEF3FB] text-[#52607D] cursor-not-allowed border border-[#DCE5F4]'
+                  }`}
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{hasUnsavedPaymentChanges ? 'Simpan Metode Bayar' : 'Tersinkron'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {paymentMethodsDraft.map((pm, idx) => {
+              const updatePm = (patch: Partial<SitePaymentMethodItem>) => {
+                setPaymentMethodsDraft((prev) =>
+                  prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+                );
+              };
+              return (
+                <div
+                  key={pm.id || idx}
+                  className={`p-3.5 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center ${
+                    pm.active !== false
+                      ? 'bg-[#EEF3FB]/50 border-[#DCE5F4]'
+                      : 'bg-[#F8FAFC] border-[#DCE5F4] opacity-65'
+                  }`}
+                >
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-[#52607D] mb-0.5">Nama Metode</label>
+                    <input
+                      type="text"
+                      value={pm.name}
+                      onChange={(e) => updatePm({ name: e.target.value })}
+                      placeholder="BCA / QRIS / BRI"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-semibold text-[#0F1B3D]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-[#52607D] mb-0.5">Kategori</label>
+                    <select
+                      value={pm.category}
+                      onChange={(e) =>
+                        updatePm({
+                          category: e.target.value as SitePaymentMethodItem['category'],
+                        })
+                      }
+                      className="w-full px-2 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D]"
+                    >
+                      <option value="QRIS">QRIS</option>
+                      <option value="Transfer Bank">Transfer Bank</option>
+                      <option value="E-Wallet">E-Wallet</option>
+                      <option value="Lainnya">Lainnya</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[10px] text-[#52607D] mb-0.5">
+                      No. Rekening / HP / Kode
+                    </label>
+                    <input
+                      type="text"
+                      value={pm.accountNumber}
+                      onChange={(e) => updatePm({ accountNumber: e.target.value })}
+                      placeholder="5420 1889 9000"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data text-[#0F1B3D]"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[10px] text-[#52607D] mb-0.5">Atas Nama</label>
+                    <input
+                      type="text"
+                      value={pm.accountHolder}
+                      onChange={(e) => updatePm({ accountHolder: e.target.value })}
+                      placeholder="YouthCreative Studio"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex items-end justify-end gap-1.5 pt-3 sm:pt-0">
+                    <button
+                      type="button"
+                      onClick={() => updatePm({ active: pm.active === false })}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        pm.active !== false
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-white text-[#52607D] border-[#DCE5F4]'
+                      }`}
+                    >
+                      {pm.active !== false ? 'Aktif' : 'Nonaktif'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPaymentMethodsDraft((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="p-1.5 rounded-lg border border-[#DCE5F4] bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
+                      title="Hapus metode"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               );
             })}

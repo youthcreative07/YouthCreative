@@ -10,6 +10,7 @@ import { InvitationView } from './components/InvitationView';
 import { LandingPage } from './components/LandingPage';
 import { LivePreviewModal } from './components/LivePreviewModal';
 import { OwnerDashboardView } from './components/OwnerDashboardView';
+import { ThemeDesignerStudio } from './components/ThemeDesignerStudio';
 import { type MockCatalogThemeItem } from './data/mockData';
 import { audioEngine } from './lib/audio';
 import { isProductionBuild, isSupabaseConfigured, supabase } from './lib/supabase';
@@ -201,6 +202,7 @@ export default function App() {
       p === '/client-admin/dashboard' ||
       p === '/dashboard' ||
       p === '/admin' ||
+      p.startsWith('/admin/') ||
       p.startsWith('/manage/') ||
       /^\/[^/]+\/kelola$/.test(p)
     ) {
@@ -478,9 +480,9 @@ export default function App() {
     }
   }, []);
 
-  // Re-verify session expiry when entering /admin
+  // Re-verify session expiry when entering /admin or /admin/studio-desain
   useEffect(() => {
-    if (route.pathname !== '/admin' || !adminSession) return;
+    if ((route.pathname !== '/admin' && route.pathname !== '/admin/studio-desain') || !adminSession) return;
     if (adminSession.expiresAt <= Date.now()) {
       setAdminSession(null);
     }
@@ -683,6 +685,7 @@ export default function App() {
         <OwnerDashboardView
           onNavigateHome={() => navigate('/')}
           onNavigateClientAdmin={(slug) => navigate(`/manage/${encodeURIComponent(slug)}`)}
+          onNavigateAdminPanel={() => navigate('/admin')}
           catalogThemes={syncedCatalogThemes}
           onToggleCatalogTheme={handleToggleCatalogTheme}
           siteContent={siteContent}
@@ -690,6 +693,42 @@ export default function App() {
         />
       );
     }
+
+  // Route 2: Studio Desain Standalone (`/admin/studio-desain`) — Protected full-viewport studio
+  if (route.pathname === '/admin/studio-desain') {
+    if (!adminSession) {
+      return (
+        <AdminLoginGate
+          studioName={siteContent.studioName}
+          studioLogoUrl={siteContent.studioLogoUrl}
+          onAuthenticated={(session) => setAdminSession(session)}
+          onNavigateHome={() => navigate('/')}
+        />
+      );
+    }
+    return (
+      <ThemeDesignerStudio
+        fullViewport
+        existingThemes={db.themes}
+        existingInvitations={db.invitations}
+        onSaveTheme={handleSaveTheme}
+        onSaveInvitation={handleSaveInvitation}
+        onSetAsHeroMockup={(theme) => {
+          handleSaveTheme(theme);
+          handleSaveSiteContent({
+            ...siteContent,
+            hero: {
+              ...siteContent.hero,
+              visualMode: 'latest-mockup',
+              mockupThemeId: 'latest',
+            },
+          });
+        }}
+        onBackToAdmin={() => navigate('/admin')}
+        onNavigateHome={() => navigate('/')}
+      />
+    );
+  }
 
   // Route 2: Admin Panel (`/admin`) — Protected by server-verified login gate
   if (route.pathname === '/admin') {
@@ -718,6 +757,9 @@ export default function App() {
         onNavigateClientDashboard={(slug, accessKey) =>
           navigate(`/${encodeURIComponent(slug)}/kelola?key=${encodeURIComponent(accessKey)}`)
         }
+        onNavigateClientManage={(slug) => navigate(`/manage/${encodeURIComponent(slug)}`)}
+        onNavigateOwnerDashboard={() => navigate('/dashboard')}
+        onNavigateDesignStudio={() => navigate('/admin/studio-desain')}
         adminSession={adminSession}
         onUpdateSession={setAdminSession}
         onLogout={handleAdminLogout}

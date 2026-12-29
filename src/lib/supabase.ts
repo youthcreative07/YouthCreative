@@ -56,6 +56,17 @@ export const supabase = isSupabaseConfigured
     })
   : null;
 
+export type OrderPaymentStatus = 'Belum Bayar' | 'DP' | 'Lunas' | 'Menunggu Verifikasi';
+export type OrderPaymentMethod =
+  | 'QRIS'
+  | 'BCA'
+  | 'Mandiri'
+  | 'GoPay'
+  | 'DANA'
+  | 'ShopeePay'
+  | 'Lainnya'
+  | (string & {});
+
 export interface OrderItem {
   id: string;
   nama_klien: string;
@@ -66,4 +77,8 @@ export interface OrderItem {
   catatan: string;
   status: 'Pesanan Baru' | 'Menunggu DP' | 'Diproses' | 'Selesai';
   created_at: string;
+  payment_status?: OrderPaymentStatus;
+  payment_method?: OrderPaymentMethod;
+  total_amount?: number;
+  paid_amount?: number;
 }

@@ -4,11 +4,13 @@ import {
   AlignLeft,
   AlignRight,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Bold,
   ChevronLeft,
   ChevronRight,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   FileEdit,
@@ -21,6 +23,8 @@ import {
   Lock,
   Maximize2,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
   Redo2,
@@ -94,6 +98,9 @@ interface ThemeDesignerStudioProps {
   onSaveInvitation?: (inv: Invitation, previousSlug?: string) => void;
   onSelectCreatedTheme?: (name: string) => void;
   onSetAsHeroMockup?: (theme: ThemeTemplate) => void;
+  fullViewport?: boolean;
+  onBackToAdmin?: () => void;
+  onNavigateHome?: () => void;
 }
 
 type SidebarTab =
@@ -401,6 +408,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   onSaveInvitation,
   onSelectCreatedTheme,
   onSetAsHeroMockup,
+  fullViewport = false,
+  onBackToAdmin,
+  onNavigateHome,
 }) => {
   const firstTheme = existingThemes[0];
   const makeFallbackTheme = (): ThemeTemplate => ({
@@ -421,6 +431,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
 
   const [selectedThemeId, setSelectedThemeId] = useState<string>(firstTheme?.id ?? '');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('page');
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
   const [activeSectionId, setActiveSectionId] = useState<CanvasSectionId>('cover');
   const [activeCustomPageId, setActiveCustomPageId] = useState<string>('');
   const [showAddPageMenu, setShowAddPageMenu] = useState(false);
@@ -1638,16 +1649,34 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       : Boolean(defaultStationery.rsvpIvoryCard);
 
   return (
-    <div className="h-[calc(100vh-132px)] min-h-[720px] rounded-2xl overflow-hidden bg-[#18191b] text-white flex flex-col border border-[#2d2f34] shadow-xl select-none">
+    <div
+      className={
+        fullViewport
+          ? 'h-screen w-full overflow-hidden bg-[#18191b] text-white flex flex-col select-none'
+          : 'h-[calc(100vh-132px)] min-h-[720px] rounded-2xl overflow-hidden bg-[#18191b] text-white flex flex-col border border-[#2d2f34] shadow-xl select-none'
+      }
+    >
       {/* Top Studio Header Bar */}
       <header className="min-h-14 bg-[#0e1318] border-b border-[#2d2f34] px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
+          {onBackToAdmin && (
+            <button
+              type="button"
+              onClick={onBackToAdmin}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1e2228] hover:bg-[#2a3038] border border-[#353b44] text-xs font-medium text-[#e5e7eb] hover:text-white transition-colors cursor-pointer shrink-0"
+              title="Kembali ke Panel Admin (/admin)"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#00c4cc]" />
+              <span className="hidden sm:inline">Kembali ke Admin</span>
+            </button>
+          )}
+
           <div className="inline-flex items-center gap-2 shrink-0">
             <span className="w-7 h-7 rounded-lg bg-[#00c4cc] text-[#0e1318] flex items-center justify-center font-bold">
               <Sparkles className="w-4 h-4" />
             </span>
             <span className="text-xs font-bold tracking-wide text-white hidden sm:inline">
-              Canva Studio
+              Studio Desain
             </span>
           </div>
 
@@ -1751,6 +1780,18 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             <Save className="w-3.5 h-3.5" />
             Simpan
           </button>
+
+          {onNavigateHome && (
+            <button
+              type="button"
+              onClick={onNavigateHome}
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1e2228] hover:bg-[#2a3038] border border-[#353b44] text-xs font-medium text-[#c7cdd6] hover:text-white cursor-pointer whitespace-nowrap"
+              title="Lihat Website Publik"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#00c4cc]" />
+              <span className="hidden xl:inline">Katalog</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -1781,12 +1822,19 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             ] as Array<{ id: SidebarTab; label: string; icon: React.ComponentType<{ className?: string }> }>
           ).map((item) => {
             const Icon = item.icon;
-            const active = sidebarTab === item.id;
+            const active = !drawerCollapsed && sidebarTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setSidebarTab(item.id)}
+                onClick={() => {
+                  if (sidebarTab === item.id) {
+                    setDrawerCollapsed((prev) => !prev);
+                  } else {
+                    setSidebarTab(item.id);
+                    setDrawerCollapsed(false);
+                  }
+                }}
                 className={`min-w-[54px] py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                   active ? 'bg-[#2a2e35] text-[#00c4cc]' : 'text-[#9ba1a6] hover:bg-[#202328] hover:text-white'
                 }`}
@@ -1796,10 +1844,22 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
               </button>
             );
           })}
+
+          <div className="hidden lg:flex mt-auto pt-2 border-t border-[#272a31] w-full justify-center">
+            <button
+              type="button"
+              onClick={() => setDrawerCollapsed((v) => !v)}
+              className="p-2 rounded-xl text-[#9ba1a6] hover:bg-[#202328] hover:text-white cursor-pointer"
+              title={drawerCollapsed ? 'Tampilkan Panel Pengaturan' : 'Sembunyikan Panel agar Kanvas Lebih Luas'}
+            >
+              {drawerCollapsed ? <PanelLeftOpen className="w-4 h-4 text-[#00c4cc]" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
         </aside>
 
         {/* Left Properties Drawer */}
-        <div className="w-full lg:w-[400px] bg-[#1e2024] border-b lg:border-b-0 lg:border-r border-[#2d2f34] overflow-y-auto p-4 space-y-4 shrink-0 max-h-[360px] lg:max-h-none">
+        {!drawerCollapsed && (
+          <div className="w-full lg:w-[390px] bg-[#1e2024] border-b lg:border-b-0 lg:border-r border-[#2d2f34] overflow-y-auto p-4 space-y-4 shrink-0 max-h-[360px] lg:max-h-none">
           {/* TAB DATA: EDIT ISI UNDANGAN LENGKAP */}
           {sidebarTab === 'data' && (
             <CanvasInvitationDataTab
@@ -5295,7 +5355,8 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        )}
 
         {/* Center Stage: Page Filmstrip + Toolbar + Interactive Phone Artboard */}
         <div className="flex-1 bg-[#14161a] flex flex-col min-w-0 min-h-0">

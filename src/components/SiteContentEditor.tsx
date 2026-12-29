@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  CreditCard,
   ExternalLink,
   Globe,
   Image as ImageIcon,
@@ -21,6 +22,7 @@ import {
 import {
   ANIMATION_LABEL_MAP,
   ASSET_IMAGES,
+  DEFAULT_PAYMENT_METHODS,
   DEFAULT_SITE_CONTENT,
   deriveFeaturesFromComparisonRows,
   IMAGE_PRESET_OPTIONS,
@@ -45,6 +47,7 @@ import type {
   Invitation,
   SiteAppearance,
   SiteContent,
+  SitePaymentMethodItem,
   ThemeAnimationPreset,
   ThemeCategory,
   ThemeCoverVariant,
@@ -501,12 +504,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       {!isThemesOnly && (
         <>
           {/* Header bar */}
-          <div className="bg-white rounded-xl border border-[#E5DFD5] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-white rounded-xl border border-[#DCE5F4] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 text-[#0F1B3D] shadow-xs">
             <div className="space-y-1">
-              <h2 className="font-display text-2xl sm:text-3xl font-medium">
+              <h2 className="font-display text-2xl sm:text-3xl font-medium text-[#0F1B3D]">
                 Edit Seluruh Website Publik
               </h2>
-              <p className="text-xs text-[#665F55]">
+              <p className="text-xs text-[#52607D]">
                 Ubah nama brand, palet warna, visual hero, teks katalog, harga paket, form pemesanan, hingga footer.
               </p>
             </div>
@@ -525,7 +528,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               <button
                 type="button"
                 onClick={handleResetDefault}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#57524A] hover:bg-[#F5F3EE] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs font-medium text-[#52607D] hover:bg-[#EEF3FB] cursor-pointer transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset Default
@@ -536,15 +539,15 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   if (hasUnsavedChanges) handleSaveContent();
                   onPreviewHome();
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-medium text-[#181715] hover:bg-[#EFECE5] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer transition-colors"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
+                <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
                 {hasUnsavedChanges ? 'Simpan & Lihat Beranda' : 'Lihat Beranda'}
               </button>
               <button
                 type="button"
                 onClick={handleSaveContent}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm"
               >
                 <Save className="w-3.5 h-3.5" />
                 Simpan Website
@@ -553,7 +556,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           </div>
 
           {/* Section tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#EAE6DC] border border-[#DDD7CB] w-fit max-w-full">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#EEF3FB] border border-[#DCE5F4] w-fit max-w-full">
             {(
               [
                 { id: 'brand', label: 'Brand, Menu & Warna', icon: Globe },
@@ -577,11 +580,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   onClick={() => setSection(tab.id)}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-white text-[#181715] shadow-xs'
-                      : 'text-[#5C574E] hover:text-[#181715]'
+                      ? 'bg-white text-[#0F1B3D] font-semibold shadow-xs border border-[#DCE5F4]'
+                      : 'text-[#52607D] hover:text-[#0F1B3D]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 text-[#2352C4]" />
                   {tab.label}
                 </button>
               );
@@ -592,10 +595,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
       {/* SECTION 1: BRAND, NAVIGATION & APPEARANCE */}
       {!isThemesOnly && section === 'brand' && (
-        <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-6">
+        <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-6">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#4A463F]">
+              <label className="block text-xs font-medium text-[#52607D]">
                 Nama Studio / Brand
               </label>
               <input
@@ -603,11 +606,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 value={draft.studioName}
                 onChange={(e) => setDraft({ ...draft, studioName: e.target.value })}
                 placeholder="Contoh: YouthCreative"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm focus:outline-none focus:border-[#181715]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#181715]"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#4A463F]">
+              <label className="block text-xs font-medium text-[#52607D]">
                 Tagline Navbar (bawah Logo)
               </label>
               <input
@@ -615,11 +618,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 value={draft.navTagline ?? ''}
                 onChange={(e) => setDraft({ ...draft, navTagline: e.target.value })}
                 placeholder="Digital Wedding Invitation Studio"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm focus:outline-none focus:border-[#181715]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#181715]"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#4A463F]">
+              <label className="block text-xs font-medium text-[#52607D]">
                 Nomor WhatsApp Bisnis
               </label>
               <input
@@ -627,17 +630,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 value={draft.whatsappNumber}
                 onChange={(e) => setDraft({ ...draft, whatsappNumber: e.target.value })}
                 placeholder="6281234567890"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm font-mono-data focus:outline-none focus:border-[#181715]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-mono-data focus:outline-none focus:border-[#181715]"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#4A463F]">
+              <label className="block text-xs font-medium text-[#52607D]">
                 Undangan untuk Tombol Demo
               </label>
               <select
                 value={draft.featuredInvitationSlug || invitations[0]?.slug || ''}
                 onChange={(e) => setDraft({ ...draft, featuredInvitationSlug: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-lg border border-[#D8D1C6] text-sm bg-white focus:outline-none focus:border-[#181715]"
+                className="w-full px-3 py-2.5 rounded-lg border border-[#DCE5F4] text-sm bg-white focus:outline-none focus:border-[#181715]"
               >
                 {invitations.map((inv) => (
                   <option key={inv.id} value={inv.slug}>
@@ -649,11 +652,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           </div>
 
           {/* Studio Logo Upload & Live Navbar Preview */}
-          <div className="pt-5 border-t border-[#EFECE5] space-y-4">
+          <div className="pt-5 border-t border-[#DCE5F4] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold">Logo Brand Website (Navbar Atas)</h3>
-                <p className="text-xs text-[#665F55] mt-0.5">
+                <p className="text-xs text-[#52607D] mt-0.5">
                   Tampil di samping teks <span className="font-medium">{draft.studioName || 'YouthCreative'}</span> pada navbar atas &amp; footer website. Disarankan PNG/SVG transparan.
                 </p>
               </div>
@@ -671,9 +674,9 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
             <div className="grid md:grid-cols-12 gap-4 items-center">
               {/* Live Mini Navbar Preview */}
-              <div className="md:col-span-5 rounded-xl border border-[#E5DFD5] bg-[#FAF9F6] p-4 space-y-2">
-                <p className="text-[11px] text-[#665F55]">Pratinjau Navbar Atas</p>
-                <div className="h-12 px-3.5 rounded-lg bg-white border border-[#E5DFD5] flex items-center gap-2.5 overflow-hidden">
+              <div className="md:col-span-5 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB] p-4 space-y-2">
+                <p className="text-[11px] text-[#52607D]">Pratinjau Navbar Atas</p>
+                <div className="h-12 px-3.5 rounded-lg bg-white border border-[#DCE5F4] flex items-center gap-2.5 overflow-hidden">
                   {draft.studioLogoUrl?.trim() && !logoPreviewFailed ? (
                     <img
                       src={draft.studioLogoUrl.trim()}
@@ -683,11 +686,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       className="h-8 w-auto max-w-[72px] object-contain shrink-0"
                     />
                   ) : (
-                    <span className="w-8 h-8 rounded-md border border-dashed border-[#D8D1C6] bg-[#FAF9F6] flex items-center justify-center text-[#9A9284] shrink-0">
+                    <span className="w-8 h-8 rounded-md border border-dashed border-[#DCE5F4] bg-[#EEF3FB] flex items-center justify-center text-[#9A9284] shrink-0">
                       <ImageIcon className="w-4 h-4" />
                     </span>
                   )}
-                  <span className="font-display text-xl font-semibold tracking-tight text-[#181715] truncate">
+                  <span className="font-display text-xl font-semibold tracking-tight text-[#0F1B3D] truncate">
                     {draft.studioName || DEFAULT_SITE_CONTENT.studioName}
                   </span>
                 </div>
@@ -723,12 +726,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   <button
                     type="button"
                     onClick={() => logoUploadRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-xs"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     {draft.studioLogoUrl ? 'Ganti Logo Sendiri' : 'Upload Logo Sendiri'}
                   </button>
-                  <span className="text-[11px] text-[#665F55]">
+                  <span className="text-[11px] text-[#52607D]">
                     PNG transparan, SVG, WebP, atau JPG (maks. 5 MB)
                   </span>
                 </div>
@@ -748,13 +751,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       ? 'Logo terunggah dari perangkat (atau tempel URL logo baru di sini)'
                       : 'Atau tempel URL gambar logo (https://...)'
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data focus:outline-none focus:border-[#181715]"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data focus:outline-none focus:border-[#181715]"
                 />
               </div>
             </div>
           </div>
 
-          <div className="pt-5 border-t border-[#EFECE5] space-y-3">
+          <div className="pt-5 border-t border-[#DCE5F4] space-y-3">
             <h3 className="text-sm font-semibold">Label Menu Navigasi Atas</h3>
             <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {(
@@ -767,7 +770,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 ] as const
               ).map((field) => (
                 <div key={field.key} className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">{field.label}</label>
+                  <label className="block text-[11px] text-[#52607D]">{field.label}</label>
                   <input
                     type="text"
                     value={
@@ -780,7 +783,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         nav: { ...draft.nav, [field.key]: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm focus:outline-none focus:border-[#181715]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#181715]"
                   />
                 </div>
               ))}
@@ -788,18 +791,18 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           </div>
 
           {/* Promo Announcement Banner */}
-          <div className="pt-5 border-t border-[#EFECE5] space-y-3">
+          <div className="pt-5 border-t border-[#DCE5F4] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-[#2352C4]" />
                 <div>
                   <h3 className="text-sm font-semibold">Banner Promo Atas (Pengumuman / Diskon)</h3>
-                  <p className="text-xs text-[#665F55]">
+                  <p className="text-xs text-[#52607D]">
                     Tampil memanjang di paling atas halaman publik untuk info promo, diskon, atau pengumuman terbatas.
                   </p>
                 </div>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#52607D] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(draft.promoBanner?.enabled)}
@@ -898,13 +901,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
             </div>
           </div>
 
-          <div className="pt-5 border-t border-[#EFECE5] space-y-4">
+          <div className="pt-5 border-t border-[#DCE5F4] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Palette className="w-4 h-4 text-[#8F713D]" />
                 <div>
                   <h3 className="text-sm font-semibold">Tema Warna Website Publik</h3>
-                  <p className="text-xs text-[#665F55]">
+                  <p className="text-xs text-[#52607D]">
                     Ubah warna latar, permukaan kartu, teks, dan aksen halaman depan secara langsung.
                   </p>
                 </div>
@@ -920,7 +923,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         appearance: { ...preset.palette },
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-[11px] font-medium hover:bg-[#EFECE5] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-[11px] font-medium hover:bg-[#EEF3FB] cursor-pointer"
                   >
                     <span
                       className="w-3 h-3 rounded-full border border-black/15"
@@ -950,9 +953,9 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 return (
                   <div
                     key={colorField.key}
-                    className="p-2.5 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6] space-y-1.5"
+                    className="p-2.5 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] space-y-1.5"
                   >
-                    <label className="block text-[11px] font-medium text-[#4A463F] truncate">
+                    <label className="block text-[11px] font-medium text-[#52607D] truncate">
                       {colorField.label}
                     </label>
                     <div className="flex items-center gap-2">
@@ -968,7 +971,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                             },
                           })
                         }
-                        className="w-8 h-8 rounded border border-[#D8D1C6] cursor-pointer bg-white p-0.5 shrink-0"
+                        className="w-8 h-8 rounded border border-[#DCE5F4] cursor-pointer bg-white p-0.5 shrink-0"
                       />
                       <input
                         type="text"
@@ -982,7 +985,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                             },
                           })
                         }
-                        className="w-full min-w-0 px-1.5 py-1 rounded border border-[#D8D1C6] bg-white text-[11px] font-mono-data"
+                        className="w-full min-w-0 px-1.5 py-1 rounded border border-[#DCE5F4] bg-white text-[11px] font-mono-data"
                       />
                     </div>
                   </div>
@@ -990,16 +993,153 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               })}
             </div>
           </div>
+
+          {/* Payment Methods & Studio Accounts */}
+          <div className="pt-5 border-t border-[#DCE5F4] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#2352C4]" />
+                <div>
+                  <h3 className="text-sm font-semibold">Metode Pembayaran &amp; Nomor Rekening Studio</h3>
+                  <p className="text-xs text-[#52607D]">
+                    Kelola metode bayar (QRIS, Bank, E-Wallet). Nama tampil di Halaman Publik; nomor rekening hanya muncul di Client Admin &amp; Owner Dashboard.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const currentList =
+                    draft.paymentMethods?.length
+                      ? draft.paymentMethods
+                      : structuredClone(DEFAULT_PAYMENT_METHODS);
+                  const nextItem: SitePaymentMethodItem = {
+                    id: `pm-${Date.now()}`,
+                    name: 'BRI',
+                    category: 'Transfer Bank',
+                    accountNumber: '',
+                    accountHolder: draft.studioName || 'YouthCreative Studio',
+                    active: true,
+                  };
+                  setDraft({ ...draft, paymentMethods: [...currentList, nextItem] });
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] hover:bg-[#DCE5F4]/60 text-xs font-semibold text-[#192D73] transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Metode</span>
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {(draft.paymentMethods?.length ? draft.paymentMethods : DEFAULT_PAYMENT_METHODS).map(
+                (pm, idx) => {
+                  const currentList = draft.paymentMethods?.length
+                    ? draft.paymentMethods
+                    : structuredClone(DEFAULT_PAYMENT_METHODS);
+                  const updatePm = (patch: Partial<SitePaymentMethodItem>) => {
+                    const next = currentList.map((item, i) =>
+                      i === idx ? { ...item, ...patch } : item
+                    );
+                    setDraft({ ...draft, paymentMethods: next });
+                  };
+                  return (
+                    <div
+                      key={pm.id || idx}
+                      className={`p-3 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center ${
+                        pm.active !== false
+                          ? 'bg-[#EEF3FB]/50 border-[#DCE5F4]'
+                          : 'bg-[#F8FAFC] border-[#DCE5F4] opacity-65'
+                      }`}
+                    >
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] text-[#52607D] mb-0.5">Nama Metode</label>
+                        <input
+                          type="text"
+                          value={pm.name}
+                          onChange={(e) => updatePm({ name: e.target.value })}
+                          placeholder="BCA / QRIS / BRI"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-semibold text-[#0F1B3D]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] text-[#52607D] mb-0.5">Kategori</label>
+                        <select
+                          value={pm.category}
+                          onChange={(e) =>
+                            updatePm({
+                              category: e.target.value as SitePaymentMethodItem['category'],
+                            })
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D]"
+                        >
+                          <option value="QRIS">QRIS</option>
+                          <option value="Transfer Bank">Transfer Bank</option>
+                          <option value="E-Wallet">E-Wallet</option>
+                          <option value="Lainnya">Lainnya</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] text-[#52607D] mb-0.5">
+                          No. Rekening / HP / Kode
+                        </label>
+                        <input
+                          type="text"
+                          value={pm.accountNumber}
+                          onChange={(e) => updatePm({ accountNumber: e.target.value })}
+                          placeholder="5420 1889 9000"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data text-[#0F1B3D]"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] text-[#52607D] mb-0.5">Atas Nama</label>
+                        <input
+                          type="text"
+                          value={pm.accountHolder}
+                          onChange={(e) => updatePm({ accountHolder: e.target.value })}
+                          placeholder="YouthCreative Studio"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D]"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 flex items-end justify-end gap-1.5 pt-3 sm:pt-0">
+                        <button
+                          type="button"
+                          onClick={() => updatePm({ active: pm.active === false })}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                            pm.active !== false
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-white text-[#52607D] border-[#DCE5F4]'
+                          }`}
+                        >
+                          {pm.active !== false ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = currentList.filter((_, i) => i !== idx);
+                            setDraft({ ...draft, paymentMethods: next });
+                          }}
+                          className="p-1.5 rounded-lg border border-[#DCE5F4] bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
+                          title="Hapus metode"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </div>
         </section>
       )}
 
       {/* SECTION 2: HERO & STATS */}
       {!isThemesOnly && section === 'hero' && (
-        <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-6">
+        <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-6">
           <div className="grid lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-7 space-y-4">
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Teks Kecil Atas (Eyebrow)
                 </label>
                 <input
@@ -1008,12 +1148,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, hero: { ...draft.hero, eyebrow: e.target.value } })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Judul Utama (Headline)
                 </label>
                 <textarea
@@ -1022,12 +1162,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, hero: { ...draft.hero, headline: e.target.value } })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm font-display text-lg resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-display text-lg resize-none"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Deskripsi Pendamping
                 </label>
                 <textarea
@@ -1036,13 +1176,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, hero: { ...draft.hero, subheadline: e.target.value } })
                   }
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm resize-none"
                 />
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5 p-3 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6]">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                <div className="space-y-1.5 p-3 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Teks Tombol Utama
                   </label>
                   <input
@@ -1054,7 +1194,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, primaryCtaLabel: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                   />
                   <select
                     value={draft.hero.primaryCtaAction ?? 'katalog'}
@@ -1064,7 +1204,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, primaryCtaAction: e.target.value as HeroCtaAction },
                       })
                     }
-                    className="w-full px-2.5 py-1.5 rounded-md border border-[#D8D1C6] bg-white text-xs text-[#57524A]"
+                    className="w-full px-2.5 py-1.5 rounded-md border border-[#DCE5F4] bg-white text-xs text-[#52607D]"
                   >
                     {HERO_ACTION_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1073,8 +1213,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1.5 p-3 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6]">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                <div className="space-y-1.5 p-3 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Teks Tombol Kedua
                   </label>
                   <input
@@ -1086,7 +1226,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, secondaryCtaLabel: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm"
                   />
                   <select
                     value={draft.hero.secondaryCtaAction ?? 'demo'}
@@ -1096,7 +1236,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, secondaryCtaAction: e.target.value as HeroCtaAction },
                       })
                     }
-                    className="w-full px-2.5 py-1.5 rounded-md border border-[#D8D1C6] bg-white text-xs text-[#57524A]"
+                    className="w-full px-2.5 py-1.5 rounded-md border border-[#DCE5F4] bg-white text-xs text-[#52607D]"
                   >
                     {HERO_ACTION_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1110,7 +1250,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
             <div className="lg:col-span-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-medium text-[#4A463F]">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-[#52607D]">
                   <ImageIcon className="w-3.5 h-3.5" />
                   Visual Utama Hero
                 </label>
@@ -1120,7 +1260,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </div>
 
               {/* Mode Switcher: Upload Foto Sendiri vs Mockup Desain Terbaru */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#EFECE5] border border-[#DDD7CB]">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#EEF3FB] border border-[#DCE5F4]">
                 <button
                   type="button"
                   onClick={() =>
@@ -1131,8 +1271,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   }
                   className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                     heroVisualMode === 'image'
-                      ? 'bg-white text-[#181715] shadow-xs'
-                      : 'text-[#5C574E] hover:text-[#181715]'
+                      ? 'bg-white text-[#0F1B3D] shadow-xs'
+                      : 'text-[#52607D] hover:text-[#0F1B3D]'
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
@@ -1152,8 +1292,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   }
                   className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                     heroVisualMode === 'latest-mockup'
-                      ? 'bg-white text-[#181715] shadow-xs'
-                      : 'text-[#5C574E] hover:text-[#181715]'
+                      ? 'bg-white text-[#0F1B3D] shadow-xs'
+                      : 'text-[#52607D] hover:text-[#0F1B3D]'
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -1162,7 +1302,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </div>
 
               {/* Live Preview Box */}
-              <div className="aspect-[4/3] rounded-xl overflow-hidden border border-[#E5DFD5] bg-[#EFECE5]">
+              <div className="aspect-[4/3] rounded-xl overflow-hidden border border-[#DCE5F4] bg-[#EEF3FB]">
                 {heroVisualMode === 'latest-mockup' && heroMockupTheme ? (
                   <HeroLatestMockupShowcase
                     theme={heroMockupTheme}
@@ -1213,7 +1353,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => heroUploadRef.current?.click()}
-                      className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] transition-colors cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-xs"
                     >
                       <Upload className="w-3.5 h-3.5" />
                       Upload Gambar Sendiri
@@ -1228,7 +1368,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           })
                         }
                         title="Kembalikan ke foto bawaan"
-                        className="inline-flex items-center gap-1 px-3 py-2.5 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs text-[#4A463F] hover:bg-[#EFECE5] cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-2.5 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-xs text-[#52607D] hover:bg-[#EEF3FB] cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         Reset
@@ -1251,7 +1391,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         ? 'Menggunakan foto upload lokal (atau tempel URL di sini)'
                         : 'Atau tempel URL foto (https://...)'
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
 
                   <select
@@ -1261,7 +1401,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         setDraft({ ...draft, hero: { ...draft.hero, imageUrl: e.target.value } });
                       }
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6] text-xs text-[#57524A]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-xs text-[#52607D]"
                   >
                     <option value="">Atau pilih preset foto studio...</option>
                     {IMAGE_PRESET_OPTIONS.map((opt) => (
@@ -1278,13 +1418,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       setDraft({ ...draft, hero: { ...draft.hero, imageAlt: e.target.value } })
                     }
                     placeholder="Keterangan gambar (alt text)"
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
               ) : (
-                <div className="space-y-2.5 p-3 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6]">
+                <div className="space-y-2.5 p-3 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB]">
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-medium text-[#4A463F]">
+                    <label className="block text-[11px] font-medium text-[#52607D]">
                       Pilih Desain Mockup di Hero
                     </label>
                     <select
@@ -1299,7 +1439,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           },
                         })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs text-[#181715]"
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D]"
                     >
                       <option value="latest">
                         Otomatis Desain Terbaru (Saat Ini: {heroMockupTheme?.name ?? '-'})
@@ -1311,13 +1451,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       ))}
                     </select>
                   </div>
-                  <p className="text-[11px] text-[#665F55] leading-relaxed">
+                  <p className="text-[11px] text-[#52607D] leading-relaxed">
                     Setiap kali Anda membuat desain baru dari nol atau menyimpan perubahan tema di
                     Canva Studio, mockup terbaru otomatis tampil di bagian utama Hero beranda.
                   </p>
-                  <div className="grid sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E5DFD5]">
+                  <div className="grid sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#DCE5F4]">
                     <div className="space-y-1">
-                      <label className="block text-[11px] text-[#665F55]">Label Badge Mockup</label>
+                      <label className="block text-[11px] text-[#52607D]">Label Badge Mockup</label>
                       <input
                         type="text"
                         value={draft.hero.mockupBadgeLabel ?? 'Desain Terbaru'}
@@ -1328,11 +1468,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           })
                         }
                         placeholder="Desain Terbaru"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-[11px] text-[#665F55]">Teks Tombol Pratinjau</label>
+                      <label className="block text-[11px] text-[#52607D]">Teks Tombol Pratinjau</label>
                       <input
                         type="text"
                         value={draft.hero.mockupPreviewButtonLabel ?? 'Lihat Pratinjau'}
@@ -1343,7 +1483,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           })
                         }
                         placeholder="Lihat Pratinjau"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs"
                       />
                     </div>
                   </div>
@@ -1353,11 +1493,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           </div>
 
           {/* Proof Stats */}
-          <div className="pt-5 border-t border-[#EFECE5] space-y-3">
+          <div className="pt-5 border-t border-[#DCE5F4] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <h3 className="text-sm font-semibold">Baris Poin Keunggulan (di bawah Hero)</h3>
-                <label className="inline-flex items-center gap-1.5 text-xs text-[#57524A] cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#52607D] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={draft.hero.showStats !== false}
@@ -1367,7 +1507,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         hero: { ...draft.hero, showStats: e.target.checked },
                       })
                     }
-                    className="accent-[#181715]"
+                    className="accent-[#2352C4]"
                   />
                   Tampilkan
                 </label>
@@ -1385,7 +1525,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               {draft.hero.stats.map((stat, idx) => (
                 <div
                   key={stat.id}
-                  className="p-3 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6] grid grid-cols-[110px_1fr_auto] gap-2 items-center"
+                  className="p-3 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] grid grid-cols-[110px_1fr_auto] gap-2 items-center"
                 >
                   <input
                     type="text"
@@ -1396,7 +1536,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       setDraft({ ...draft, hero: { ...draft.hero, stats: next } });
                     }}
                     placeholder="100%"
-                    className="px-2.5 py-1.5 rounded-md border border-[#D8D1C6] bg-white text-sm font-medium"
+                    className="px-2.5 py-1.5 rounded-md border border-[#DCE5F4] bg-white text-sm font-medium"
                   />
                   <input
                     type="text"
@@ -1407,7 +1547,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       setDraft({ ...draft, hero: { ...draft.hero, stats: next } });
                     }}
                     placeholder="Label keunggulan"
-                    className="px-2.5 py-1.5 rounded-md border border-[#D8D1C6] bg-white text-xs"
+                    className="px-2.5 py-1.5 rounded-md border border-[#DCE5F4] bg-white text-xs"
                   />
                   <button
                     type="button"
@@ -1436,10 +1576,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       {(isThemesOnly || section === 'catalog') && (
         <div className="space-y-6">
           {!isThemesOnly && (
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-sm font-semibold">Pengaturan Tampilan Seksi Katalog</h3>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#52607D] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={draft.catalog.visible !== false}
@@ -1449,7 +1589,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, visible: e.target.checked },
                     })
                   }
-                  className="accent-[#181715]"
+                  className="accent-[#2352C4]"
                 />
                 Tampilkan Seksi Katalog di Beranda
               </label>
@@ -1457,31 +1597,31 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
             <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-1">
-                <label className="block text-xs text-[#665F55]">Label Kecil Atas (Eyebrow)</label>
+                <label className="block text-xs text-[#52607D]">Label Kecil Atas (Eyebrow)</label>
                 <input
                   type="text"
                   value={draft.catalog.eyebrow ?? 'Katalog Pilihan'}
                   onChange={(e) =>
                     setDraft({ ...draft, catalog: { ...draft.catalog, eyebrow: e.target.value } })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">
-                <label className="block text-xs text-[#665F55]">Judul Bagian Katalog</label>
+                <label className="block text-xs text-[#52607D]">Judul Bagian Katalog</label>
                 <input
                   type="text"
                   value={draft.catalog.heading}
                   onChange={(e) =>
                     setDraft({ ...draft, catalog: { ...draft.catalog, heading: e.target.value } })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs text-[#665F55]">Deskripsi Katalog</label>
+              <label className="block text-xs text-[#52607D]">Deskripsi Katalog</label>
               <textarea
                 rows={2}
                 value={draft.catalog.description}
@@ -1491,13 +1631,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     catalog: { ...draft.catalog, description: e.target.value },
                   })
                 }
-                className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm resize-none"
               />
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-[#EFECE5]">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-[#DCE5F4]">
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Placeholder Pencarian</label>
+                <label className="block text-[11px] text-[#52607D]">Placeholder Pencarian</label>
                 <input
                   type="text"
                   value={draft.catalog.searchPlaceholder ?? 'Cari tema, gaya, adat...'}
@@ -1507,11 +1647,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, searchPlaceholder: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Label Tab &ldquo;Semua&rdquo;</label>
+                <label className="block text-[11px] text-[#52607D]">Label Tab &ldquo;Semua&rdquo;</label>
                 <input
                   type="text"
                   value={draft.catalog.allFilterLabel ?? 'Semua'}
@@ -1521,11 +1661,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, allFilterLabel: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Label Badge Kartu Bawaan</label>
+                <label className="block text-[11px] text-[#52607D]">Label Badge Kartu Bawaan</label>
                 <input
                   type="text"
                   value={draft.catalog.defaultBadgeLabel ?? 'Baru'}
@@ -1535,11 +1675,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, defaultBadgeLabel: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Teks Tombol Preview</label>
+                <label className="block text-[11px] text-[#52607D]">Teks Tombol Preview</label>
                 <input
                   type="text"
                   value={draft.catalog.previewButtonLabel ?? 'Preview'}
@@ -1549,11 +1689,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, previewButtonLabel: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Teks Tombol Pesan</label>
+                <label className="block text-[11px] text-[#52607D]">Teks Tombol Pesan</label>
                 <input
                   type="text"
                   value={draft.catalog.orderButtonLabel ?? 'Pesan Tema'}
@@ -1563,14 +1703,14 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, orderButtonLabel: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#EFECE5] items-start">
+            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#DCE5F4] items-start">
               <div className="space-y-1.5">
-                <label className="block text-xs text-[#665F55]">Kategori Filter yang Ditampilkan</label>
+                <label className="block text-xs text-[#52607D]">Kategori Filter yang Ditampilkan</label>
                 <div className="flex flex-wrap gap-2">
                   {THEME_CATEGORIES.map((cat) => {
                     const currentCats = draft.catalog.filterCategories ?? ['Minimalis', 'Adat', 'Animasi'];
@@ -1578,7 +1718,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     return (
                       <label
                         key={cat}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-xs cursor-pointer"
                       >
                         <input
                           type="checkbox"
@@ -1592,7 +1732,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                               catalog: { ...draft.catalog, filterCategories: next },
                             });
                           }}
-                          className="accent-[#181715]"
+                          className="accent-[#2352C4]"
                         />
                         {cat}
                       </label>
@@ -1601,7 +1741,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
               </div>
               <div className="space-y-1">
-                <label className="block text-xs text-[#665F55]">Pesan Jika Pencarian Kosong</label>
+                <label className="block text-xs text-[#52607D]">Pesan Jika Pencarian Kosong</label>
                 <input
                   type="text"
                   value={
@@ -1614,7 +1754,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       catalog: { ...draft.catalog, emptyMessage: e.target.value },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
             </div>
@@ -1622,32 +1762,32 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           )}
 
           {!isWebsiteOnly && (
-          <section className="bg-white rounded-xl border border-[#E5DFD5] overflow-hidden">
-            <div className="p-5 border-b border-[#E5DFD5] flex flex-wrap items-center justify-between gap-3">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] overflow-hidden text-[#0F1B3D] shadow-xs">
+            <div className="p-5 border-b border-[#DCE5F4] flex flex-wrap items-center justify-between gap-3 bg-white">
               <div>
-                <h3 className="text-sm font-semibold">Daftar Tema Katalog</h3>
-                <p className="text-xs text-[#665F55]">
+                <h3 className="text-sm font-semibold text-[#0F1B3D]">Daftar Tema Katalog</h3>
+                <p className="text-xs text-[#52607D]">
                   Tambah, ubah harga, foto thumbnail, atau hapus tema yang tampil di beranda.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleStartNewTheme}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Tambah Tema
               </button>
             </div>
 
-            <div className="divide-y divide-[#EFECE5]">
+            <div className="divide-y divide-[#DCE5F4]">
               {themes.map((theme) => (
                 <div
                   key={theme.id}
-                  className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 hover:bg-[#FAF9F6]"
+                  className="p-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 hover:bg-[#EEF3FB]/60 transition-colors"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-12 h-16 rounded-md overflow-hidden border border-[#E5DFD5] shrink-0 bg-[#EFECE5]">
+                    <div className="w-12 h-16 rounded-md overflow-hidden border border-[#DCE5F4] shrink-0 bg-[#EEF3FB]">
                       <ResilientImage
                         src={theme.thumbnail}
                         alt={theme.name}
@@ -1656,17 +1796,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       />
                     </div>
                     <div className="min-w-0">
-                      <p className="font-medium text-sm text-[#181715] truncate">{theme.name}</p>
+                      <p className="font-medium text-sm text-[#0F1B3D] truncate">{theme.name}</p>
                       {(() => {
                         const tp = resolveThemePricing(theme);
                         return (
-                          <p className="text-xs text-[#665F55] font-mono-data flex flex-wrap items-center gap-x-1.5">
+                          <p className="text-xs text-[#52607D] font-mono-data flex flex-wrap items-center gap-x-1.5">
                             <span>{theme.category}</span>
                             <span>·</span>
                             <span>
                               Mulai{' '}
                               {tp.hasPromo && (
-                                <span className="line-through text-[#9A9389] mr-1">
+                                <span className="line-through text-[#52607D]/60 mr-1">
                                   {formatRupiahPlain(tp.basic.normalPrice)}
                                 </span>
                               )}
@@ -1675,14 +1815,14 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                               </span>
                             </span>
                             {tp.hasPromo && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#2352C4] text-[10px] font-semibold">
+                              <span className="px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#2352C4] text-[10px] font-semibold border border-[#2352C4]/20">
                                 -{tp.discountPercent}%
                               </span>
                             )}
                           </p>
                         );
                       })()}
-                      <p className="text-xs text-[#736C62] line-clamp-1">{theme.description}</p>
+                      <p className="text-xs text-[#52607D] line-clamp-1">{theme.description}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -1692,7 +1832,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         setIsNewTheme(false);
                         setEditingTheme(structuredClone(theme));
                       }}
-                      className="px-3 py-1.5 rounded-md border border-[#D8D1C6] text-xs font-medium hover:bg-[#EFECE5] cursor-pointer"
+                      className="px-3 py-1.5 rounded-md border border-[#DCE5F4] bg-white text-[#0F1B3D] text-xs font-medium hover:bg-[#EEF3FB] transition-colors cursor-pointer"
                     >
                       Edit Tema
                     </button>
@@ -1706,7 +1846,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         onDeleteTheme(theme.id);
                         onNotify(`Tema "${theme.name}" dihapus.`);
                       }}
-                      className="p-1.5 rounded-md border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer"
+                      className="p-1.5 rounded-md border border-[#DCE5F4] bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-300 transition-colors cursor-pointer"
                       aria-label={`Hapus ${theme.name}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1724,14 +1864,14 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               onSubmit={handleSaveThemeForm}
               className="bg-white rounded-xl border border-[#B5945B] p-6 space-y-5 animate-fade-in"
             >
-              <div className="flex items-center justify-between border-b border-[#EFECE5] pb-3">
+              <div className="flex items-center justify-between border-b border-[#DCE5F4] pb-3">
                 <h3 className="font-display text-2xl font-medium">
                   {isNewTheme ? 'Tambah Tema Baru' : `Edit Tema: ${editingTheme.name}`}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setEditingTheme(null)}
-                  className="text-xs text-[#665F55] hover:text-[#181715] cursor-pointer"
+                  className="text-xs text-[#52607D] hover:text-[#0F1B3D] cursor-pointer"
                 >
                   Tutup
                 </button>
@@ -1739,17 +1879,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1 sm:col-span-2">
-                  <label className="block text-xs font-medium text-[#4A463F]">Nama Tema *</label>
+                  <label className="block text-xs font-medium text-[#52607D]">Nama Tema *</label>
                   <input
                     type="text"
                     required
                     value={editingTheme.name}
                     onChange={(e) => setEditingTheme({ ...editingTheme, name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">Kategori</label>
+                  <label className="block text-xs font-medium text-[#52607D]">Kategori</label>
                   <select
                     value={editingTheme.category}
                     onChange={(e) =>
@@ -1758,7 +1898,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         category: e.target.value as ThemeCategory,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                   >
                     {THEME_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -1768,7 +1908,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Slug Demo Preview
                   </label>
                   <select
@@ -1776,7 +1916,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     onChange={(e) =>
                       setEditingTheme({ ...editingTheme, sampleSlug: e.target.value })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                   >
                     {invitations.map((inv) => (
                       <option key={inv.id} value={inv.slug}>
@@ -1853,7 +1993,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         </div>
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-xs font-medium text-[#4A463F]">
+                        <label className="block text-xs font-medium text-[#52607D]">
                           Badge Kartu (Opsional)
                         </label>
                         <input
@@ -1930,7 +2070,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Efek Animasi Latar
                   </label>
                   <select
@@ -1943,7 +2083,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         animationLabel: ANIMATION_LABEL_MAP[preset],
                       });
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                   >
                     {(Object.keys(ANIMATION_LABEL_MAP) as ThemeAnimationPreset[]).map((key) => (
                       <option key={key} value={key}>
@@ -1953,7 +2093,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Intensitas Animasi
                   </label>
                   <select
@@ -1964,7 +2104,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         motionLevel: e.target.value as ThemeMotionLevel,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                   >
                     {MOTION_LEVELS.map((lvl) => (
                       <option key={lvl} value={lvl}>
@@ -1977,7 +2117,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
               <div className="grid sm:grid-cols-3 gap-4">
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Model Bingkai Sampul
                   </label>
                   <select
@@ -1988,7 +2128,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         coverVariant: e.target.value as ThemeCoverVariant,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs bg-white font-mono-data"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs bg-white font-mono-data"
                   >
                     {COVER_VARIANTS.map((v) => (
                       <option key={v} value={v}>
@@ -1998,7 +2138,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Ornamen Motif
                   </label>
                   <select
@@ -2009,7 +2149,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         ornamentStyle: e.target.value as ThemeOrnamentStyle,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs bg-white font-mono-data"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs bg-white font-mono-data"
                   >
                     {ORNAMENT_STYLES.map((o) => (
                       <option key={o} value={o}>
@@ -2019,7 +2159,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Tekstur Latar
                   </label>
                   <select
@@ -2030,7 +2170,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         patternStyle: e.target.value as ThemePatternStyle,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs bg-white font-mono-data"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs bg-white font-mono-data"
                   >
                     {PATTERN_STYLES.map((pat) => (
                       <option key={pat} value={pat}>
@@ -2042,7 +2182,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Struktur Layout Halaman Utama
                 </label>
                 <select
@@ -2053,7 +2193,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       layoutArchetype: e.target.value as ThemeLayoutArchetype,
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs bg-white"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs bg-white"
                 >
                   {(Object.keys(LAYOUT_ARCHETYPE_LABELS) as ThemeLayoutArchetype[]).map((key) => (
                     <option key={key} value={key}>
@@ -2065,7 +2205,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Ornamen Daerah Adat (Opsional)
                   </label>
                   <select
@@ -2086,7 +2226,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         regionLabel: nextLabel,
                       });
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs bg-white"
                   >
                     <option value="">Tanpa ornamen adat daerah</option>
                     {ADAT_REGION_OPTIONS.map((opt) => (
@@ -2097,7 +2237,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Label Daerah Adat
                   </label>
                   <input
@@ -2110,26 +2250,26 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       })
                     }
                     placeholder="Contoh: Sumatera Barat · Minang"
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Deskripsi Tema</label>
+                <label className="block text-xs font-medium text-[#52607D]">Deskripsi Tema</label>
                 <textarea
                   rows={2}
                   value={editingTheme.description}
                   onChange={(e) =>
                     setEditingTheme({ ...editingTheme, description: e.target.value })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm resize-none"
                 />
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     URL Foto Thumbnail
                   </label>
                   <input
@@ -2138,7 +2278,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     onChange={(e) =>
                       setEditingTheme({ ...editingTheme, thumbnail: e.target.value })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
                   <select
                     value=""
@@ -2147,7 +2287,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         setEditingTheme({ ...editingTheme, thumbnail: e.target.value });
                       }
                     }}
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E5DFD5] bg-[#FAF9F6] text-xs text-[#57524A]"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-xs text-[#52607D]"
                   >
                     <option value="">Atau pilih preset foto studio...</option>
                     {IMAGE_PRESET_OPTIONS.map((opt) => (
@@ -2159,7 +2299,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Warna Swatch (pisahkan dengan koma)
                   </label>
                   <input
@@ -2172,7 +2312,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       })
                     }
                     placeholder="#FAF9F6, #181715, #B5945B"
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
                   <div className="flex items-center gap-2 pt-1">
                     {editingTheme.swatches
@@ -2189,17 +2329,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#EFECE5]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#DCE5F4]">
                 <button
                   type="button"
                   onClick={() => setEditingTheme(null)}
-                  className="px-4 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#52607D] hover:bg-[#EEF3FB] hover:text-[#0F1B3D] transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 transition-opacity cursor-pointer shadow-sm"
                 >
                   <Check className="w-3.5 h-3.5" />
                   Simpan Tema
@@ -2213,10 +2353,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       {/* SECTION 4: PRICING & COMPARISON TABLE */}
       {!isThemesOnly && section === 'pricing' && (
         <div className="space-y-6">
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-sm font-semibold">Judul &amp; Deskripsi Paket Harga</h3>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#52607D] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={draft.pricing.visible !== false}
@@ -2226,14 +2366,14 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       pricing: { ...draft.pricing, visible: e.target.checked },
                     })
                   }
-                  className="accent-[#181715]"
+                  className="accent-[#2352C4]"
                 />
                 Tampilkan Seksi Harga di Beranda
               </label>
             </div>
             <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Label Kecil Atas (Eyebrow)</label>
+                <label className="block text-[11px] text-[#52607D]">Label Kecil Atas (Eyebrow)</label>
                 <input
                   type="text"
                   value={draft.pricing.eyebrow ?? ''}
@@ -2241,11 +2381,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     setDraft({ ...draft, pricing: { ...draft.pricing, eyebrow: e.target.value } })
                   }
                   placeholder="Pilihan Paket Undangan"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Judul Bagian Harga</label>
+                <label className="block text-[11px] text-[#52607D]">Judul Bagian Harga</label>
                 <input
                   type="text"
                   value={draft.pricing.heading}
@@ -2253,11 +2393,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     setDraft({ ...draft, pricing: { ...draft.pricing, heading: e.target.value } })
                   }
                   placeholder="Investasi Hari Bahagia Anda"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Deskripsi Bagian Harga</label>
+                <label className="block text-[11px] text-[#52607D]">Deskripsi Bagian Harga</label>
                 <input
                   type="text"
                   value={draft.pricing.description}
@@ -2268,12 +2408,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     })
                   }
                   placeholder="Deskripsi bagian harga"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
             <div className="space-y-1">
-              <label className="block text-[11px] text-[#665F55]">
+              <label className="block text-[11px] text-[#52607D]">
                 Catatan / Info Promo Harga (Opsional — tampil sebagai label sorotan di bawah deskripsi)
               </label>
               <input
@@ -2310,8 +2450,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   key={tier}
                   className={`rounded-xl border p-6 space-y-4 ${
                     isEnabled
-                      ? 'bg-white border-[#E5DFD5]'
-                      : 'bg-[#FAF9F6] border-dashed border-[#D8D1C6] opacity-80'
+                      ? 'bg-white border-[#DCE5F4]'
+                      : 'bg-[#EEF3FB] border-dashed border-[#DCE5F4] opacity-80'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -2347,14 +2487,14 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           value={pkg.eyebrow}
                           onChange={(e) => updatePkg({ eyebrow: e.target.value })}
                           placeholder="Label atas / Sub-tag"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                         />
                         <input
                           type="text"
                           value={pkg.badge ?? ''}
                           onChange={(e) => updatePkg({ badge: e.target.value })}
                           placeholder="Badge (cth: Best Seller)"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                         />
                       </div>
                       <div className="grid sm:grid-cols-2 gap-3">
@@ -2368,14 +2508,14 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                             }))
                           }
                           placeholder="Nama paket (kosong = disembunyikan)"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-medium"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm font-medium"
                         />
                         <input
                           type="text"
                           value={pkg.buttonLabel}
                           onChange={(e) => updatePkg({ buttonLabel: e.target.value })}
                           placeholder="Teks tombol"
-                          className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                          className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                         />
                       </div>
                       {(() => {
@@ -2499,10 +2639,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         value={pkg.description}
                         onChange={(e) => updatePkg({ description: e.target.value })}
                         placeholder="Tagline / deskripsi singkat paket"
-                        className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs resize-none"
+                        className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs resize-none"
                       />
                       <div className="space-y-1.5">
-                        <label className="block text-[11px] font-medium text-[#57524A]">
+                        <label className="block text-[11px] font-medium text-[#52607D]">
                           Daftar Fitur Kartu (1 baris = 1 poin)
                         </label>
                         <textarea
@@ -2526,12 +2666,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                             }));
                           }}
                           placeholder="Satu fitur per baris..."
-                          className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs leading-relaxed"
+                          className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs leading-relaxed"
                         />
                       </div>
                     </>
                   ) : (
-                    <div className="py-8 text-center space-y-2 text-xs text-[#665F55]">
+                    <div className="py-8 text-center space-y-2 text-xs text-[#52607D]">
                       <p>Paket ini dihapus sementara dan tidak tampil di website maupun formulir order.</p>
                       <p>Klik &ldquo;Pulihkan&rdquo; di atas jika ingin menampilkannya lagi.</p>
                     </div>
@@ -2542,7 +2682,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           </div>
 
           {/* Checklist Fitur Paket (Terhubung ke Daftar Fitur Kartu) */}
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold">
@@ -2553,7 +2693,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     .join(' · ') || 'Belum ada paket aktif'}
                   )
                 </h3>
-                <p className="text-xs text-[#665F55]">
+                <p className="text-xs text-[#52607D]">
                   Centang atau hapus centang fitur di sini untuk langsung menambah atau menghapus poin di &ldquo;Daftar Fitur Kartu (1 baris = 1 poin)&rdquo; masing-masing paket.
                 </p>
               </div>
@@ -2583,7 +2723,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     });
                     onNotify('22 fitur standar dimuat ke checklist dan daftar fitur kartu. Klik "Simpan Website" untuk menerapkan.');
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#57524A] hover:bg-[#F5F3EE] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs font-medium text-[#52607D] hover:bg-[#EEF3FB] cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Muat 22 Fitur Standar
@@ -2591,7 +2731,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 <button
                   type="button"
                   onClick={addComparisonRow}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium hover:bg-[#F5F3EE] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs font-medium hover:bg-[#EEF3FB] cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tambah Baris
@@ -2600,10 +2740,10 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
             </div>
 
             {/* Checkbox Checklist Table */}
-            <div className="overflow-x-auto border border-[#EFECE5] rounded-xl">
+            <div className="overflow-x-auto border border-[#DCE5F4] rounded-xl">
               <table className="w-full text-left border-collapse min-w-[600px]">
                 <thead>
-                  <tr className="border-b border-[#EFECE5] bg-[#FAF9F6] text-[11px] font-semibold uppercase tracking-wider text-[#665F55]">
+                  <tr className="border-b border-[#DCE5F4] bg-[#EEF3FB] text-[11px] font-semibold uppercase tracking-wider text-[#52607D]">
                     <th className="py-2.5 px-3.5">
                       Fitur &amp; Layanan
                     </th>
@@ -2730,24 +2870,24 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     };
 
                     return (
-                      <tr key={row.id} className="hover:bg-[#FAF9F6]/80">
+                      <tr key={row.id} className="hover:bg-[#EEF3FB]/80">
                         <td className="py-2 px-3">
                           <input
                             type="text"
                             value={row.label}
                             onChange={(e) => renameRowLabel(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5DFD5] bg-white text-xs text-[#181715]"
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D]"
                           />
                         </td>
                         {(['sora', 'dalkom', 'kintsugi'] as const).map((tier) => (
                           <td key={tier} className="py-2 px-3 text-center">
-                            <label className="inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-[#EFECE5]/60 cursor-pointer">
+                            <label className="inline-flex items-center justify-center p-1.5 rounded-lg hover:bg-[#EEF3FB]/60 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={isComparisonCellChecked(row[tier])}
                                 onChange={(e) => toggleTier(tier, e.target.checked)}
                                 aria-label={`${row.label} — ${tier}`}
-                                className="w-4 h-4 accent-[#181715] rounded cursor-pointer"
+                                className="w-4 h-4 accent-[#2352C4] rounded cursor-pointer"
                               />
                             </label>
                           </td>
@@ -2756,7 +2896,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           <button
                             type="button"
                             onClick={deleteRow}
-                            className="p-1.5 rounded-lg border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer inline-flex"
+                            className="p-1.5 rounded-lg border border-[#DCE5F4] text-rose-700 hover:bg-rose-50 cursor-pointer inline-flex"
                             aria-label="Hapus baris fitur"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2771,7 +2911,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
           </section>
 
           {/* Quick Per-Theme Promo Price & Badge Editor */}
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-4">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-[#0F1B3D]">
@@ -2816,7 +2956,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </button>
               </div>
             </div>
-            <div className="divide-y divide-[#EFECE5] border border-[#EFECE5] rounded-xl overflow-hidden">
+            <div className="divide-y divide-[#EFECE5] border border-[#DCE5F4] rounded-xl overflow-hidden">
               {themes.map((theme) => {
                 const tp = resolveThemePricing(theme);
                 return (
@@ -2953,15 +3093,15 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
         const updateGuide = (patch: Partial<typeof guide>) =>
           setDraft({ ...draft, clientGuide: { ...guide, ...patch } });
         return (
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold">Bagian Panduan Klien (&ldquo;Sudah Memesan?&rdquo;)</h3>
-                <p className="text-xs text-[#665F55] mt-0.5">
+                <p className="text-xs text-[#52607D] mt-0.5">
                   Atur judul, langkah-langkah panduan, tombol masuk Client Portal, dan teks bantuan admin di bagian bawah beranda.
                 </p>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#4A463F] cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#52607D] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={guide.visible !== false}
@@ -2974,26 +3114,26 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Teks Kecil Atas (Eyebrow)</label>
+                <label className="block text-xs font-medium text-[#52607D]">Teks Kecil Atas (Eyebrow)</label>
                 <input
                   type="text"
                   value={guide.eyebrow}
                   onChange={(e) => updateGuide({ eyebrow: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Judul Utama Seksi</label>
+                <label className="block text-xs font-medium text-[#52607D]">Judul Utama Seksi</label>
                 <input
                   type="text"
                   value={guide.heading}
                   onChange={(e) => updateGuide({ heading: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-[#EFECE5]">
+            <div className="space-y-3 pt-2 border-t border-[#DCE5F4]">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-[#52607D]">
                   Langkah Panduan
@@ -3035,7 +3175,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           next[idx] = { ...step, num: e.target.value };
                           updateGuide({ steps: next });
                         }}
-                        className="w-16 px-2.5 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs font-mono-data font-semibold text-[#2352C4]"
+                        className="w-16 px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data font-semibold text-[#2352C4]"
                       />
                       <button
                         type="button"
@@ -3059,7 +3199,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         updateGuide({ steps: next });
                       }}
                       placeholder="Judul langkah"
-                      className="w-full px-3 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-sm font-medium"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-sm font-medium"
                     />
                     <textarea
                       rows={3}
@@ -3070,16 +3210,16 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         updateGuide({ steps: next });
                       }}
                       placeholder="Penjelasan langkah"
-                      className="w-full px-3 py-1.5 rounded-lg border border-[#D8D1C6] bg-white text-xs resize-none leading-relaxed"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-xs resize-none leading-relaxed"
                     />
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#EFECE5]">
+            <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#DCE5F4]">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Teks Tombol Utama
                 </label>
                 <input
@@ -3087,11 +3227,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   value={guide.ctaLabel}
                   onChange={(e) => updateGuide({ ctaLabel: e.target.value })}
                   placeholder="Masuk ke Client Portal"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Teks Link Bantuan WhatsApp
                 </label>
                 <input
@@ -3099,7 +3239,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   value={guide.helpLabel}
                   onChange={(e) => updateGuide({ helpLabel: e.target.value })}
                   placeholder="Lupa link / belum dapat akses? Hubungi Admin"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
@@ -3110,17 +3250,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       {/* SECTION 5: ORDER FORM, FOOTER & FLOATING WA */}
       {!isThemesOnly && section === 'footer' && (
         <div className="space-y-6">
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-5">
             <div>
               <h3 className="text-sm font-semibold">Formulir Pemesanan Publik (Modal Order)</h3>
-              <p className="text-xs text-[#665F55] mt-0.5">
+              <p className="text-xs text-[#52607D] mt-0.5">
                 Sesuaikan judul, label kolom input, teks tombol kirim, dan pesan sukses saat calon klien memesan.
               </p>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Judul Formulir</label>
+                <label className="block text-xs font-medium text-[#52607D]">Judul Formulir</label>
                 <input
                   type="text"
                   value={draft.orderForm?.title ?? DEFAULT_SITE_CONTENT.orderForm!.title}
@@ -3133,11 +3273,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       },
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-xs font-medium text-[#4A463F]">Subjudul Formulir</label>
+                <label className="block text-xs font-medium text-[#52607D]">Subjudul Formulir</label>
                 <input
                   type="text"
                   value={draft.orderForm?.subtitle ?? DEFAULT_SITE_CONTENT.orderForm!.subtitle}
@@ -3150,7 +3290,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       },
                     })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
@@ -3167,7 +3307,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 ] as const
               ).map((field) => (
                 <div key={field.key} className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">{field.label}</label>
+                  <label className="block text-[11px] text-[#52607D]">{field.label}</label>
                   <input
                     type="text"
                     value={draft.orderForm?.[field.key] ?? DEFAULT_SITE_CONTENT.orderForm![field.key]}
@@ -3180,15 +3320,15 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
               ))}
             </div>
 
-            <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-[#EFECE5]">
+            <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-[#DCE5F4]">
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Teks Tombol Kirim</label>
+                <label className="block text-[11px] text-[#52607D]">Teks Tombol Kirim</label>
                 <input
                   type="text"
                   value={
@@ -3204,11 +3344,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs font-medium"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Judul Pesan Sukses</label>
+                <label className="block text-[11px] text-[#52607D]">Judul Pesan Sukses</label>
                 <input
                   type="text"
                   value={draft.orderForm?.successTitle ?? DEFAULT_SITE_CONTENT.orderForm!.successTitle}
@@ -3221,11 +3361,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">Teks Tombol Konfirmasi WA</label>
+                <label className="block text-[11px] text-[#52607D]">Teks Tombol Konfirmasi WA</label>
                 <input
                   type="text"
                   value={
@@ -3241,17 +3381,17 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                 />
               </div>
             </div>
-            <div className="pt-4 border-t border-[#EFECE5] space-y-3">
+            <div className="pt-4 border-t border-[#DCE5F4] space-y-3">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-[#52607D]">
                 Popup Pilihan Awal (2 Tombol) &amp; Form Tanya Undangan
               </h4>
               <div className="grid sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">Tombol 1 (Pesan Langsung)</label>
+                  <label className="block text-[11px] text-[#52607D]">Tombol 1 (Pesan Langsung)</label>
                   <input
                     type="text"
                     value={
@@ -3267,11 +3407,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">Tombol 2 (Tanya Undangan)</label>
+                  <label className="block text-[11px] text-[#52607D]">Tombol 2 (Tanya Undangan)</label>
                   <input
                     type="text"
                     value={
@@ -3287,11 +3427,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">Teks Tombol Kembali</label>
+                  <label className="block text-[11px] text-[#52607D]">Teks Tombol Kembali</label>
                   <input
                     type="text"
                     value={
@@ -3306,7 +3446,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
               </div>
@@ -3323,7 +3463,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   ] as const
                 ).map((field) => (
                   <div key={field.key} className="space-y-1">
-                    <label className="block text-[11px] text-[#665F55]">{field.label}</label>
+                    <label className="block text-[11px] text-[#52607D]">{field.label}</label>
                     <input
                       type="text"
                       value={
@@ -3340,7 +3480,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                           },
                         })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                     />
                   </div>
                 ))}
@@ -3348,7 +3488,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">Label Kolom Pertanyaan</label>
+                  <label className="block text-[11px] text-[#52607D]">Label Kolom Pertanyaan</label>
                   <input
                     type="text"
                     value={
@@ -3364,11 +3504,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-[11px] text-[#665F55]">Placeholder Pertanyaan</label>
+                  <label className="block text-[11px] text-[#52607D]">Placeholder Pertanyaan</label>
                   <input
                     type="text"
                     value={
@@ -3384,13 +3524,13 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs"
                   />
                 </div>
               </div>
 
               <div className="space-y-1">
-                <label className="block text-[11px] text-[#665F55]">
+                <label className="block text-[11px] text-[#52607D]">
                   Pilihan Pertanyaan Cepat (1 baris = 1 tombol)
                 </label>
                 <textarea
@@ -3409,16 +3549,16 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       },
                     })
                   }
-                  className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs leading-relaxed"
+                  className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs leading-relaxed"
                 />
               </div>
             </div>
           </section>
 
-          <section className="bg-white rounded-xl border border-[#E5DFD5] p-6 space-y-5">
+          <section className="bg-white rounded-xl border border-[#DCE5F4] p-6 space-y-5">
             <h3 className="text-sm font-semibold">Footer &amp; Tombol Mengambang</h3>
             <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#4A463F]">
+              <label className="block text-xs font-medium text-[#52607D]">
                 Deskripsi Singkat di Footer
               </label>
               <textarea
@@ -3427,12 +3567,12 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 onChange={(e) =>
                   setDraft({ ...draft, footer: { ...draft.footer, description: e.target.value } })
                 }
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm resize-none"
               />
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">Teks Copyright</label>
+                <label className="block text-xs font-medium text-[#52607D]">Teks Copyright</label>
                 <input
                   type="text"
                   value={draft.footer.copyrightText}
@@ -3443,11 +3583,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     })
                   }
                   placeholder="© 2027 YouthCreative Studio"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Label Link Portal di Footer
                 </label>
                 <input
@@ -3460,20 +3600,20 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     })
                   }
                   placeholder="Client Portal"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Label Tombol Mengambang
                   </label>
-                  <label className="inline-flex items-center gap-1.5 text-xs text-[#57524A] cursor-pointer">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-[#52607D] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draft.showFloatingWa !== false}
                       onChange={(e) => setDraft({ ...draft, showFloatingWa: e.target.checked })}
-                      className="accent-[#181715]"
+                      className="accent-[#2352C4]"
                     />
                     Tampilkan
                   </label>
@@ -3483,11 +3623,11 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   value={draft.floatingWaLabel}
                   onChange={(e) => setDraft({ ...draft, floatingWaLabel: e.target.value })}
                   placeholder="Pesan Undangan"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Prefix Saat Tema Dipilih
                 </label>
                 <input
@@ -3497,7 +3637,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     setDraft({ ...draft, floatingWaSelectedPrefix: e.target.value })
                   }
                   placeholder="Pesan: "
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
@@ -3506,8 +3646,8 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
       )}
 
       {!isThemesOnly && (
-        <div className="bg-white rounded-xl border border-[#E5DFD5] p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-[#665F55]">
+        <div className="bg-white rounded-xl border border-[#DCE5F4] p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-[#0F1B3D] shadow-xs">
+          <div className="text-xs text-[#52607D]">
             {hasUnsavedChanges ? (
               <span className="font-medium text-amber-800">
                 Ada perubahan yang belum disimpan ke website publik.
@@ -3523,15 +3663,15 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 if (hasUnsavedChanges) handleSaveContent();
                 onPreviewHome();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-medium text-[#181715] hover:bg-[#EFECE5] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer transition-colors"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
               {hasUnsavedChanges ? 'Simpan & Lihat Beranda' : 'Lihat Beranda'}
             </button>
             <button
               type="button"
               onClick={handleSaveContent}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#181715] text-[#FAF9F6] text-xs font-medium hover:bg-[#2F2D29] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm"
             >
               <Save className="w-3.5 h-3.5" />
               Simpan Website

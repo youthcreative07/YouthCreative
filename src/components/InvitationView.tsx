@@ -3522,7 +3522,7 @@ export const InvitationView: React.FC<InvitationViewProps> = ({
           <button
             type="button"
             onClick={() => setLightboxUrl(null)}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-[#EEF3FB]/25 cursor-pointer"
             aria-label="Tutup foto"
           >
             <X className="w-5 h-5" />

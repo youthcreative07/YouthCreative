@@ -5,8 +5,11 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
+  CreditCard,
   ExternalLink,
   Image as ImageIcon,
   KeyRound,
@@ -25,6 +28,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { formatRupiah } from '../lib/storage';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   INITIAL_CLIENT_EVENT,
@@ -41,6 +45,7 @@ import {
   uploadImageToCloudinary,
 } from '../lib/cloudinary';
 import { getPackageDisplayNameForSlot, resolvePackageSlot } from '../lib/packages';
+import { DEFAULT_PAYMENT_METHODS } from '../data/seed';
 import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   clientCreateGuestRemote,
@@ -63,6 +68,54 @@ interface ClientAdminViewProps {
   onNavigateHome: () => void;
   onNavigateInvitation?: (slug: string, guestName?: string) => void;
   onLogout?: () => void;
+}
+
+type PaymentCelebrationKind = 'paid' | 'dp';
+
+interface PaymentCelebrationState {
+  kind: PaymentCelebrationKind;
+  method?: string;
+}
+
+function normalizeCelebrationStatus(raw: unknown): PaymentCelebrationKind | null {
+  const normalized = String(raw ?? '').trim().toLowerCase();
+  if (normalized === 'paid' || normalized === 'lunas') return 'paid';
+  if (normalized === 'dp' || normalized === 'dp diterima' || normalized === 'down payment') {
+    return 'dp';
+  }
+  return null;
+}
+
+function toUiPaymentStatus(raw: unknown): MockClientEvent['paymentStatus'] | null {
+  const celebration = normalizeCelebrationStatus(raw);
+  if (celebration === 'paid') return 'Lunas';
+  if (celebration === 'dp') return 'DP';
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === 'menunggu verifikasi' || val === 'pending_verification') return 'Menunggu Verifikasi';
+  if (val === 'belum bayar' || val === 'unpaid' || val === 'pending') return 'Belum Bayar';
+  return null;
+}
+
+function getPaymentPopupSeenKey(slug: string, kind: PaymentCelebrationKind): string {
+  return `yc_payment_popup_seen_${slug}_${kind}`;
+}
+
+function hasSeenPaymentPopup(slug: string, kind: PaymentCelebrationKind): boolean {
+  if (typeof window === 'undefined' || !slug) return true;
+  try {
+    return window.localStorage.getItem(getPaymentPopupSeenKey(slug, kind)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markPaymentPopupSeen(slug: string, kind: PaymentCelebrationKind): void {
+  if (typeof window === 'undefined' || !slug) return;
+  try {
+    window.localStorage.setItem(getPaymentPopupSeenKey(slug, kind), '1');
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
 }
 
 function resolveClientEvent(slug?: string, accessToken?: string): MockClientEvent {
@@ -94,6 +147,10 @@ function resolveClientEvent(slug?: string, accessToken?: string): MockClientEven
     magicToken: order.magicToken,
     tokenActive: order.tokenActive,
     qrCheckinActive: resolvePackageSlot(order.packageName) === 'kintsugi',
+    paymentStatus: order.paymentStatus === 'Lunas' ? 'Lunas' : order.paymentStatus === 'DP' ? 'DP' : 'Belum Bayar',
+    paymentMethod: order.paymentMethod ?? 'BCA',
+    totalAmount: order.amount,
+    paidAmount: order.paymentStatus === 'Lunas' ? order.amount : order.paymentStatus === 'DP' ? Math.round(order.amount / 2) : 0,
   };
 }
 
@@ -203,12 +260,191 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
   // Gallery Uploader state
   const [showAddPhotoModal, setShowAddPhotoModal] = useState(false);
-  useBodyScrollLock(showAddGuestModal || showAddPhotoModal);
+  const [paymentCelebration, setPaymentCelebration] = useState<PaymentCelebrationState | null>(null);
+  useBodyScrollLock(showAddGuestModal || showAddPhotoModal || Boolean(paymentCelebration));
   const [newPhotoUrl, setNewPhotoUrl] = useState('');
 
   // QR Check-in state
   const [qrScanInput, setQrScanInput] = useState('');
   const [qrScanning, setQrScanning] = useState(false);
+
+  // Payment Accordion state
+  const [showPaymentInstructions, setShowPaymentInstructions] = useState(
+    (event.paymentStatus ?? 'DP') !== 'Lunas'
+  );
+
+  // Fallback check on mount/reload: if status is already 'paid' (Lunas) or 'dp' and popup wasn't seen yet, show it once
+  useEffect(() => {
+    const activeSlug = event.slug;
+    const celebrationKind = normalizeCelebrationStatus(event.paymentStatus);
+    if (!activeSlug || !celebrationKind) return;
+    if (!hasSeenPaymentPopup(activeSlug, celebrationKind)) {
+      markPaymentPopupSeen(activeSlug, celebrationKind);
+      setPaymentCelebration({
+        kind: celebrationKind,
+        method: event.paymentMethod,
+      });
+    }
+  }, [event.slug, event.paymentStatus, event.paymentMethod]);
+
+  // Supabase Realtime listener on `orders` (and `events`) for instant payment confirmation popup
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !event.slug) return;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    const applyRealtimePaymentUpdate = (
+      rawStatus: unknown,
+      rawMethod: unknown,
+      forceShowModal = false
+    ) => {
+      const uiStatus = toUiPaymentStatus(rawStatus);
+      const methodStr =
+        typeof rawMethod === 'string' && rawMethod.trim().length > 0 ? rawMethod.trim() : undefined;
+
+      if (uiStatus) {
+        setEvent((prev) => {
+          const total =
+            prev.totalAmount ||
+            (prev.packageTier === 'Kintsugi' ? 229000 : prev.packageTier === 'Dalkom' ? 119000 : 59000);
+          return {
+            ...prev,
+            paymentStatus: uiStatus,
+            paymentMethod: methodStr ?? prev.paymentMethod,
+            paidAmount:
+              uiStatus === 'Lunas'
+                ? total
+                : uiStatus === 'DP'
+                ? Math.round(total / 2)
+                : 0,
+          };
+        });
+        if (uiStatus === 'Lunas') {
+          setShowPaymentInstructions(false);
+        }
+      }
+
+      const celebrationKind = normalizeCelebrationStatus(rawStatus);
+      if (celebrationKind) {
+        if (forceShowModal || !hasSeenPaymentPopup(event.slug, celebrationKind)) {
+          markPaymentPopupSeen(event.slug, celebrationKind);
+          setPaymentCelebration({
+            kind: celebrationKind,
+            method: methodStr ?? event.paymentMethod,
+          });
+        }
+      }
+    };
+
+    try {
+      channel = supabase
+        .channel(`yc-payment-watch-${event.slug}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'orders' },
+          (payload) => {
+            const newRow = payload.new as Record<string, unknown> | null;
+            if (!newRow) return;
+
+            const rowSlug = typeof newRow.slug === 'string' ? newRow.slug.trim() : '';
+            const rowEventId = typeof newRow.event_id === 'string' ? newRow.event_id.trim() : '';
+            const rowEmail =
+              typeof newRow.client_email === 'string' ? newRow.client_email.trim().toLowerCase() : '';
+            const rowPhone =
+              typeof newRow.no_wa === 'string' ? newRow.no_wa.replace(/\D/g, '') : '';
+            const rowName =
+              typeof newRow.nama_klien === 'string' ? newRow.nama_klien.trim().toLowerCase() : '';
+
+            const cleanEventPhone = (event.clientPhone || '').replace(/\D/g, '');
+            const matchesSlug = rowSlug && rowSlug === event.slug;
+            const matchesEventId = rowEventId && rowEventId === event.id;
+            const matchesEmail =
+              rowEmail && event.clientEmail && rowEmail === event.clientEmail.trim().toLowerCase();
+            const matchesPhone =
+              rowPhone && cleanEventPhone && rowPhone.slice(-8) === cleanEventPhone.slice(-8);
+            const matchesCouple =
+              rowName &&
+              event.coupleTitle &&
+              (rowName === event.coupleTitle.toLowerCase() ||
+                (event.groomNickname &&
+                  event.brideNickname &&
+                  rowName.includes(event.groomNickname.toLowerCase()) &&
+                  rowName.includes(event.brideNickname.toLowerCase())));
+
+            if (!matchesSlug && !matchesEventId && !matchesEmail && !matchesPhone && !matchesCouple) {
+              return;
+            }
+
+            const oldRow = payload.old as Record<string, unknown> | null;
+            const nextKind = normalizeCelebrationStatus(newRow.payment_status);
+            const prevKind = oldRow ? normalizeCelebrationStatus(oldRow.payment_status) : null;
+            const changedToCelebration = Boolean(nextKind && nextKind !== prevKind);
+            applyRealtimePaymentUpdate(
+              newRow.payment_status,
+              newRow.payment_method,
+              changedToCelebration
+            );
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'events',
+            filter: `slug=eq.${event.slug}`,
+          },
+          (payload) => {
+            const newRow = payload.new as Record<string, unknown> | null;
+            if (!newRow) return;
+            const oldRow = payload.old as Record<string, unknown> | null;
+            const nextKind = normalizeCelebrationStatus(newRow.payment_status);
+            const prevKind = oldRow ? normalizeCelebrationStatus(oldRow.payment_status) : null;
+            const changedToCelebration = Boolean(nextKind && nextKind !== prevKind);
+            applyRealtimePaymentUpdate(
+              newRow.payment_status,
+              newRow.payment_method,
+              changedToCelebration
+            );
+          }
+        )
+        .subscribe(() => {
+          // Silently handle subscription status so missing Realtime/RLS never breaks the page
+        });
+    } catch {
+      // Safe fallback when Supabase Realtime is unavailable
+    }
+
+    return () => {
+      if (channel && supabase) {
+        try {
+          void supabase.removeChannel(channel).catch(() => {});
+        } catch {
+          // Ignore cleanup failure
+        }
+      }
+    };
+  }, [event.slug, event.id, event.clientEmail, event.clientPhone, event.coupleTitle, event.groomNickname, event.brideNickname, event.paymentMethod]);
+
+  const totalBill =
+    event.totalAmount ||
+    (event.packageTier === 'Kintsugi' ? 229000 : event.packageTier === 'Dalkom' ? 119000 : 59000);
+  const paidBill =
+    event.paidAmount !== undefined
+      ? event.paidAmount
+      : event.paymentStatus === 'Lunas'
+      ? totalBill
+      : event.paymentStatus === 'DP'
+      ? Math.round(totalBill / 2)
+      : 0;
+  const remainingBill = Math.max(0, totalBill - paidBill);
+
+  const paymentConfirmWaUrl = useMemo(() => {
+    const rawNumber = siteContent?.whatsappNumber || '081234567890';
+    let clean = rawNumber.replace(/\D/g, '');
+    if (clean.startsWith('0')) clean = '62' + clean.slice(1);
+    const text = `Halo Admin YouthCreative,\n\nSaya ingin konfirmasi pembayaran untuk pesanan undangan digital:\n• Pasangan: ${event.coupleTitle}\n• Link Event: /manage/${event.slug}\n• Paket: ${event.packageTier} (${event.themeName})\n• Status Pembayaran: ${event.paymentStatus || 'DP'}\n• Sisa Tagihan: ${remainingBill === 0 ? 'Rp 0 (Lunas)' : formatRupiah(remainingBill)}\n\nMohon diverifikasi. Terima kasih!`;
+    return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+  }, [siteContent?.whatsappNumber, event.coupleTitle, event.slug, event.packageTier, event.themeName, event.paymentStatus, remainingBill]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -686,6 +922,144 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
               <p className="text-[10px] text-[#B06B1B] hidden sm:block">Menunggu respon</p>
             </div>
           </div>
+        </section>
+
+        {/* Status & Instruksi Pembayaran */}
+        <section className="yc-elevated-card p-4 sm:p-5 rounded-2xl space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-[#2352C4]" />
+                <h2 className="text-sm font-semibold text-[#0F1B3D]">Status Pembayaran</h2>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    event.paymentStatus === 'Lunas'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                      : event.paymentStatus === 'DP'
+                      ? 'bg-sky-50 text-sky-800 border-sky-300'
+                      : event.paymentStatus === 'Menunggu Verifikasi'
+                      ? 'bg-purple-50 text-purple-800 border-purple-300'
+                      : 'bg-amber-50 text-amber-800 border-amber-300'
+                  }`}
+                >
+                  {event.paymentStatus ?? 'DP'}
+                </span>
+              </div>
+              <p className="text-xs text-[#52607D]">
+                Paket {event.packageTier} • Total Tagihan:{' '}
+                <strong className="text-[#0F1B3D]">{formatRupiah(totalBill)}</strong>
+                {remainingBill > 0 ? (
+                  <>
+                    {' '}
+                    • Sisa:{' '}
+                    <span className="font-semibold text-amber-700">
+                      {formatRupiah(remainingBill)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {' '}
+                    • <span className="font-semibold text-emerald-700">Lunas</span>
+                  </>
+                )}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPaymentInstructions((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-xs font-medium text-[#0F1B3D] transition-colors cursor-pointer"
+              >
+                <span>{showPaymentInstructions ? 'Tutup Instruksi' : 'Lihat Instruksi Pembayaran'}</span>
+                {showPaymentInstructions ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[#52607D]" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[#52607D]" />
+                )}
+              </button>
+              {remainingBill > 0 && (
+                <a
+                  href={paymentConfirmWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 transition-opacity"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Konfirmasi WA</span>
+                </a>
+              )}
+            </div>
+          </div>
+
+          {/* Accordion Content */}
+          {showPaymentInstructions && (
+            <div className="pt-3 border-t border-[#DCE5F4] space-y-3 animate-fade-in">
+              <p className="text-xs text-[#52607D]">
+                Silakan transfer pembayaran (DP atau Pelunasan) melalui rekening resmi YouthCreative di bawah ini:
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {(siteContent?.paymentMethods?.length
+                  ? siteContent.paymentMethods
+                  : DEFAULT_PAYMENT_METHODS
+                )
+                  .filter((pm) => pm.active !== false && pm.name.trim().length > 0)
+                  .map((pm) => {
+                    const cleanCopyValue = pm.accountNumber.replace(/\s+/g, '');
+                    return (
+                      <div
+                        key={pm.id || pm.name}
+                        className="p-3 rounded-xl bg-[#EEF3FB]/70 border border-[#DCE5F4] flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-xs text-[#192D73]">{pm.name}</span>
+                            <span className="text-[10px] text-[#52607D]">{pm.category}</span>
+                          </div>
+                          <p className="font-mono-data text-sm font-semibold text-[#0F1B3D] tracking-wider break-all">
+                            {pm.accountNumber || '-'}
+                          </p>
+                          <p className="text-[11px] text-[#52607D]">
+                            {pm.accountHolder ? `a.n ${pm.accountHolder}` : 'YouthCreative Studio'}
+                          </p>
+                        </div>
+                        {cleanCopyValue && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyToClipboard(
+                                cleanCopyValue,
+                                `Nomor ${pm.name} disalin!`
+                              )
+                            }
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-[11px] font-medium text-[#0F1B3D] transition-colors cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3 text-[#2352C4]" />
+                            <span>Salin Nomor</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 p-3 rounded-xl bg-white border border-[#DCE5F4]">
+                <p className="text-xs text-[#52607D]">
+                  Setelah melakukan pembayaran, konfirmasi via WhatsApp untuk verifikasi instan oleh tim studio.
+                </p>
+                <a
+                  href={paymentConfirmWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shrink-0 shadow-xs"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Kirim Bukti Pembayaran</span>
+                </a>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Tab Navigation Menu */}
@@ -1212,7 +1586,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                 {qrFilteredGuests.slice(0, 6).map((guest) => (
                   <div
                     key={guest.id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] hover:bg-white hover:border-[#2352C4]/35 transition-all"
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] hover:bg-[#EEF3FB] hover:border-[#2352C4]/35 transition-all"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-[#0F1B3D] truncate">{guest.name}</p>
@@ -1414,6 +1788,117 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Payment Success Celebration Modal */}
+      {paymentCelebration && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0F1B3D]/45 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setPaymentCelebration(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="payment-celebration-title"
+        >
+          <div
+            className="relative w-full max-w-md bg-white/95 backdrop-blur-md rounded-2xl border border-[#DCE5F4] p-6 sm:p-7 text-center space-y-5 shadow-[0_24px_60px_-15px_rgba(15,27,61,0.28)] animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPaymentCelebration(null)}
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
+              aria-label="Tutup pemberitahuan pembayaran"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
+              <div className="absolute inset-0 rounded-full bg-gradient-to-br from-[#192D73]/15 to-[#2352C4]/25 animate-pulse" />
+              <div className="relative w-16 h-16 rounded-full bg-gradient-to-br from-[#192D73] to-[#2352C4] text-white flex items-center justify-center shadow-[0_12px_28px_-6px_rgba(35,82,196,0.55)]">
+                <Check className="w-8 h-8 stroke-[2.75]" />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#2352C4]">
+                Pembayaran Terverifikasi
+              </p>
+              <h3
+                id="payment-celebration-title"
+                className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#0F1B3D]"
+              >
+                {paymentCelebration.kind === 'paid'
+                  ? 'Pembayaran Lunas Diterima!'
+                  : 'Pembayaran DP Diterima!'}
+              </h3>
+              <p className="text-sm text-[#52607D] leading-relaxed">
+                {paymentCelebration.kind === 'paid'
+                  ? `Pelunasan untuk undangan ${event.coupleTitle} (/${event.slug}) telah dikonfirmasi. Seluruh fitur undangan digital Anda kini aktif sepenuhnya.`
+                  : `Pembayaran DP untuk undangan ${event.coupleTitle} (/${event.slug}) telah diterima. Akses kelola daftar tamu, galeri foto, dan undangan digital Anda sudah aktif.`}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#EEF3FB]/80 border border-[#DCE5F4] p-3.5 text-left space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#52607D]">Event / Slug</span>
+                <span className="font-semibold text-[#0F1B3D] truncate">
+                  {event.coupleTitle} (/{event.slug})
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#52607D]">Paket &amp; Tema</span>
+                <span className="font-medium text-[#0F1B3D] truncate">
+                  {resolvedPkg.active ? resolvedPkg.name : event.packageTier} • {event.themeName}
+                </span>
+              </div>
+              {(paymentCelebration.method || event.paymentMethod) && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[#52607D]">Metode Bayar</span>
+                  <span className="font-semibold text-[#192D73]">
+                    {paymentCelebration.method || event.paymentMethod}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3 pt-1.5 border-t border-[#DCE5F4]/80">
+                <span className="text-[#52607D]">Status Pembayaran</span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    paymentCelebration.kind === 'paid'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                      : 'bg-sky-50 text-sky-800 border-sky-300'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  {paymentCelebration.kind === 'paid' ? 'Lunas' : 'DP Diterima'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPaymentCelebration(null)}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white text-sm font-semibold hover:opacity-95 transition-opacity shadow-sm cursor-pointer"
+              >
+                Lanjut Kelola Undangan
+              </button>
+              {onNavigateInvitation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetSlug = event.slug;
+                    setPaymentCelebration(null);
+                    onNavigateInvitation(targetSlug);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-xs font-semibold text-[#192D73] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Lihat Undangan</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -13,7 +13,7 @@ import {
   resolveActivePackagesFromSiteContent,
   resolveThemePricing,
 } from '../lib/packages';
-import { BUSINESS_WHATSAPP } from '../data/seed';
+import { BUSINESS_WHATSAPP, DEFAULT_PAYMENT_METHODS } from '../data/seed';
 import type { HeroCtaAction, Invitation, SiteContent, ThemeCategory, ThemeTemplate } from '../types';
 import { ScrollReveal } from './ScrollReveal';
 import { OrderModal } from './OrderModal';
@@ -559,55 +559,63 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {siteContent.catalog.visible !== false && (
       <section id="katalog" className="scroll-mt-24 border-t border-[#DCE5F4] bg-[#EEF3FB]/70">
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12 space-y-5">
-          <ScrollReveal variant="fade-up" duration={720} distance={26} bidirectional>
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-[#DCE5F4]">
-              <div className="space-y-1.5 max-w-2xl">
-                <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
-                  {siteContent.catalog.eyebrow || 'Katalog Pilihan'}
-                </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
-                  {siteContent.catalog.heading}
-                </h2>
-                <p className="text-sm text-[#52607D]">{siteContent.catalog.description}</p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-[#52607D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={catalogSearch}
-                    onChange={(e) => setCatalogSearch(e.target.value)}
-                    placeholder={siteContent.catalog.searchPlaceholder || 'Cari tema, gaya, adat...'}
-                    className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] placeholder-[#52607D]/65 transition-colors focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
-                  />
+          <ScrollReveal variant="fade-up" duration={520} distance={14} bidirectional={false}>
+            <div className="relative overflow-hidden rounded-2xl border border-[#DCE5F4] bg-gradient-to-br from-white via-white to-[#EEF3FB]/75 p-5 sm:p-6 lg:p-7 shadow-[0_16px_38px_-14px_rgba(25,45,115,0.13),0_4px_12px_-4px_rgba(35,82,196,0.07)] ring-1 ring-inset ring-white/90">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-[#2352C4]/[0.05] blur-2xl"
+              />
+              <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                <div className="space-y-1.5 max-w-2xl">
+                  <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[#2352C4] font-semibold">
+                    {siteContent.catalog.eyebrow || 'Katalog Pilihan'}
+                  </p>
+                  <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
+                    {siteContent.catalog.heading}
+                  </h2>
+                  <p className="text-sm text-[#52607D] leading-relaxed">
+                    {siteContent.catalog.description}
+                  </p>
                 </div>
 
-                <div
-                  className="inline-flex items-center gap-1 p-1 rounded-lg bg-white/85 border border-[#DCE5F4] self-start sm:self-auto overflow-x-auto overscroll-x-contain max-w-full shadow-[0_2px_8px_-2px_rgba(25,45,115,0.05)]"
-                  role="tablist"
-                >
-                  {activeFilterOptions.map((cat) => {
-                    const active = activeCategory === cat;
-                    const displayLabel =
-                      cat === 'Semua' ? siteContent.catalog.allFilterLabel || 'Semua' : cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setActiveCategory(cat)}
-                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white shadow-[0_3px_10px_-2px_rgba(25,45,115,0.3)]'
-                            : 'text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB]'
-                        }`}
-                      >
-                        {displayLabel}
-                      </button>
-                    );
-                  })}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-[#52607D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      placeholder={siteContent.catalog.searchPlaceholder || 'Cari tema, gaya, adat...'}
+                      className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] text-xs text-[#0F1B3D] placeholder-[#52607D]/65 transition-all focus:outline-none focus:bg-white focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 shadow-xs"
+                    />
+                  </div>
+
+                  <div
+                    className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#EEF3FB]/90 border border-[#DCE5F4] self-start sm:self-auto overflow-x-auto overscroll-x-contain max-w-full"
+                    role="tablist"
+                  >
+                    {activeFilterOptions.map((cat) => {
+                      const active = activeCategory === cat;
+                      const displayLabel =
+                        cat === 'Semua' ? siteContent.catalog.allFilterLabel || 'Semua' : cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setActiveCategory(cat)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-gradient-to-r from-[#192D73] to-[#2352C4] text-white shadow-[0_3px_10px_-2px_rgba(25,45,115,0.3)]'
+                              : 'text-[#52607D] hover:text-[#0F1B3D] hover:bg-white/80'
+                          }`}
+                        >
+                          {displayLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -623,11 +631,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5">
               {filteredThemes.map((theme, idx) => {
-                const isSelected = selectedThemeName
-                  ? selectedThemeName === theme.name
-                  : filteredThemes.length >= 3
-                    ? idx === 1
-                    : idx === 0;
+                const isSelected = Boolean(selectedThemeName && selectedThemeName === theme.name);
                 const themePricing = resolveThemePricing(theme);
                 const autoBadge =
                   theme.customDesign?.badgeLabel?.trim() ||
@@ -638,10 +642,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <ScrollReveal
                     key={theme.id}
                     variant="fade-up"
-                    delay={(idx % 3) * 85}
-                    duration={720}
-                    distance={28}
-                    bidirectional
+                    delay={(idx % 3) * 80}
+                    duration={520}
+                    distance={14}
+                    bidirectional={false}
                   >
                     <article className="flex flex-col gap-2 w-full">
                       <ThemeMockupSpread
@@ -720,23 +724,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <section id="harga" className="scroll-mt-24 border-t border-[#DCE5F4] bg-[#F8FAFC]">
         <div className="max-w-[1380px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-9 lg:py-12">
           <ScrollReveal variant="fade-up" duration={700} distance={24} bidirectional>
-            <div className="max-w-2xl space-y-1.5 mb-6 lg:mb-7">
-              <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[#2352C4]">
-                {siteContent.pricing.eyebrow || 'Pilihan Paket Undangan'}
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
-                {siteContent.pricing.heading}
-              </h2>
-              <p className="text-sm text-[#52607D] leading-relaxed">
-                {siteContent.pricing.description}
-              </p>
-              {siteContent.pricing.promoNote?.trim() && (
-                <div className="pt-1">
-                  <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EEF3FB] border border-[#2352C4]/25 text-xs font-medium text-[#192D73]">
-                    {siteContent.pricing.promoNote}
-                  </span>
+            <div className="relative overflow-hidden rounded-2xl border border-[#DCE5F4] bg-gradient-to-br from-white via-white to-[#EEF3FB]/75 p-5 sm:p-6 lg:p-7 mb-6 lg:mb-8 shadow-[0_16px_38px_-14px_rgba(25,45,115,0.13),0_4px_12px_-4px_rgba(35,82,196,0.07)] ring-1 ring-inset ring-white/90">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-[#2352C4]/[0.05] blur-2xl"
+              />
+              <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                <div className="space-y-1.5 max-w-2xl">
+                  <p className="text-xs font-mono-data uppercase tracking-[0.22em] text-[#2352C4] font-semibold">
+                    {siteContent.pricing.eyebrow || 'Pilihan Paket Undangan'}
+                  </p>
+                  <h2 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] text-[#0F1B3D]">
+                    {siteContent.pricing.heading}
+                  </h2>
+                  <p className="text-sm text-[#52607D] leading-relaxed">
+                    {siteContent.pricing.description}
+                  </p>
                 </div>
-              )}
+                {siteContent.pricing.promoNote?.trim() && (
+                  <div className="shrink-0">
+                    <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#EEF3FB] border border-[#2352C4]/25 text-xs font-semibold text-[#192D73] shadow-xs">
+                      {siteContent.pricing.promoNote}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </ScrollReveal>
 
@@ -897,6 +909,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </ScrollReveal>
               );
             })}
+          </div>
+
+          {/* Payment Trust Strip */}
+          <div className="mt-8 pt-6 border-t border-[#DCE5F4] flex flex-col md:flex-row items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-3 text-center sm:text-left">
+              <span className="text-xs font-semibold text-[#0F1B3D] tracking-wide uppercase">
+                Metode Pembayaran
+              </span>
+              <span className="hidden sm:inline text-[#DCE5F4]">•</span>
+              <p className="text-xs text-[#52607D]">
+                Tersedia sistem DP &amp; Pelunasan • Konfirmasi cepat via WhatsApp
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {(siteContent.paymentMethods?.length ? siteContent.paymentMethods : DEFAULT_PAYMENT_METHODS)
+                .filter((m) => m.active !== false && m.name.trim().length > 0)
+                .map((m) => (
+                  <div
+                    key={m.id || m.name}
+                    className="px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-[#52607D] text-xs font-semibold tracking-wide hover:text-[#2352C4] hover:border-[#2352C4]/40 hover:bg-[#EEF3FB] transition-all duration-200 select-none shadow-xs"
+                  >
+                    {m.name}
+                  </div>
+                ))}
+            </div>
           </div>
         </div>
       </section>

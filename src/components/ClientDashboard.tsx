@@ -492,7 +492,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   </thead>
                   <tbody className="divide-y divide-[#EEF3FB] text-sm">
                     {filteredRsvps.map((entry) => (
-                      <tr key={entry.id} className="hover:bg-white/70 transition-colors">
+                      <tr key={entry.id} className="hover:bg-[#EEF3FB]/70 transition-colors">
                         <td className="py-3.5 px-5 font-medium text-[#0F1B3D] whitespace-nowrap">
                           {entry.guestName}
                         </td>
@@ -750,7 +750,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         const matchedRsvp = rsvpByGuestName.get(guest.name.trim().toLowerCase());
 
                         return (
-                          <tr key={guest.id} className="hover:bg-white/70 transition-colors">
+                          <tr key={guest.id} className="hover:bg-[#EEF3FB]/70 transition-colors">
                             <td className="py-3.5 px-5">
                               <p className="font-medium text-[#0F1B3D]">{guest.name}</p>
                               {guest.phone && (

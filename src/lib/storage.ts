@@ -71,6 +71,10 @@ export function mergeSiteContent(raw?: Partial<SiteContent>): SiteContent {
       ctaLabel: raw.promoBanner?.ctaLabel ?? base.promoBanner!.ctaLabel,
       ctaAction: raw.promoBanner?.ctaAction ?? base.promoBanner!.ctaAction,
     },
+    paymentMethods:
+      Array.isArray(raw.paymentMethods) && raw.paymentMethods.length > 0
+        ? raw.paymentMethods
+        : base.paymentMethods,
     nav: {
       catalogLabel: raw.nav?.catalogLabel ?? base.nav.catalogLabel,
       pricingLabel: raw.nav?.pricingLabel ?? base.nav.pricingLabel,

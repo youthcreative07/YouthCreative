@@ -3,6 +3,7 @@ import {
   Calendar,
   ChevronDown,
   Clock,
+  CreditCard,
   FileText,
   MessageCircle,
   Package,
@@ -15,12 +16,17 @@ import {
   parseOrderDraftFromCatatan,
   type OrderInvitationDraftData,
 } from '../../lib/orderPayload';
-import type { OrderItem } from '../../lib/supabase';
+import { DEFAULT_PAYMENT_METHODS } from '../../data/seed';
+import type { SitePaymentMethodItem } from '../../types';
+import type { OrderItem, OrderPaymentMethod, OrderPaymentStatus } from '../../lib/supabase';
 
 interface OrderDetailModalProps {
   order: OrderItem | null;
+  paymentMethods?: SitePaymentMethodItem[];
   onClose: () => void;
   onUpdateStatus: (id: string, status: OrderItem['status']) => void;
+  onUpdatePaymentStatus?: (id: string, paymentStatus: OrderPaymentStatus) => void;
+  onUpdatePaymentMethod?: (id: string, paymentMethod: OrderPaymentMethod) => void;
   getWhatsAppUrl: (order: OrderItem) => string;
   onUseForNewInvitation?: (order: OrderItem, draft: OrderInvitationDraftData) => void;
 }
@@ -38,8 +44,11 @@ function formatDateShortIndo(dateStr?: string | null): string {
 
 export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   order,
+  paymentMethods,
   onClose,
   onUpdateStatus,
+  onUpdatePaymentStatus,
+  onUpdatePaymentMethod,
   getWhatsAppUrl,
   onUseForNewInvitation,
 }) => {
@@ -71,24 +80,24 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
       aria-modal="true"
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-[#141210] border border-[#2A2621] p-6 sm:p-7 shadow-2xl relative space-y-5 text-[#F5F2EB] animate-scale-in max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-2xl bg-white border border-[#DCE5F4] p-6 sm:p-7 shadow-2xl relative space-y-5 text-[#0F1B3D] animate-scale-in max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#24211D]">
+        <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#DCE5F4]">
           <div className="space-y-1 min-w-0">
-            <span className="text-[10px] font-mono-data tracking-wider uppercase text-[#D4B475] font-semibold">
+            <span className="text-[10px] font-mono-data tracking-wider uppercase text-[#2352C4] font-semibold">
               Detail Pesanan Klien
             </span>
-            <h3 className="font-display text-2xl font-medium text-[#F5F2EB] truncate">
+            <h3 className="font-display text-2xl font-medium text-[#0F1B3D] truncate">
               {order.nama_klien || '-'}
             </h3>
-            <p className="text-[11px] text-[#787165] font-mono-data truncate">ID: {order.id}</p>
+            <p className="text-[11px] text-[#52607D] font-mono-data truncate">ID: {order.id}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#1E1B17] text-[#A89F91] hover:text-[#F5F2EB] hover:bg-[#2A2621] transition-colors cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg bg-white text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] transition-colors cursor-pointer shrink-0"
             aria-label="Tutup Detail"
           >
             <X className="w-4 h-4" />
@@ -98,9 +107,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
         {/* Content */}
         <div className="space-y-3.5 text-xs">
           {/* Status Bar */}
-          <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[#C4BCB0]">
-              <Clock className="w-4 h-4 text-[#D4B475]" />
+          <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[#52607D]">
+              <Clock className="w-4 h-4 text-[#2352C4]" />
               <span className="font-medium">Status Produksi</span>
             </div>
             <div className="relative">
@@ -109,24 +118,24 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 onChange={(e) => onUpdateStatus(order.id, e.target.value as OrderItem['status'])}
                 className={`appearance-none h-8 pl-3 pr-8 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer transition-colors ${
                   order.status === 'Pesanan Baru'
-                    ? 'bg-amber-500/12 text-amber-300 border-amber-500/30'
+                    ? 'bg-amber-50 text-amber-800 border-amber-300'
                     : order.status === 'Menunggu DP'
-                      ? 'bg-purple-500/12 text-purple-300 border-purple-500/30'
+                      ? 'bg-purple-50 text-purple-800 border-purple-300'
                       : order.status === 'Diproses'
-                        ? 'bg-sky-500/12 text-sky-300 border-sky-500/30'
-                        : 'bg-emerald-500/12 text-emerald-300 border-emerald-500/30'
+                        ? 'bg-sky-50 text-sky-800 border-sky-300'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-300'
                 }`}
               >
-                <option value="Pesanan Baru" className="bg-[#141210] text-[#F5F2EB]">
+                <option value="Pesanan Baru" className="bg-white text-[#0F1B3D]">
                   Pesanan Baru
                 </option>
-                <option value="Menunggu DP" className="bg-[#141210] text-[#F5F2EB]">
+                <option value="Menunggu DP" className="bg-white text-[#0F1B3D]">
                   Menunggu DP
                 </option>
-                <option value="Diproses" className="bg-[#141210] text-[#F5F2EB]">
+                <option value="Diproses" className="bg-white text-[#0F1B3D]">
                   Diproses
                 </option>
-                <option value="Selesai" className="bg-[#141210] text-[#F5F2EB]">
+                <option value="Selesai" className="bg-white text-[#0F1B3D]">
                   Selesai
                 </option>
               </select>
@@ -134,59 +143,109 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             </div>
           </div>
 
+          {/* Payment Status & Method Bar */}
+          <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            <div className="flex items-center gap-2 text-[#52607D]">
+              <CreditCard className="w-4 h-4 text-[#2352C4]" />
+              <span className="font-medium text-xs">Pembayaran</span>
+            </div>
+            <div className="flex items-center gap-2 justify-end">
+              <div className="relative">
+                <select
+                  value={order.payment_status || 'Belum Bayar'}
+                  onChange={(e) =>
+                    onUpdatePaymentStatus?.(order.id, e.target.value as OrderPaymentStatus)
+                  }
+                  className="appearance-none h-8 pl-2.5 pr-7 rounded-lg text-xs font-semibold border border-[#DCE5F4] bg-[#EEF3FB] text-[#0F1B3D] cursor-pointer"
+                >
+                  <option value="Belum Bayar">Belum Bayar</option>
+                  <option value="DP">DP</option>
+                  <option value="Lunas">Lunas</option>
+                  <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
+                </select>
+                <ChevronDown className="w-3 h-3 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75" />
+              </div>
+
+              <div className="relative">
+                <select
+                  value={order.payment_method || 'BCA'}
+                  onChange={(e) =>
+                    onUpdatePaymentMethod?.(order.id, e.target.value as OrderPaymentMethod)
+                  }
+                  className="appearance-none h-8 pl-2.5 pr-7 rounded-lg text-xs font-mono-data border border-[#DCE5F4] bg-white text-[#0F1B3D] cursor-pointer"
+                >
+                  {Array.from(
+                    new Set([
+                      ...(paymentMethods?.length ? paymentMethods : DEFAULT_PAYMENT_METHODS)
+                        .filter((m) => m.active !== false && m.name.trim())
+                        .map((m) => m.name.trim()),
+                      'Lainnya',
+                      ...(order.payment_method ? [order.payment_method] : []),
+                    ])
+                  ).map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3 h-3 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75" />
+              </div>
+            </div>
+          </div>
+
           {/* Info Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] space-y-1">
-              <span className="text-[11px] text-[#8C8375] flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-[#D4B475]" /> Nomor WhatsApp
+            <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] space-y-1">
+              <span className="text-[11px] text-[#52607D] flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#2352C4]" /> Nomor WhatsApp
               </span>
-              <p className="font-mono-data text-sm font-medium text-[#F5F2EB]">{order.no_wa || '-'}</p>
+              <p className="font-mono-data text-sm font-medium text-[#0F1B3D]">{order.no_wa || '-'}</p>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] space-y-1">
-              <span className="text-[11px] text-[#8C8375] flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-[#D4B475]" /> Tanggal Acara
+            <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] space-y-1">
+              <span className="text-[11px] text-[#52607D] flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-[#2352C4]" /> Tanggal Acara
               </span>
-              <p className="text-sm font-medium text-[#F5F2EB]">
+              <p className="text-sm font-medium text-[#0F1B3D]">
                 {formatDateShortIndo(order.tanggal_acara)}
               </p>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] space-y-1">
-              <span className="text-[11px] text-[#8C8375] flex items-center gap-1.5">
-                <Package className="w-3.5 h-3.5 text-[#D4B475]" /> Paket Pilihan
+            <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] space-y-1">
+              <span className="text-[11px] text-[#52607D] flex items-center gap-1.5">
+                <Package className="w-3.5 h-3.5 text-[#2352C4]" /> Paket Pilihan
               </span>
-              <p className="text-sm font-semibold text-[#D4B475]">{order.paket_pilihan || 'Sora'}</p>
+              <p className="text-sm font-semibold text-[#2352C4]">{order.paket_pilihan || 'Sora'}</p>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] space-y-1">
-              <span className="text-[11px] text-[#8C8375] flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[#D4B475]" /> Tema Undangan
+            <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] space-y-1">
+              <span className="text-[11px] text-[#52607D] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#2352C4]" /> Tema Undangan
               </span>
-              <p className="text-sm font-medium text-[#F5F2EB]">{order.tema_pilihan || '-'}</p>
+              <p className="text-sm font-medium text-[#0F1B3D]">{order.tema_pilihan || '-'}</p>
             </div>
           </div>
 
           {/* Notes */}
-          <div className="p-3.5 rounded-xl bg-[#181614] border border-[#26231E] space-y-1.5">
-            <span className="text-[11px] text-[#8C8375] flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-[#D4B475]" />
+          <div className="p-3.5 rounded-xl bg-white border border-[#DCE5F4] space-y-1.5">
+            <span className="text-[11px] text-[#52607D] flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-[#2352C4]" />
               {draft ? 'Data Undangan & Catatan Klien' : 'Catatan Klien'}
             </span>
-            <p className="text-xs text-[#D6CFC3] leading-relaxed whitespace-pre-line bg-[#110F0D] p-3 rounded-lg border border-[#221F1B]">
+            <p className="text-xs text-[#0F1B3D] leading-relaxed whitespace-pre-line bg-[#EEF3FB] p-3 rounded-lg border border-[#DCE5F4]">
               {summaryText || 'Tidak ada catatan khusus dari klien.'}
             </p>
           </div>
 
-          <p className="text-[11px] text-[#787165] px-0.5">Diterima pada: {formattedDate}</p>
+          <p className="text-[11px] text-[#52607D] px-0.5">Diterima pada: {formattedDate}</p>
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-center justify-end gap-2 pt-4 border-t border-[#24211D]">
+        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-center justify-end gap-2 pt-4 border-t border-[#DCE5F4]">
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto h-9 px-4 rounded-xl border border-[#2F2B25] bg-[#1E1B17] text-xs font-medium text-[#C4BCB0] hover:text-[#F5F2EB] hover:bg-[#2A2621] transition-colors cursor-pointer"
+            className="w-full sm:w-auto h-9 px-4 rounded-xl border border-[#DCE5F4] bg-white text-xs font-medium text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] transition-colors cursor-pointer"
           >
             Tutup
           </button>
@@ -194,7 +253,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             <button
               type="button"
               onClick={() => onUseForNewInvitation(order, draft)}
-              className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 rounded-xl bg-[#D4B475] hover:bg-[#E0C38A] text-[#0D0C0B] text-xs font-semibold transition-colors cursor-pointer shadow-sm"
+              className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 rounded-xl yc-brand-btn hover:opacity-95 text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               Isi Form Tambah Undangan

@@ -648,6 +648,15 @@ export interface SiteOrderFormContent {
   inquiryQuickPrompts?: string[];
 }
 
+export interface SitePaymentMethodItem {
+  id: string;
+  name: string;
+  category: 'Transfer Bank' | 'QRIS' | 'E-Wallet' | 'Lainnya';
+  accountNumber: string;
+  accountHolder: string;
+  active: boolean;
+}
+
 export interface SiteContent {
   studioName: string;
   navTagline?: string;
@@ -656,6 +665,7 @@ export interface SiteContent {
   featuredInvitationSlug?: string;
   appearance?: SiteAppearance;
   promoBanner?: SitePromoBanner;
+  paymentMethods?: SitePaymentMethodItem[];
   nav: {
     catalogLabel: string;
     pricingLabel: string;

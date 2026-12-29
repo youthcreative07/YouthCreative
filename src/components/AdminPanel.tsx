@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Link2,
   LogOut,
+  Maximize2,
   Menu,
   MessageCircle,
   Plus,
@@ -34,7 +35,7 @@ import {
   getOrderCatatanDisplayText,
   type OrderInvitationDraftData,
 } from '../lib/orderPayload';
-import { supabase, type OrderItem } from '../lib/supabase';
+import { supabase, type OrderItem, type OrderPaymentMethod, type OrderPaymentStatus } from '../lib/supabase';
 import {
   buildClientDashboardUrl,
   buildGuestWhatsAppUrl,
@@ -141,6 +142,9 @@ interface AdminPanelProps {
   onNavigateHome: () => void;
   onNavigateInvitation: (slug: string) => void;
   onNavigateClientDashboard: (slug: string, accessKey: string) => void;
+  onNavigateClientManage?: (slug: string) => void;
+  onNavigateOwnerDashboard?: () => void;
+  onNavigateDesignStudio?: () => void;
   adminSession: AdminSession;
   onUpdateSession: (session: AdminSession) => void;
   onLogout: () => void;
@@ -255,6 +259,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onNavigateHome,
   onNavigateInvitation,
   onNavigateClientDashboard,
+  onNavigateClientManage,
+  onNavigateOwnerDashboard,
+  onNavigateDesignStudio,
   adminSession,
   onLogout,
 }) => {
@@ -263,6 +270,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const navigateToSection = (section: AdminSection) => {
+    if (section === 'designer' && onNavigateDesignStudio) {
+      setSidebarOpen(false);
+      onNavigateDesignStudio();
+      return;
+    }
     setActiveSection(section);
     setEditing(null);
     setSidebarOpen(false);
@@ -392,6 +404,108 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
     showToast(`Status pesanan berhasil diubah menjadi "${newStatus}".`, 'success');
+  };
+
+  const handleUpdateOrderPaymentStatus = async (
+    id: string,
+    newPaymentStatus: OrderPaymentStatus
+  ) => {
+    const previousPaymentStatus = orders.find((o) => o.id === id)?.payment_status;
+    setOrders((prev) =>
+      prev.map((o) => (o.id === id ? { ...o, payment_status: newPaymentStatus } : o))
+    );
+    if (selectedOrderDetail?.id === id) {
+      setSelectedOrderDetail((prev) =>
+        prev ? { ...prev, payment_status: newPaymentStatus } : null
+      );
+    }
+
+    if (!adminSession.configuredViaEnv) {
+      showToast(`Status pembayaran (Demo) diubah menjadi "${newPaymentStatus}".`, 'success');
+      return;
+    }
+
+    if (!supabase) return;
+
+    const { error } = await supabase
+      .from('orders')
+      .update({ payment_status: newPaymentStatus })
+      .eq('id', id);
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes('column') && msg.includes('payment_status')) {
+        showToast(
+          `Status pembayaran "${newPaymentStatus}" disimpan lokal (jalankan SQL migration untuk menyimpan permanen ke Supabase).`,
+          'success'
+        );
+        return;
+      }
+      if (previousPaymentStatus) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === id ? { ...o, payment_status: previousPaymentStatus } : o))
+        );
+        if (selectedOrderDetail?.id === id) {
+          setSelectedOrderDetail((prev) =>
+            prev ? { ...prev, payment_status: previousPaymentStatus } : null
+          );
+        }
+      }
+      showToast(`Gagal memperbarui status pembayaran: ${error.message}`, 'error');
+      return;
+    }
+    showToast(`Status pembayaran diperbarui menjadi "${newPaymentStatus}".`, 'success');
+  };
+
+  const handleUpdateOrderPaymentMethod = async (
+    id: string,
+    newPaymentMethod: OrderPaymentMethod
+  ) => {
+    const previousPaymentMethod = orders.find((o) => o.id === id)?.payment_method;
+    setOrders((prev) =>
+      prev.map((o) => (o.id === id ? { ...o, payment_method: newPaymentMethod } : o))
+    );
+    if (selectedOrderDetail?.id === id) {
+      setSelectedOrderDetail((prev) =>
+        prev ? { ...prev, payment_method: newPaymentMethod } : null
+      );
+    }
+
+    if (!adminSession.configuredViaEnv) {
+      showToast(`Metode pembayaran (Demo) diubah menjadi "${newPaymentMethod}".`, 'success');
+      return;
+    }
+
+    if (!supabase) return;
+
+    const { error } = await supabase
+      .from('orders')
+      .update({ payment_method: newPaymentMethod })
+      .eq('id', id);
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes('column') && msg.includes('payment_method')) {
+        showToast(
+          `Metode "${newPaymentMethod}" disimpan lokal (jalankan SQL migration untuk menyimpan permanen ke Supabase).`,
+          'success'
+        );
+        return;
+      }
+      if (previousPaymentMethod) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === id ? { ...o, payment_method: previousPaymentMethod } : o))
+        );
+        if (selectedOrderDetail?.id === id) {
+          setSelectedOrderDetail((prev) =>
+            prev ? { ...prev, payment_method: previousPaymentMethod } : null
+          );
+        }
+      }
+      showToast(`Gagal memperbarui metode pembayaran: ${error.message}`, 'error');
+      return;
+    }
+    showToast(`Metode pembayaran diperbarui menjadi "${newPaymentMethod}".`, 'success');
   };
 
   const handleConfirmDeleteOrder = async () => {
@@ -684,7 +798,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0C0B0A] text-[#F5F2EB] flex flex-col md:flex-row font-sans selection:bg-[#D4B475]/30 selection:text-[#F5F2EB]">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F1B3D] flex flex-col md:flex-row font-sans selection:bg-[#2352C4]/20 selection:text-[#0F1B3D]">
       {/* Floating Toast Notification */}
       {toast && (
         <div
@@ -692,15 +806,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             toast.type === 'error'
               ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
               : toast.type === 'info'
-                ? 'bg-[#181614]/95 border-[#D4B475]/40 text-[#D4B475]'
-                : 'bg-[#121C16]/95 border-emerald-500/40 text-emerald-200'
+                ? 'bg-white/95 border-[#2352C4]/40 text-[#2352C4]'
+                : 'bg-emerald-50/95 border-emerald-500/40 text-emerald-200'
           }`}
           role="status"
         >
           {toast.type === 'error' ? (
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : (
-            <Check className="w-4 h-4 text-[#D4B475] shrink-0" />
+            <Check className="w-4 h-4 text-[#2352C4] shrink-0" />
           )}
           <span className="font-medium">{toast.message}</span>
           <button
@@ -715,7 +829,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex flex-col w-60 shrink-0 bg-[#12100E] border-r border-[#221F1B] min-h-screen sticky top-0 h-screen overflow-y-auto justify-between p-4 z-20">
+      <aside className="hidden md:flex flex-col w-60 shrink-0 bg-white border-r border-[#DCE5F4] min-h-screen sticky top-0 h-screen overflow-y-auto justify-between p-4 z-20">
         <div className="space-y-6">
           {/* Brand Header */}
           <div className="flex items-center gap-3 px-2 py-1.5">
@@ -727,15 +841,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 className="h-8 w-auto max-w-[44px] object-contain rounded-md"
               />
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-[#D4B475]/15 border border-[#D4B475]/30 flex items-center justify-center text-[#D4B475] shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-[#EEF3FB] border border-[#2352C4]/30 flex items-center justify-center text-[#2352C4] shrink-0">
                 <Sparkles className="w-4 h-4" />
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="font-display text-lg font-medium tracking-wide text-[#F5F2EB] truncate leading-tight">
+              <h1 className="font-display text-lg font-medium tracking-wide text-[#0F1B3D] truncate leading-tight">
                 {siteContent.studioName || STUDIO_NAME}
               </h1>
-              <span className="text-[10px] font-mono-data tracking-wider uppercase text-[#D4B475] font-semibold block">
+              <span className="text-[10px] font-mono-data tracking-wider uppercase text-[#2352C4] font-semibold block">
                 Panel Studio
               </span>
             </div>
@@ -785,7 +899,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }>
             ).map((grp) => (
               <div key={grp.group} className="space-y-1">
-                <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#6E675B]">
+                <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#52607D]">
                   {grp.group}
                 </p>
                 {grp.items.map((item) => {
@@ -798,8 +912,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       onClick={() => navigateToSection(item.id)}
                       className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-[#D4B475] text-[#0D0C0B] font-semibold shadow-sm'
-                          : 'text-[#A89F91] hover:text-[#F5F2EB] hover:bg-[#1A1815]'
+                          ? 'yc-brand-btn font-semibold shadow-sm'
+                          : 'text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -810,7 +924,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <span
                           className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none ${
                             active
-                              ? 'bg-[#0D0C0B] text-[#D4B475]'
+                              ? 'bg-[#0D0C0B] text-[#2352C4]'
                               : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                           }`}
                         >
@@ -819,13 +933,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       ) : typeof item.count === 'number' ? (
                         <span
                           className={`text-[10px] font-mono-data ${
-                            active ? 'text-[#0D0C0B]/75' : 'text-[#736B5E]'
+                            active ? 'text-white/75' : 'text-[#52607D]'
                           }`}
                         >
                           {item.count}
                         </span>
+                      ) : item.id === 'designer' && onNavigateDesignStudio ? (
+                        <Maximize2 className="w-3 h-3 text-[#2352C4]/70 shrink-0" />
                       ) : active ? (
-                        <ChevronRight className="w-3.5 h-3.5 text-[#0D0C0B]" />
+                        <ChevronRight className="w-3.5 h-3.5 text-white" />
                       ) : null}
                     </button>
                   );
@@ -836,16 +952,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
 
         {/* Bottom Profile & Logout */}
-        <div className="pt-4 border-t border-[#221F1B] space-y-2.5">
-          <div className="p-2.5 rounded-xl bg-[#171512] border border-[#24211D] flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-[#D4B475]/10 border border-[#D4B475]/25 flex items-center justify-center text-[#D4B475] shrink-0">
+        <div className="pt-4 border-t border-[#DCE5F4] space-y-2.5">
+          <div className="p-2.5 rounded-xl bg-[#EEF3FB] border border-[#DCE5F4] flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-lg bg-[#EEF3FB] border border-[#DCE5F4] flex items-center justify-center text-[#2352C4] shrink-0">
               <ShieldCheck className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[#F5F2EB] truncate" title={adminSession.email}>
+              <p className="text-xs font-medium text-[#0F1B3D] truncate" title={adminSession.email}>
                 {adminSession.email}
               </p>
-              <span className="text-[10px] text-[#736B5E] block">
+              <span className="text-[10px] text-[#52607D] block">
                 {adminSession.configuredViaEnv ? 'Supabase Auth' : 'Demo Preview'}
               </span>
             </div>
@@ -864,11 +980,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       </aside>
 
       {/* Mobile Top Bar */}
-      <div className="md:hidden flex items-center justify-between px-4 h-14 bg-[#12100E] border-b border-[#221F1B] sticky top-0 z-30">
+      <div className="md:hidden flex items-center justify-between px-4 h-14 bg-white border-b border-[#DCE5F4] sticky top-0 z-30">
         <button
           type="button"
           onClick={() => setSidebarOpen(true)}
-          className="p-2 rounded-lg bg-[#1A1815] text-[#C4BCB0] hover:text-[#F5F2EB] cursor-pointer"
+          className="p-2 rounded-lg bg-[#EEF3FB] text-[#52607D] hover:text-[#0F1B3D] cursor-pointer"
           aria-label="Buka Menu Sidebar"
         >
           <Menu className="w-4 h-4" />
@@ -883,7 +999,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               className="h-6 w-auto max-w-[32px] object-contain rounded shrink-0"
             />
           )}
-          <span className="font-display text-base font-medium text-[#D4B475] truncate">
+          <span className="font-display text-base font-medium text-[#2352C4] truncate">
             {siteContent.studioName || STUDIO_NAME}
           </span>
         </div>
@@ -906,11 +1022,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           onClick={() => setSidebarOpen(false)}
         >
           <div
-            className="w-64 bg-[#12100E] border-r border-[#221F1B] h-full flex flex-col justify-between p-4 space-y-6"
+            className="w-64 bg-white border-r border-[#DCE5F4] h-full flex flex-col justify-between p-4 space-y-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-[#221F1B]">
+              <div className="flex items-center justify-between pb-3 border-b border-[#DCE5F4]">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {siteContent.studioLogoUrl?.trim() && (
                     <img
@@ -921,16 +1037,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     />
                   )}
                   <div className="min-w-0">
-                    <h2 className="font-display text-base font-medium text-[#F5F2EB] truncate">
+                    <h2 className="font-display text-base font-medium text-[#0F1B3D] truncate">
                       {siteContent.studioName || STUDIO_NAME}
                     </h2>
-                    <span className="text-[10px] text-[#D4B475] font-mono-data">Panel Admin</span>
+                    <span className="text-[10px] text-[#2352C4] font-mono-data">Panel Admin</span>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSidebarOpen(false)}
-                  className="p-1.5 rounded-lg bg-[#1A1815] text-[#A89F91] hover:text-[#F5F2EB] cursor-pointer"
+                  className="p-1.5 rounded-lg bg-[#EEF3FB] text-[#52607D] hover:text-[#0F1B3D] cursor-pointer"
                   aria-label="Tutup Menu"
                 >
                   <X className="w-4 h-4" />
@@ -965,8 +1081,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       onClick={() => navigateToSection(item.id)}
                       className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium cursor-pointer ${
                         active
-                          ? 'bg-[#D4B475] text-[#0D0C0B] font-semibold'
-                          : 'text-[#A89F91] hover:text-[#F5F2EB]'
+                          ? 'yc-brand-btn font-semibold'
+                          : 'text-[#52607D] hover:text-[#0F1B3D]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
@@ -978,7 +1094,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {item.badge}
                         </span>
                       ) : typeof item.count === 'number' ? (
-                        <span className={`text-[10px] font-mono-data ${active ? 'text-[#0D0C0B]/70' : 'text-[#736B5E]'}`}>
+                        <span className={`text-[10px] font-mono-data ${active ? 'text-white/70' : 'text-[#52607D]'}`}>
                           {item.count}
                         </span>
                       ) : null}
@@ -988,13 +1104,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </nav>
             </div>
 
-            <div className="pt-4 border-t border-[#221F1B] space-y-2">
+            <div className="pt-4 border-t border-[#DCE5F4] space-y-2">
+              {onNavigateOwnerDashboard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarOpen(false);
+                    onNavigateOwnerDashboard();
+                  }}
+                  className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-[#2352C4]/30 bg-[#EEF3FB] text-[#192D73] text-xs font-semibold cursor-pointer"
+                >
+                  <LayoutDashboard className="w-3.5 h-3.5 text-[#2352C4]" />
+                  <span>Owner Dashboard</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onNavigateHome}
-                className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-[#2C2822] bg-[#1A1815] text-[#C4BCB0] text-xs font-medium cursor-pointer"
+                className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB] text-[#52607D] text-xs font-medium cursor-pointer"
               >
-                <ExternalLink className="w-3.5 h-3.5 text-[#D4B475]" />
+                <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
                 <span>Lihat Katalog Publik</span>
               </button>
               <button
@@ -1013,9 +1142,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top desktop header bar */}
-        <header className="hidden md:flex items-center justify-between px-6 lg:px-8 h-16 border-b border-[#221F1B] bg-[#12100E]/90 backdrop-blur-sm sticky top-0 z-10">
+        <header className="hidden md:flex items-center justify-between px-6 lg:px-8 h-16 border-b border-[#DCE5F4] bg-white/90 backdrop-blur-sm sticky top-0 z-10">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-[#7D7568]">
+            <span className="text-[#52607D]">
               {activeSection === 'overview' || activeSection === 'orders'
                 ? 'Utama'
                 : activeSection === 'website' || activeSection === 'themes'
@@ -1025,7 +1154,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     : 'Sistem & Akun'}
             </span>
             <span className="text-[#4A453E]">/</span>
-            <span className="text-[#F5F2EB] font-medium">
+            <span className="text-[#0F1B3D] font-medium">
               {activeSection === 'overview'
                 ? 'Ringkasan Studio'
                 : activeSection === 'orders'
@@ -1046,7 +1175,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           <div className="flex items-center gap-2.5">
             {!adminSession.configuredViaEnv && (
-              <span className="h-7 inline-flex items-center px-2.5 rounded-lg bg-[#D4B475]/12 border border-[#D4B475]/30 text-[11px] font-medium text-[#D4B475]">
+              <span className="h-7 inline-flex items-center px-2.5 rounded-lg yc-brand-btn/12 border border-[#2352C4]/30 text-[11px] font-medium text-[#2352C4]">
                 Demo Preview
               </span>
             )}
@@ -1056,19 +1185,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 setActiveSection('invitations');
                 handleStartCreate();
               }}
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-[#D4B475] text-[#0D0C0B] text-xs font-semibold hover:bg-[#E0C38A] transition-colors cursor-pointer"
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg yc-brand-btn text-xs font-semibold hover:opacity-95 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Undangan Baru</span>
             </button>
 
+            {onNavigateDesignStudio && (
+              <button
+                type="button"
+                onClick={onNavigateDesignStudio}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] hover:bg-[#DCE5F4]/70 text-[#192D73] text-xs font-semibold transition-colors cursor-pointer"
+                title="Buka Studio Desain layar penuh (/admin/studio-desain)"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#2352C4]" />
+                <span>Studio Desain</span>
+              </button>
+            )}
+
+            {onNavigateOwnerDashboard && (
+              <button
+                type="button"
+                onClick={onNavigateOwnerDashboard}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] hover:bg-[#DCE5F4]/70 text-[#192D73] text-xs font-semibold transition-colors cursor-pointer"
+                title="Buka Owner Dashboard (/dashboard)"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-[#2352C4]" />
+                <span>Owner Dashboard</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onNavigateHome}
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#2C2822] bg-[#181614] text-[#C4BCB0] hover:text-[#F5F2EB] hover:bg-[#221F1B] text-xs font-medium transition-colors cursor-pointer"
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border border-[#DCE5F4] bg-white text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] text-xs font-medium transition-colors cursor-pointer"
               title="Buka Halaman Publik"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-[#D4B475]" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
               <span>Lihat Katalog</span>
             </button>
           </div>
@@ -1101,8 +1254,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               orders={orders}
               ordersLoading={ordersLoading}
               ordersError={ordersError}
+              paymentMethods={siteContent.paymentMethods}
               onRefreshOrders={() => void fetchOrders()}
               onUpdateStatus={handleUpdateOrderStatus}
+              onUpdatePaymentStatus={handleUpdateOrderPaymentStatus}
+              onUpdatePaymentMethod={handleUpdateOrderPaymentMethod}
               onSelectOrderDetail={(ord) => setSelectedOrderDetail(ord)}
               onSelectOrderToDelete={(ord) => setOrderToDelete(ord)}
               getWhatsAppUrl={getWhatsAppUrl}
@@ -1111,7 +1267,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {/* 3. WEBSITE EDITOR (STAND-ALONE) */}
           {activeSection === 'website' && (
-            <div className="bg-[#FAF9F6] text-[#181715] rounded-2xl p-4 sm:p-6 border border-[#24211D] animate-fade-in">
+            <div className="bg-[#FAF9F6] text-[#181715] rounded-2xl p-4 sm:p-6 border border-[#DCE5F4] animate-fade-in">
               <SiteContentEditor
                 mode="website-only"
                 siteContent={siteContent}
@@ -1129,25 +1285,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {/* 4. CATALOG THEMES MANAGER (STAND-ALONE) */}
           {activeSection === 'themes' && (
             <div className="space-y-4 animate-fade-in">
-              <div className="bg-[#141210] rounded-2xl border border-[#24211D] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-white rounded-2xl border border-[#DCE5F4] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="font-display text-2xl font-medium text-[#F5F2EB]">
+                  <h2 className="font-display text-2xl font-medium text-[#0F1B3D]">
                     Katalog Tema Publik
                   </h2>
-                  <p className="text-xs text-[#8C8375]">
+                  <p className="text-xs text-[#52607D]">
                     Kelola koleksi tema undangan yang tampil pada halaman katalog depan secara terpisah.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onNavigateHome}
-                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-[#2C2822] bg-[#181614] text-xs font-medium text-[#D4B475] hover:bg-[#221F1B] cursor-pointer"
+                  className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-[#DCE5F4] bg-white text-xs font-medium text-[#2352C4] hover:bg-[#EEF3FB] cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Lihat di Beranda
                 </button>
               </div>
-              <div className="bg-[#FAF9F6] text-[#181715] rounded-2xl p-4 sm:p-6 border border-[#24211D]">
+              <div className="bg-white text-[#0F1B3D] rounded-2xl p-4 sm:p-6 border border-[#DCE5F4]">
                 <SiteContentEditor
                   mode="themes-only"
                   siteContent={siteContent}
@@ -1165,7 +1321,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {/* 5. DESIGNER STUDIO (STAND-ALONE) */}
           {activeSection === 'designer' && (
-            <div className="bg-[#FAF9F6] text-[#181715] rounded-2xl p-4 sm:p-6 border border-[#24211D] animate-fade-in">
+            <div className="bg-white text-[#0F1B3D] rounded-2xl p-4 sm:p-6 border border-[#DCE5F4] animate-fade-in">
               <ThemeDesignerStudio
                 existingThemes={db.themes}
                 existingInvitations={db.invitations}
@@ -1190,20 +1346,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {/* 6. INVITATIONS LIST OR EDITOR (STAND-ALONE) */}
           {activeSection === 'invitations' && !editing && (
-                <section className="bg-[#141210] text-[#F5F2EB] rounded-2xl border border-[#24211D] overflow-hidden">
-                  <div className="p-5 sm:p-6 border-b border-[#221F1B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <section className="bg-white text-[#0F1B3D] rounded-2xl border border-[#DCE5F4] overflow-hidden">
+                  <div className="p-5 sm:p-6 border-b border-[#DCE5F4] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-2xl font-medium text-[#F5F2EB]">
+                      <h2 className="font-display text-2xl font-medium text-[#0F1B3D]">
                         Daftar Undangan Klien
                       </h2>
-                      <p className="text-xs text-[#8C8375]">
+                      <p className="text-xs text-[#52607D]">
                         Kelola undangan klien, lalu salin atau kirim Link Undangan dan Link Dashboard Klien saat undangan sudah jadi.
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={handleStartCreate}
-                      className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#D4B475] text-[#0D0C0B] text-xs font-semibold hover:bg-[#E0C38A] transition-colors cursor-pointer self-start sm:self-auto"
+                      className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl yc-brand-btn text-xs font-semibold hover:opacity-95 transition-colors cursor-pointer self-start sm:self-auto"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Tambah Undangan
@@ -1212,11 +1368,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                   {db.invitations.length === 0 ? (
                     <div className="p-12 text-center space-y-4">
-                      <p className="text-sm text-[#8C8375]">Belum ada undangan klien tersimpan.</p>
+                      <p className="text-sm text-[#52607D]">Belum ada undangan klien tersimpan.</p>
                       <button
                         type="button"
                         onClick={handleStartCreate}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4B475] text-[#0D0C0B] text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-xs font-semibold cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Buat Undangan Pertama
@@ -1226,7 +1382,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse min-w-[740px]">
                         <thead>
-                          <tr className="border-b border-[#221F1B] text-[11px] uppercase tracking-wider font-semibold text-[#7D7568] bg-[#110F0D]">
+                          <tr className="border-b border-[#DCE5F4] text-[11px] uppercase tracking-wider font-semibold text-[#52607D] bg-[#EEF3FB]">
                             <th className="py-3 px-5">Mempelai &amp; Slug</th>
                             <th className="py-3 px-5">Tema</th>
                             <th className="py-3 px-5">Paket</th>
@@ -1255,22 +1411,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               ? buildGuestWhatsAppUrl(waMessageText)
                               : '';
                             return (
-                              <tr key={inv.id} className="hover:bg-[#181614] transition-colors">
+                              <tr key={inv.id} className="hover:bg-[#EEF3FB] transition-colors">
                                 <td className="py-3.5 px-5">
-                                  <p className="font-medium text-[#F5F2EB]">
+                                  <p className="font-medium text-[#0F1B3D]">
                                     {inv.groom.nickname} &amp; {inv.bride.nickname}
                                   </p>
-                                  <p className="font-mono-data text-xs text-[#8C8375]">/{inv.slug}</p>
+                                  <p className="font-mono-data text-xs text-[#52607D]">/{inv.slug}</p>
                                 </td>
-                                <td className="py-3.5 px-5 text-xs text-[#C4BCB0]">
+                                <td className="py-3.5 px-5 text-xs text-[#52607D]">
                                   {theme?.name ?? inv.themeId}
                                 </td>
                                 <td className="py-3.5 px-5 text-xs">
-                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#D4B475]/12 text-[#D4B475] border border-[#D4B475]/25">
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#EEF3FB] text-[#2352C4] border border-[#DCE5F4]">
                                     {inv.packageTier}
                                   </span>
                                 </td>
-                                <td className="py-3.5 px-5 font-mono-data text-xs text-[#A89F91] whitespace-nowrap">
+                                <td className="py-3.5 px-5 font-mono-data text-xs text-[#52607D] whitespace-nowrap">
                                   {formatShortDate(inv.akad.date)}
                                 </td>
                                 <td className="py-3.5 px-5">
@@ -1278,10 +1434,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onNavigateInvitation(inv.slug)}
-                                      className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2C2822] bg-[#181614] text-xs text-[#E5DEC9] hover:bg-[#221F1B] cursor-pointer whitespace-nowrap"
+                                      className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
                                       title="Buka Link Undangan Klien"
                                     >
-                                      <ExternalLink className="w-3.5 h-3.5 text-[#D4B475]" />
+                                      <ExternalLink className="w-3.5 h-3.5 text-[#2352C4]" />
                                       Undangan
                                     </button>
                                     <button
@@ -1293,22 +1449,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                           `Link undangan /${inv.slug} tersalin.`
                                         )
                                       }
-                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2C2822] bg-[#181614] text-[#C4BCB0] hover:bg-[#221F1B] cursor-pointer"
+                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCE5F4] bg-white text-[#52607D] hover:bg-[#EEF3FB] cursor-pointer"
                                       title="Salin Link Undangan"
                                     >
                                       {copiedKey === `inv-${inv.id}` ? (
-                                        <Check className="w-3.5 h-3.5 text-[#D4B475]" />
+                                        <Check className="w-3.5 h-3.5 text-[#2352C4]" />
                                       ) : (
                                         <Copy className="w-3.5 h-3.5" />
                                       )}
                                     </button>
+
+                                    {onNavigateClientManage && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onNavigateClientManage(inv.slug)}
+                                        className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg yc-brand-btn text-white text-xs font-semibold hover:opacity-95 cursor-pointer whitespace-nowrap"
+                                        title={`Buka Client Portal /manage/${inv.slug}`}
+                                      >
+                                        <KeyRound className="w-3.5 h-3.5" />
+                                        Manage
+                                      </button>
+                                    )}
 
                                     {accessKey && (
                                       <>
                                         <button
                                           type="button"
                                           onClick={() => onNavigateClientDashboard(inv.slug, accessKey)}
-                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#D4B475]/35 bg-[#D4B475]/10 text-[#D4B475] text-xs font-medium hover:bg-[#D4B475]/20 cursor-pointer whitespace-nowrap"
+                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-[#2352C4] text-xs font-medium hover:bg-[#DCE5F4]/70 cursor-pointer whitespace-nowrap"
                                           title="Buka Link Dashboard Klien"
                                         >
                                           <LayoutDashboard className="w-3.5 h-3.5" />
@@ -1323,11 +1491,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                               `Link Dashboard Klien /${inv.slug} tersalin.`
                                             )
                                           }
-                                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#D4B475]/35 text-[#D4B475] hover:bg-[#D4B475]/10 cursor-pointer"
+                                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2352C4]/35 text-[#2352C4] hover:bg-[#EEF3FB] cursor-pointer"
                                           title="Salin Link Dashboard Klien"
                                         >
                                           {copiedKey === `dash-${inv.id}` ? (
-                                            <Check className="w-3.5 h-3.5 text-[#D4B475]" />
+                                            <Check className="w-3.5 h-3.5 text-[#2352C4]" />
                                           ) : (
                                             <Link2 className="w-3.5 h-3.5" />
                                           )}
@@ -1341,13 +1509,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                               `2 Link (Undangan & Dashboard) untuk /${inv.slug} tersalin.`
                                             )
                                           }
-                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2C2822] bg-[#181614] text-xs text-[#E5DEC9] hover:bg-[#221F1B] cursor-pointer whitespace-nowrap"
+                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
                                           title="Salin teks 2 link (Link Undangan + Link Dashboard Klien)"
                                         >
                                           {copiedKey === `bundle-${inv.id}` ? (
-                                            <Check className="w-3.5 h-3.5 text-[#D4B475]" />
+                                            <Check className="w-3.5 h-3.5 text-[#2352C4]" />
                                           ) : (
-                                            <Copy className="w-3.5 h-3.5 text-[#D4B475]" />
+                                            <Copy className="w-3.5 h-3.5 text-[#2352C4]" />
                                           )}
                                           2 Link
                                         </button>
@@ -1367,7 +1535,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleStartEdit(inv)}
-                                      className="h-8 px-2.5 rounded-lg bg-[#D4B475] text-[#0D0C0B] text-xs font-semibold hover:bg-[#E0C38A] cursor-pointer"
+                                      className="h-8 px-2.5 rounded-lg yc-brand-btn text-xs font-semibold hover:opacity-95 cursor-pointer"
                                     >
                                       Edit
                                     </button>
@@ -1381,7 +1549,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         onDeleteInvitation(inv.slug);
                                         showToast(`Undangan "/${inv.slug}" dihapus.`);
                                       }}
-                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2C2822] bg-[#181614] text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 cursor-pointer"
+                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCE5F4] bg-white text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 cursor-pointer"
                                       title="Hapus undangan"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -1402,7 +1570,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         {activeSection === 'invitations' && editing && (
           <form
             onSubmit={handleSaveEditor}
-            className="bg-[#FAF9F6] text-[#181715] rounded-2xl border border-[#24211D] p-6 sm:p-8 space-y-8 animate-fade-in"
+            className="bg-[#FAF9F6] text-[#181715] rounded-2xl border border-[#DCE5F4] p-6 sm:p-8 space-y-8 animate-fade-in"
           >
             <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#EFECE5]">
               <div>
@@ -2090,10 +2258,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         {/* 9. BACKUP / IMPORT JSON (STAND-ALONE) */}
         {activeSection === 'backup' && (
           <section className="grid md:grid-cols-2 gap-6 items-start">
-            <div className="bg-[#141210] rounded-2xl border border-[#24211D] p-6 sm:p-7 space-y-5 text-[#F5F2EB]">
+            <div className="bg-white rounded-2xl border border-[#DCE5F4] p-6 sm:p-7 space-y-5 text-[#0F1B3D]">
               <div className="space-y-1">
                 <h2 className="font-display text-2xl font-medium">Export &amp; Import Backup</h2>
-                <p className="text-xs text-[#8C8375] leading-relaxed">
+                <p className="text-xs text-[#52607D] leading-relaxed">
                   Simpan seluruh data katalog tema, undangan klien, dan ucapan RSVP ke file JSON
                   lokal untuk pencadangan atau migrasi.
                 </p>
@@ -2106,7 +2274,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     downloadJsonBackup(db);
                     showToast('File backup JSON berhasil diunduh.', 'success');
                   }}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#D4B475] text-[#0D0C0B] text-xs font-semibold hover:bg-[#E0C38A] cursor-pointer shadow-sm"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-xs font-semibold hover:opacity-95 cursor-pointer shadow-sm"
                 >
                   <Download className="w-4 h-4" />
                   Export JSON Backup
@@ -2115,7 +2283,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#2F2B25] bg-[#1A1815] text-[#F5F2EB] text-xs font-medium hover:bg-[#25221D] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#2F2B25] bg-[#EEF3FB] text-[#0F1B3D] text-xs font-medium hover:bg-[#25221D] cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
                   Import JSON
@@ -2135,8 +2303,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </p>
               )}
 
-              <div className="pt-4 border-t border-[#221F1B] flex items-center justify-between gap-4">
-                <p className="text-xs text-[#8C8375]">
+              <div className="pt-4 border-t border-[#DCE5F4] flex items-center justify-between gap-4">
+                <p className="text-xs text-[#52607D]">
                   Ingin mengembalikan contoh data awal YouthCreative?
                 </p>
                 <button
@@ -2145,7 +2313,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onResetDatabase();
                     showToast('Data dikembalikan ke contoh awal.', 'info');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#2F2B25] text-xs font-medium text-[#C4BCB0] hover:text-[#F5F2EB] hover:bg-[#1A1815] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#2F2B25] text-xs font-medium text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset Demo
@@ -2153,15 +2321,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </div>
 
-            <div className="bg-[#141210] rounded-2xl border border-[#24211D] p-6 sm:p-7 space-y-4 text-[#F5F2EB]">
+            <div className="bg-white rounded-2xl border border-[#DCE5F4] p-6 sm:p-7 space-y-4 text-[#0F1B3D]">
               <div className="space-y-1">
                 <h3 className="font-display text-2xl font-medium">Status Database &amp; Sinkronisasi</h3>
-                <p className="text-xs text-[#8C8375] leading-relaxed">
+                <p className="text-xs text-[#52607D] leading-relaxed">
                   Ringkasan data pesanan Supabase dan katalog tema lokal YouthCreative:
                 </p>
               </div>
 
-              <div className="space-y-2 text-xs font-mono-data text-[#C4BCB0] bg-[#12100E] border border-[#221F1B] rounded-xl p-4">
+              <div className="space-y-2 text-xs font-mono-data text-[#52607D] bg-white border border-[#DCE5F4] rounded-xl p-4">
                 <p>orders       → {orders.length} pesanan ({adminSession.configuredViaEnv ? 'Supabase' : 'Demo Preview'})</p>
                 <p>themes       → {db.themes.length} baris</p>
                 <p>invitations  → {db.invitations.length} baris</p>
@@ -2174,26 +2342,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
         {/* 10. ACCOUNT & SECURITY (STAND-ALONE) */}
         {activeSection === 'account' && (
-          <div className="max-w-2xl bg-[#141210] rounded-2xl border border-[#24211D] p-6 sm:p-8 space-y-6 text-[#F5F2EB]">
+          <div className="max-w-2xl bg-white rounded-2xl border border-[#DCE5F4] p-6 sm:p-8 space-y-6 text-[#0F1B3D]">
             <div className="space-y-1">
-              <h3 className="font-display text-2xl font-medium text-[#F5F2EB]">
+              <h3 className="font-display text-2xl font-medium text-[#0F1B3D]">
                 Pengaturan Akun &amp; Keamanan Admin
               </h3>
-              <p className="text-xs text-[#8C8375]">
+              <p className="text-xs text-[#52607D]">
                 Informasi otentikasi login studio YouthCreative dan hak akses panel admin.
               </p>
             </div>
 
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-[#181614] border border-[#26231E] space-y-1">
-                <span className="text-[11px] text-[#8C8375]">Email Login Aktif</span>
-                <p className="text-sm font-medium text-[#F5F2EB]">{adminSession.email}</p>
+              <div className="p-4 rounded-xl bg-white border border-[#DCE5F4] space-y-1">
+                <span className="text-[11px] text-[#52607D]">Email Login Aktif</span>
+                <p className="text-sm font-medium text-[#0F1B3D]">{adminSession.email}</p>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#181614] border border-[#26231E] space-y-2">
-                <span className="text-[11px] text-[#8C8375]">Metode Otentikasi</span>
+              <div className="p-4 rounded-xl bg-white border border-[#DCE5F4] space-y-2">
+                <span className="text-[11px] text-[#52607D]">Metode Otentikasi</span>
                 <div>
-                  <span className="inline-block px-2.5 py-1 rounded-md text-xs font-semibold bg-[#D4B475]/15 text-[#D4B475] border border-[#D4B475]/30">
+                  <span className="inline-block px-2.5 py-1 rounded-md text-xs font-semibold bg-[#EEF3FB] text-[#2352C4] border border-[#2352C4]/30">
                     {adminSession.configuredViaEnv
                       ? 'Supabase Auth (signInWithPassword)'
                       : 'Demo Preview Mode (AI Studio)'}
@@ -2201,8 +2369,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[#221F1B] flex items-center justify-between">
-                <p className="text-xs text-[#8C8375]">Keluar dari sesi admin saat ini</p>
+              <div className="pt-4 border-t border-[#DCE5F4] flex items-center justify-between">
+                <p className="text-xs text-[#52607D]">Keluar dari sesi admin saat ini</p>
                 <button
                   type="button"
                   onClick={onLogout}
@@ -2219,7 +2387,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
         {/* Mobile Bottom Navigation Bar */}
         <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#12100E]/95 backdrop-blur-md border-t border-[#221F1B] grid grid-cols-5 h-16 px-1"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#DCE5F4] grid grid-cols-5 h-16 px-1"
           aria-label="Navigasi Mobile"
         >
           {(
@@ -2238,13 +2406,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 type="button"
                 onClick={() => navigateToSection(item.id)}
                 className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer transition-colors ${
-                  active ? 'text-[#D4B475]' : 'text-[#8C8375] hover:text-[#F5F2EB]'
+                  active ? 'text-[#2352C4]' : 'text-[#52607D] hover:text-[#0F1B3D]'
                 }`}
               >
                 <span className="relative inline-flex">
                   <Icon className="w-4 h-4" />
                   {'badge' in item && item.badge && item.badge > 0 ? (
-                    <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[15px] h-[15px] rounded-full bg-amber-500 text-[#0D0C0B] text-[9px] font-bold flex items-center justify-center leading-none">
+                    <span className="absolute -top-1.5 -right-2.5 px-1 min-w-[15px] h-[15px] rounded-full bg-amber-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
                       {item.badge}
                     </span>
                   ) : null}
@@ -2256,7 +2424,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
-            className="flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer text-[#8C8375] hover:text-[#F5F2EB] transition-colors"
+            className="flex flex-col items-center justify-center gap-1 text-[10px] font-medium cursor-pointer text-[#52607D] hover:text-[#0F1B3D] transition-colors"
           >
             <Menu className="w-4 h-4" />
             <span>Semua</span>
@@ -2267,8 +2435,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       {/* Order Detail Modal */}
       <OrderDetailModal
         order={selectedOrderDetail}
+        paymentMethods={siteContent.paymentMethods}
         onClose={() => setSelectedOrderDetail(null)}
         onUpdateStatus={handleUpdateOrderStatus}
+        onUpdatePaymentStatus={handleUpdateOrderPaymentStatus}
+        onUpdatePaymentMethod={handleUpdateOrderPaymentMethod}
         getWhatsAppUrl={getWhatsAppUrl}
         onUseForNewInvitation={handleCreateInvitationFromOrder}
       />

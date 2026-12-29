@@ -116,10 +116,10 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
       type="button"
       onClick={onOpenPreview}
       aria-label={`Lihat contoh tema ${theme.name}`}
-      className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition-all duration-200 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] ${
+      className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none transition-all duration-300 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] ${
         isActive
           ? 'border border-[#2352C4]/55 ring-1 ring-[#2352C4]/25 shadow-[0_10px_28px_-6px_rgba(25,45,115,0.16)]'
-          : 'border border-[#DCE5F4] shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-8px_rgba(25,45,115,0.14)]'
+          : 'border border-[#DCE5F4] shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] hover:border-[#2352C4]/40 hover:-translate-y-1 hover:shadow-[0_16px_36px_-10px_rgba(25,45,115,0.12)] hover:ring-1 hover:ring-[#2352C4]/30'
       }`}
       style={{ backgroundColor: theme.palette.bg || '#D6CFC7' }}
     >
@@ -131,7 +131,7 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
           referrerPolicy="no-referrer"
           loading="lazy"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+          className="w-full h-full object-cover object-center transition-transform duration-350 ease-out group-hover:scale-[1.03]"
         />
       ) : (
         <div
@@ -146,30 +146,24 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
         </div>
       )}
 
-      {/* Subtle bottom vignette only on hover/active */}
+      {/* Subtle bottom vignette only on hover/focus */}
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/15 via-black/5 to-transparent transition-opacity duration-200 ${
-          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-        }`}
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/25 via-black/10 to-transparent transition-opacity duration-300 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
       />
 
       {/* Crisp top-left corner badge */}
       {effectiveBadge && (
-        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-white/88 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] text-[11px] font-medium leading-none shadow-[0_2px_8px_-2px_rgba(25,45,115,0.1)]">
+        <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-white/90 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] text-[11px] font-medium leading-none shadow-[0_2px_8px_-2px_rgba(25,45,115,0.1)]">
           {effectiveBadge}
         </span>
       )}
 
-      {/* Centered "Lihat contoh" button on hover/active */}
+      {/* Centered quick action badge only on hover/focus */}
       <span
-        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-medium leading-none border border-[#DCE5F4] shadow-[0_6px_18px_-4px_rgba(25,45,115,0.18)] whitespace-nowrap transition-all duration-200 ease-out ${
-          isActive
-            ? 'opacity-100 translate-y-0'
-            : 'opacity-0 translate-y-1.5 group-hover:opacity-100 group-hover:translate-y-0'
-        }`}
+        className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-10 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-medium leading-none border border-[#DCE5F4] shadow-[0_6px_18px_-4px_rgba(25,45,115,0.18)] whitespace-nowrap transition-all duration-300 ease-out opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0"
       >
         <Eye className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
-        <span>Lihat contoh</span>
+        <span>Live Preview</span>
       </span>
     </button>
   );

@@ -1,4 +1,4 @@
-import type { AppDatabase, SiteContent, ThemeAnimationPreset, ThemeLayoutArchetype, ThemeMotionLevel, ThemeTemplate } from '../types';
+import type { AppDatabase, SiteContent, SitePaymentMethodItem, ThemeAnimationPreset, ThemeLayoutArchetype, ThemeMotionLevel, ThemeTemplate } from '../types';
 
 export const STUDIO_NAME = 'YouthCreative';
 export const BUSINESS_WHATSAPP = '6281234567890';
@@ -86,11 +86,63 @@ export function deriveFeaturesFromComparisonRows(
     .map((row) => row.label.trim());
 }
 
+export const DEFAULT_PAYMENT_METHODS: SitePaymentMethodItem[] = [
+  {
+    id: 'pm-qris',
+    name: 'QRIS',
+    category: 'QRIS',
+    accountNumber: '0812 3456 7890',
+    accountHolder: 'YouthCreative Studio',
+    active: true,
+  },
+  {
+    id: 'pm-bca',
+    name: 'BCA',
+    category: 'Transfer Bank',
+    accountNumber: '5420 1889 9000',
+    accountHolder: 'YouthCreative Studio',
+    active: true,
+  },
+  {
+    id: 'pm-mandiri',
+    name: 'Mandiri',
+    category: 'Transfer Bank',
+    accountNumber: '137 001 889 9000',
+    accountHolder: 'YouthCreative Studio',
+    active: true,
+  },
+  {
+    id: 'pm-gopay',
+    name: 'GoPay',
+    category: 'E-Wallet',
+    accountNumber: '0812 3456 7890',
+    accountHolder: 'YouthCreative Studio',
+    active: true,
+  },
+  {
+    id: 'pm-dana',
+    name: 'DANA',
+    category: 'E-Wallet',
+    accountNumber: '0812 3456 7890',
+    accountHolder: 'YouthCreative Studio',
+    active: true,
+  },
+  {
+    id: 'pm-shopeepay',
+    name: 'ShopeePay',
+    category: 'E-Wallet',
+    accountNumber: '0812 3456 7890',
+    accountHolder: 'YouthCreative Studio',
+    active: true,
+  },
+];
+
 export const DEFAULT_SITE_CONTENT: SiteContent = {
   studioName: 'YouthCreative',
   navTagline: 'Digital Wedding Invitation Studio',
   whatsappNumber: '6281234567890',
   featuredInvitationSlug: 'dimas-nadia',
+  paymentMethods: DEFAULT_PAYMENT_METHODS,
   appearance: {
     bgColor: '#F8FAFC',
     altBgColor: '#EEF3FB',

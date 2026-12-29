@@ -1,3 +1,4 @@
+import type { OrderPaymentMethod } from '../lib/supabase';
 import type { PackageTier, ThemeCategory } from '../types';
 
 export interface KoreanPackageInfo {
@@ -121,6 +122,10 @@ export interface MockClientEvent {
   tokenActive: boolean;
   qrCheckinActive: boolean;
   photos: string[];
+  paymentStatus?: 'Belum Bayar' | 'DP' | 'Lunas' | 'Menunggu Verifikasi';
+  paymentMethod?: OrderPaymentMethod;
+  totalAmount?: number;
+  paidAmount?: number;
 }
 
 export interface MockOrderPipelineItem {
@@ -135,7 +140,8 @@ export interface MockOrderPipelineItem {
   amount: number;
   amountFormatted: string;
   status: 'Baru' | 'Proses' | 'Live' | 'Selesai';
-  paymentStatus: 'Lunas' | 'Pending Payment';
+  paymentStatus: 'Belum Bayar' | 'DP' | 'Lunas' | 'Pending Payment';
+  paymentMethod?: OrderPaymentMethod;
   createdAt: string;
   magicToken: string;
   tokenActive: boolean;
@@ -205,6 +211,10 @@ export const INITIAL_CLIENT_EVENT: MockClientEvent = {
   magicToken: 'sec_kintsugi_8f9a2b1c4d',
   tokenActive: true,
   qrCheckinActive: true,
+  paymentStatus: 'DP',
+  paymentMethod: 'BCA',
+  totalAmount: 229000,
+  paidAmount: 114500,
   photos: [
     'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1000&q=80',
     'https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=1000&q=80',
@@ -319,6 +329,7 @@ export const INITIAL_PIPELINE_ORDERS: MockOrderPipelineItem[] = [
     amountFormatted: 'Rp 229.000',
     status: 'Baru',
     paymentStatus: 'Lunas',
+    paymentMethod: 'BCA',
     createdAt: 'Baru saja (30 menit lalu)',
     magicToken: 'sec_tok_99182a',
     tokenActive: true,
@@ -337,6 +348,7 @@ export const INITIAL_PIPELINE_ORDERS: MockOrderPipelineItem[] = [
     amountFormatted: 'Rp 229.000',
     status: 'Live',
     paymentStatus: 'Lunas',
+    paymentMethod: 'QRIS',
     createdAt: '2 hari lalu',
     magicToken: 'sec_kintsugi_8f9a2b1c4d',
     tokenActive: true,
@@ -354,7 +366,8 @@ export const INITIAL_PIPELINE_ORDERS: MockOrderPipelineItem[] = [
     amount: 119000,
     amountFormatted: 'Rp 119.000',
     status: 'Proses',
-    paymentStatus: 'Pending Payment',
+    paymentStatus: 'DP',
+    paymentMethod: 'Mandiri',
     createdAt: '3 jam lalu',
     magicToken: 'sec_tok_bima7721',
     tokenActive: true,
@@ -372,7 +385,8 @@ export const INITIAL_PIPELINE_ORDERS: MockOrderPipelineItem[] = [
     amount: 59000,
     amountFormatted: 'Rp 59.000',
     status: 'Proses',
-    paymentStatus: 'Lunas',
+    paymentStatus: 'Belum Bayar',
+    paymentMethod: 'GoPay',
     createdAt: '1 hari lalu',
     magicToken: 'sec_tok_rian9901',
     tokenActive: true,
@@ -391,6 +405,7 @@ export const INITIAL_PIPELINE_ORDERS: MockOrderPipelineItem[] = [
     amountFormatted: 'Rp 229.000',
     status: 'Selesai',
     paymentStatus: 'Lunas',
+    paymentMethod: 'BCA',
     createdAt: '5 hari lalu',
     magicToken: 'sec_tok_fajar4421',
     tokenActive: false,

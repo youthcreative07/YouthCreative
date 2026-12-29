@@ -90,11 +90,11 @@ const MiniPhotoInput: React.FC<{
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-[10px] text-[#9ba1a6]">{label}</label>
+        <label className="text-[10px] font-medium text-[#52607D]">{label}</label>
         <button
           type="button"
           onClick={() => ref.current?.click()}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#00c4cc]/15 text-[#00c4cc] text-[9.5px] font-semibold cursor-pointer"
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] text-[#192D73] text-[9.5px] font-semibold hover:bg-[#DCE5F4]/70 cursor-pointer transition-colors"
         >
           <Upload className="w-2.5 h-2.5" /> Upload
         </button>
@@ -125,7 +125,7 @@ const MiniPhotoInput: React.FC<{
             src={value.trim()}
             alt=""
             referrerPolicy="no-referrer"
-            className="w-9 h-9 rounded-md object-cover border border-[#3a3f48] shrink-0"
+            className="w-9 h-9 rounded-md object-cover border border-[#DCE5F4] shrink-0"
           />
         )}
         <input
@@ -133,7 +133,7 @@ const MiniPhotoInput: React.FC<{
           value={value.startsWith('data:') ? '' : value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={value.startsWith('data:') ? '(Foto upload lokal)' : 'URL foto...'}
-          className="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[10.5px] text-white placeholder:text-[#6f7680] focus:outline-none focus:border-[#00c4cc]"
+          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] placeholder:text-[#52607D]/60 focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 transition-all"
         />
       </div>
     </div>
@@ -154,8 +154,8 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
 
   if (!draft) {
     return (
-      <div className="p-4 rounded-xl bg-[#26282c] border border-dashed border-[#3a3f48] text-center space-y-2">
-        <p className="text-xs text-[#aeb4bc]">
+      <div className="p-4 rounded-xl bg-white border border-dashed border-[#DCE5F4] text-center space-y-2">
+        <p className="text-xs text-[#52607D]">
           Belum ada data undangan yang dipilih. Klik tombol <strong>+ Buat dari Nol</strong> di atas untuk membuat undangan baru.
         </p>
       </div>
@@ -193,21 +193,21 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#00c4cc]">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[#192D73]">
           Data Isi Undangan
         </h3>
-        <p className="text-[10px] text-[#8f96a0] leading-snug">
+        <p className="text-[10px] text-[#52607D] leading-snug">
           Semua perubahan nama, foto, acara, dan hadiah langsung tampil di kanvas.
         </p>
       </div>
 
       {/* Choose which invitation to edit */}
       <div className="space-y-1">
-        <label className="text-[10px] text-[#aeb4bc]">Undangan Aktif</label>
+        <label className="text-[10px] font-medium text-[#52607D]">Undangan Aktif</label>
         <select
           value={draft.slug}
           onChange={(e) => onSelectInvitation(e.target.value)}
-          className="w-full px-2.5 py-1.5 rounded-lg bg-[#26282c] border border-[#353941] text-[11px] text-white focus:outline-none focus:border-[#00c4cc]"
+          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
         >
           {invitations.map((inv) => (
             <option key={inv.id} value={inv.slug}>
@@ -218,8 +218,8 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
       </div>
 
       {/* Mini copy link bar */}
-      <div className="flex items-center gap-1.5 p-2 rounded-lg bg-[#181a1f] border border-[#30343c]">
-        <span className="flex-1 text-[10px] font-mono-data text-[#00c4cc] truncate">
+      <div className="flex items-center gap-1.5 p-2 rounded-lg bg-[#EEF3FB] border border-[#DCE5F4]">
+        <span className="flex-1 text-[10px] font-mono-data text-[#192D73] truncate">
           /{draft.slug}
         </span>
         <button
@@ -232,17 +232,17 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
               window.setTimeout(() => setCopiedLink(false), 1800);
             }
           }}
-          className="p-1 rounded bg-[#26282c] hover:bg-[#333740] text-white cursor-pointer"
+          className="p-1 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-[#0F1B3D] cursor-pointer transition-colors"
           title="Salin link"
         >
-          {copiedLink ? <Check className="w-3 h-3 text-[#00c4cc]" /> : <Copy className="w-3 h-3" />}
+          {copiedLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3 text-[#52607D]" />}
         </button>
         <a
           href={`#/${draft.slug}`}
-          className="p-1 rounded bg-[#26282c] hover:bg-[#333740] text-white"
+          className="p-1 rounded-lg border border-[#DCE5F4] bg-white hover:bg-[#EEF3FB] text-[#0F1B3D] cursor-pointer transition-colors"
           title="Buka halaman undangan"
         >
-          <ExternalLink className="w-3 h-3" />
+          <ExternalLink className="w-3 h-3 text-[#52607D]" />
         </a>
       </div>
 
@@ -263,8 +263,8 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
             onClick={() => setSub(t.id)}
             className={`py-1.5 rounded-md text-[9.5px] font-medium cursor-pointer transition-colors ${
               sub === t.id
-                ? 'bg-[#00c4cc] text-[#0e1318] font-bold'
-                : 'bg-[#26282c] text-[#aeb4bc] hover:text-white'
+                ? 'yc-brand-btn text-white font-bold shadow-sm'
+                : 'bg-white text-[#52607D] border border-[#DCE5F4] hover:bg-[#EEF3FB] hover:text-[#0F1B3D]'
             }`}
           >
             {t.label}
@@ -274,9 +274,9 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
 
       {/* SUB: UMUM */}
       {sub === 'umum' && (
-        <div className="space-y-2.5 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
+        <div className="space-y-2.5 p-3 rounded-xl bg-white border border-[#DCE5F4] shadow-xs">
           <div className="space-y-1">
-            <label className="text-[10px] text-[#9ba1a6]">Slug URL Undangan</label>
+            <label className="text-[10px] font-medium text-[#52607D]">Slug URL Undangan</label>
             <input
               type="text"
               value={draft.slug}
@@ -290,13 +290,13 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                   updatedAt: new Date().toISOString(),
                 })
               }
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-xs font-mono-data text-white"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-xs font-mono-data text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
-              <label className="text-[10px] text-[#9ba1a6]">Paket</label>
+              <label className="text-[10px] font-medium text-[#52607D]">Paket</label>
               <select
                 value={draft.packageTier}
                 onChange={(e) =>
@@ -306,16 +306,16 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                     updatedAt: new Date().toISOString(),
                   })
                 }
-                className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-xs text-white"
+                className="w-full px-2 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
               >
                 <option value="Sora">Sora</option>
                 <option value="Dalkom">Dalkom</option>
                 <option value="Kintsugi">Kintsugi</option>
               </select>
             </div>
-            <label className="flex flex-col justify-between p-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] cursor-pointer">
-              <span className="text-[10px] text-[#9ba1a6]">Status</span>
-              <span className="flex items-center gap-1.5 text-xs text-white">
+            <label className="flex flex-col justify-between p-1.5 rounded-lg bg-white border border-[#DCE5F4] cursor-pointer hover:bg-[#EEF3FB]/50 transition-colors">
+              <span className="text-[10px] font-medium text-[#52607D]">Status</span>
+              <span className="flex items-center gap-1.5 text-xs text-[#0F1B3D] font-medium">
                 <input
                   type="checkbox"
                   checked={draft.isPublished}
@@ -326,7 +326,7 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                       updatedAt: new Date().toISOString(),
                     })
                   }
-                  className="accent-[#00c4cc]"
+                  className="accent-[#2352C4]"
                 />
                 {draft.isPublished ? 'Tayang' : 'Draft'}
               </span>
@@ -341,7 +341,7 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
           />
 
           <div className="space-y-1">
-            <label className="text-[10px] text-[#9ba1a6]">Kutipan / Ayat Pembuka</label>
+            <label className="text-[10px] font-medium text-[#52607D]">Kutipan / Ayat Pembuka</label>
             <textarea
               rows={3}
               value={draft.quote.text}
@@ -352,12 +352,12 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                   updatedAt: new Date().toISOString(),
                 })
               }
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white resize-none"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] resize-none focus:outline-none focus:border-[#2352C4]"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-[10px] text-[#9ba1a6]">Sumber Kutipan</label>
+            <label className="text-[10px] font-medium text-[#52607D]">Sumber Kutipan</label>
             <input
               type="text"
               value={draft.quote.source}
@@ -368,13 +368,13 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                   updatedAt: new Date().toISOString(),
                 })
               }
-              className="w-full px-2.5 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#343942]">
+          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#DCE5F4]">
             <div className="space-y-1">
-              <label className="text-[10px] text-[#9ba1a6]">Preset Musik</label>
+              <label className="text-[10px] font-medium text-[#52607D]">Preset Musik</label>
               <select
                 value={draft.music.preset}
                 onChange={(e) =>
@@ -384,7 +384,7 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                     updatedAt: new Date().toISOString(),
                   })
                 }
-                className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
+                className="w-full px-2 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
               >
                 <option value="romantic-piano">Piano Romantis</option>
                 <option value="acoustic-harp">Harpa Akustik</option>
@@ -392,7 +392,7 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-[10px] text-[#9ba1a6]">Judul Lagu</label>
+              <label className="text-[10px] font-medium text-[#52607D]">Judul Lagu</label>
               <input
                 type="text"
                 value={draft.music.title}
@@ -403,12 +403,12 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                     updatedAt: new Date().toISOString(),
                   })
                 }
-                className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
+                className="w-full px-2 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
               />
             </div>
           </div>
           <div className="space-y-1">
-            <label className="text-[10px] text-[#9ba1a6]">URL Audio Custom (MP3/WAV)</label>
+            <label className="text-[10px] font-medium text-[#52607D]">URL Audio Custom (MP3/WAV)</label>
             <input
               type="url"
               value={draft.music.customUrl ?? ''}
@@ -420,7 +420,7 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                 })
               }
               placeholder="https://example.com/lagu.mp3"
-              className="w-full px-2 py-1.5 rounded-lg bg-[#1c1d20] border border-[#353941] text-[11px] text-white placeholder:text-[#6f7680]"
+              className="w-full px-2 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] placeholder:text-[#52607D]/60 focus:outline-none focus:border-[#2352C4]"
             />
           </div>
         </div>
@@ -433,49 +433,49 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
             const person = draft[roleKey];
             const label = roleKey === 'groom' ? 'Mempelai Pria' : 'Mempelai Wanita';
             return (
-              <div key={roleKey} className="space-y-2 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#00c4cc]">{label}</p>
+              <div key={roleKey} className="space-y-2 p-3 rounded-xl bg-white border border-[#DCE5F4] shadow-xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#192D73]">{label}</p>
                 <div className="grid grid-cols-2 gap-1.5">
                   <div className="space-y-0.5">
-                    <label className="text-[9.5px] text-[#9ba1a6]">Panggilan</label>
+                    <label className="text-[9.5px] font-medium text-[#52607D]">Panggilan</label>
                     <input
                       type="text"
                       value={person.nickname}
                       onChange={(e) => updatePerson(roleKey, { nickname: e.target.value })}
-                      className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-xs text-white"
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                     />
                   </div>
                   <div className="space-y-0.5">
-                    <label className="text-[9.5px] text-[#9ba1a6]">Instagram</label>
+                    <label className="text-[9.5px] font-medium text-[#52607D]">Instagram</label>
                     <input
                       type="text"
                       value={person.instagram}
                       onChange={(e) => updatePerson(roleKey, { instagram: e.target.value })}
-                      placeholder="@nama"
-                      className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-xs text-white"
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                      placeholder="@username"
                     />
                   </div>
                 </div>
                 <div className="space-y-0.5">
-                  <label className="text-[9.5px] text-[#9ba1a6]">Nama Lengkap</label>
+                  <label className="text-[9.5px] font-medium text-[#52607D]">Nama Lengkap</label>
                   <input
                     type="text"
                     value={person.fullName}
                     onChange={(e) => updatePerson(roleKey, { fullName: e.target.value })}
-                    className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-xs text-white"
+                    className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                   />
                 </div>
                 <div className="space-y-0.5">
-                  <label className="text-[9.5px] text-[#9ba1a6]">Nama Orang Tua</label>
+                  <label className="text-[9.5px] font-medium text-[#52607D]">Info Orang Tua</label>
                   <input
                     type="text"
                     value={person.parentsLabel}
                     onChange={(e) => updatePerson(roleKey, { parentsLabel: e.target.value })}
-                    className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
+                    className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                   />
                 </div>
                 <MiniPhotoInput
-                  label={`Foto ${label}`}
+                  label="Foto Profil"
                   value={person.photoUrl}
                   onChange={(url) => updatePerson(roleKey, { photoUrl: url })}
                   onNotify={onNotify}
@@ -491,121 +491,96 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
         <div className="space-y-3">
           {(['akad', 'resepsi'] as const).map((evKey) => {
             const ev = draft[evKey];
+            const title = evKey === 'akad' ? 'Akad Nikah / Pemberkatan' : 'Resepsi Pernikahan';
             return (
-              <div key={evKey} className="space-y-2 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
-                <input
-                  type="text"
-                  value={ev.label}
-                  onChange={(e) => updateEvent(evKey, { label: e.target.value })}
-                  className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-xs font-bold text-[#00c4cc]"
-                />
+              <div key={evKey} className="space-y-2 p-3 rounded-xl bg-white border border-[#DCE5F4] shadow-xs">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#192D73]">{title}</p>
                 <div className="grid grid-cols-3 gap-1.5">
-                  <input
-                    type="date"
-                    value={ev.date}
-                    onChange={(e) => updateEvent(evKey, { date: e.target.value })}
-                    className="col-span-3 px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
-                  />
-                  <input
-                    type="time"
-                    value={ev.startTime}
-                    onChange={(e) => updateEvent(evKey, { startTime: e.target.value })}
-                    className="px-1.5 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[10.5px] text-white"
-                  />
+                  <div className="col-span-2 space-y-0.5">
+                    <label className="text-[9.5px] font-medium text-[#52607D]">Label Acara</label>
+                    <input
+                      type="text"
+                      value={ev.label}
+                      onChange={(e) => updateEvent(evKey, { label: e.target.value })}
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                    />
+                  </div>
+                  <div className="space-y-0.5">
+                    <label className="text-[9.5px] font-medium text-[#52607D]">Tanggal</label>
+                    <input
+                      type="date"
+                      value={ev.date}
+                      onChange={(e) => updateEvent(evKey, { date: e.target.value })}
+                      className="w-full px-1.5 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-0.5">
+                    <label className="text-[9.5px] font-medium text-[#52607D]">Jam Mulai</label>
+                    <input
+                      type="time"
+                      value={ev.startTime}
+                      onChange={(e) => updateEvent(evKey, { startTime: e.target.value })}
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                    />
+                  </div>
+                  <div className="space-y-0.5">
+                    <label className="text-[9.5px] font-medium text-[#52607D]">Jam Selesai</label>
+                    <input
+                      type="time"
+                      value={ev.endTime}
+                      onChange={(e) => updateEvent(evKey, { endTime: e.target.value })}
+                      className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-0.5">
+                  <label className="text-[9.5px] font-medium text-[#52607D]">Nama Gedung / Tempat</label>
                   <input
                     type="text"
-                    value={ev.endTime}
-                    onChange={(e) => updateEvent(evKey, { endTime: e.target.value })}
-                    placeholder="Selesai"
-                    className="col-span-2 px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[10.5px] text-white"
+                    value={ev.venue}
+                    onChange={(e) => updateEvent(evKey, { venue: e.target.value })}
+                    className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                    placeholder="Contoh: Ballroom Hotel Mulia"
                   />
                 </div>
-                <input
-                  type="text"
-                  value={ev.venue}
-                  onChange={(e) => updateEvent(evKey, { venue: e.target.value })}
-                  placeholder="Nama Gedung / Lokasi"
-                  className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-xs text-white"
-                />
-                <textarea
-                  rows={2}
-                  value={ev.address}
-                  onChange={(e) => updateEvent(evKey, { address: e.target.value })}
-                  placeholder="Alamat lengkap..."
-                  className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[11px] text-white resize-none"
-                />
-                <input
-                  type="text"
-                  value={ev.mapsUrl}
-                  onChange={(e) => updateEvent(evKey, { mapsUrl: e.target.value })}
-                  placeholder="Link Google Maps..."
-                  className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[10.5px] text-white"
-                />
+                <div className="space-y-0.5">
+                  <label className="text-[9.5px] font-medium text-[#52607D]">Alamat Lengkap</label>
+                  <textarea
+                    rows={2}
+                    value={ev.address}
+                    onChange={(e) => updateEvent(evKey, { address: e.target.value })}
+                    className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] resize-none focus:outline-none focus:border-[#2352C4]"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <label className="text-[9.5px] font-medium text-[#52607D]">Link Google Maps</label>
+                  <input
+                    type="url"
+                    value={ev.mapsUrl}
+                    onChange={(e) => updateEvent(evKey, { mapsUrl: e.target.value })}
+                    className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                  />
+                </div>
               </div>
             );
           })}
         </div>
       )}
 
-      {/* SUB: GALERI & KISAH CINTA */}
+      {/* SUB: GALERI */}
       {sub === 'galeri' && (
-        <div className="space-y-3">
-          <div className="space-y-2 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#00c4cc]">
-                Foto Galeri ({draft.galleryPhotos.length})
-              </p>
-              <button
-                type="button"
-                onClick={() => galleryUploadRef.current?.click()}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#00c4cc]/15 text-[#00c4cc] text-[10px] font-semibold cursor-pointer"
-              >
-                <Upload className="w-3 h-3" /> Upload
-              </button>
-            </div>
-            <input
-              ref={galleryUploadRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                const files = e.target.files ? Array.from(e.target.files) : [];
-                if (files.length > 0) {
-                  const urls: string[] = [];
-                  let done = 0;
-                  files.forEach((f) => {
-                    readLocalImg(
-                      f,
-                      (url) => {
-                        urls.push(url);
-                        done += 1;
-                        if (done === files.length) {
-                          onChange({
-                            ...draft,
-                            galleryPhotos: [...draft.galleryPhotos, ...urls],
-                            updatedAt: new Date().toISOString(),
-                          });
-                          onNotify(`${urls.length} foto ditambahkan ke galeri.`);
-                        }
-                      },
-                      (err) => {
-                        done += 1;
-                        onNotify(err);
-                      }
-                    );
-                  });
-                }
-                e.target.value = '';
-              }}
-            />
-            <div className="flex gap-1.5">
+        <div className="space-y-3 p-3 rounded-xl bg-white border border-[#DCE5F4] shadow-xs">
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-[#52607D]">Tambah Foto Galeri</label>
+            <div className="flex gap-2">
               <input
-                type="text"
+                type="url"
                 value={newGalleryUrl}
                 onChange={(e) => setNewGalleryUrl(e.target.value)}
-                placeholder="Tambah via URL foto..."
-                className="flex-1 min-w-0 px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[10.5px] text-white"
+                placeholder="https://... (URL foto)"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-[#DCE5F4] text-[10.5px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
               />
               <button
                 type="button"
@@ -617,28 +592,64 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
                     updatedAt: new Date().toISOString(),
                   });
                   setNewGalleryUrl('');
+                  onNotify('Foto galeri ditambahkan.');
                 }}
-                className="px-2.5 py-1 rounded bg-[#00c4cc] text-[#0e1318] text-[10px] font-bold cursor-pointer"
+                className="px-3 py-1 rounded-lg yc-brand-btn text-white text-[10px] font-bold cursor-pointer shadow-xs hover:opacity-95"
               >
-                <Plus className="w-3 h-3" />
+                Tambah
               </button>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 pt-1">
-              {draft.galleryPhotos.map((url, idx) => (
-                <div key={idx} className="relative aspect-square rounded-lg overflow-hidden border border-[#3a3f48] group">
-                  {url?.trim() && (
-                    <img src={url.trim()} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                  )}
+            <div className="pt-1 flex gap-2">
+              <button
+                type="button"
+                onClick={() => galleryUploadRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] text-[#192D73] text-[10px] font-semibold hover:bg-[#DCE5F4]/70 cursor-pointer transition-colors"
+              >
+                <Upload className="w-3 h-3" /> Upload dari Perangkat
+              </button>
+              <input
+                ref={galleryUploadRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    readLocalImg(
+                      f,
+                      (url) => {
+                        onChange({
+                          ...draft,
+                          galleryPhotos: [...draft.galleryPhotos, url],
+                          updatedAt: new Date().toISOString(),
+                        });
+                        onNotify('Foto galeri berhasil diunggah.');
+                      },
+                      onNotify
+                    );
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#DCE5F4]">
+            <label className="text-[10px] font-medium text-[#52607D]">
+              Daftar Foto ({draft.galleryPhotos.length})
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {draft.galleryPhotos.map((photo, idx) => (
+                <div key={idx} className="group relative aspect-square rounded-lg overflow-hidden border border-[#DCE5F4] bg-[#EEF3FB]">
+                  <img src={photo} alt="" className="w-full h-full object-cover" />
                   <button
                     type="button"
-                    onClick={() =>
-                      onChange({
-                        ...draft,
-                        galleryPhotos: draft.galleryPhotos.filter((_, i) => i !== idx),
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="absolute top-1 right-1 p-1 rounded bg-black/70 text-rose-300 opacity-0 group-hover:opacity-100 cursor-pointer"
+                    onClick={() => {
+                      const next = draft.galleryPhotos.filter((_, i) => i !== idx);
+                      onChange({ ...draft, galleryPhotos: next, updatedAt: new Date().toISOString() });
+                      onNotify('Foto galeri dihapus.');
+                    }}
+                    className="absolute top-1 right-1 p-1 rounded bg-[#0F1B3D]/80 hover:bg-rose-600 text-white opacity-0 group-hover:opacity-100 cursor-pointer transition-opacity"
                     title="Hapus foto"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -647,181 +658,119 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
               ))}
             </div>
           </div>
-
-          <div className="space-y-2 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#00c4cc]">
-                Kisah Cinta ({draft.loveStory.length})
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  onChange({
-                    ...draft,
-                    loveStory: [
-                      ...draft.loveStory,
-                      { id: `story-${Date.now()}`, year: '2025', title: 'Momen Baru', story: '' },
-                    ],
-                    updatedAt: new Date().toISOString(),
-                  })
-                }
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#00c4cc]/15 text-[#00c4cc] text-[10px] font-semibold cursor-pointer"
-              >
-                <Plus className="w-3 h-3" /> Tambah
-              </button>
-            </div>
-            {draft.loveStory.map((story, idx) => (
-              <div key={story.id} className="space-y-1.5 p-2 rounded-lg bg-[#1c1d20] border border-[#353941]">
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={story.year}
-                    onChange={(e) => updateStory(idx, { year: e.target.value })}
-                    className="w-14 px-1.5 py-1 rounded bg-[#26282c] text-[10.5px] font-mono-data text-[#00c4cc]"
-                  />
-                  <input
-                    type="text"
-                    value={story.title}
-                    onChange={(e) => updateStory(idx, { title: e.target.value })}
-                    className="flex-1 min-w-0 px-2 py-1 rounded bg-[#26282c] text-[11px] text-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({
-                        ...draft,
-                        loveStory: draft.loveStory.filter((_, i) => i !== idx),
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="p-1 text-rose-300 cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-                <textarea
-                  rows={2}
-                  value={story.story}
-                  onChange={(e) => updateStory(idx, { story: e.target.value })}
-                  placeholder="Ceritakan singkat momen ini..."
-                  className="w-full px-2 py-1 rounded bg-[#26282c] text-[10.5px] text-white resize-none"
-                />
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
       {/* SUB: HADIAH */}
       {sub === 'hadiah' && (
         <div className="space-y-3">
-          <div className="space-y-2 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
+          <div className="space-y-2 p-3 rounded-xl bg-white border border-[#DCE5F4] shadow-xs">
             <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#00c4cc]">
-                Rekening Bank ({draft.bankAccounts.length})
-              </p>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#192D73]">Rekening Bank</p>
               <button
                 type="button"
-                onClick={() =>
-                  onChange({
-                    ...draft,
-                    bankAccounts: [
-                      ...draft.bankAccounts,
-                      { id: `bank-${Date.now()}`, bankName: 'BCA', accountNumber: '', accountHolder: '' },
-                    ],
-                    updatedAt: new Date().toISOString(),
-                  })
-                }
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#00c4cc]/15 text-[#00c4cc] text-[10px] font-semibold cursor-pointer"
+                onClick={() => {
+                  const next = [
+                    ...draft.bankAccounts,
+                    { id: `bank-${Date.now()}`, bankName: 'BCA', accountNumber: '', accountHolder: '' },
+                  ];
+                  onChange({ ...draft, bankAccounts: next, updatedAt: new Date().toISOString() });
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[#2352C4]/30 bg-[#EEF3FB] text-[#192D73] text-[10px] font-semibold hover:bg-[#DCE5F4]/70 cursor-pointer transition-colors"
               >
-                <Plus className="w-3 h-3" /> Tambah
+                <Plus className="w-3 h-3" /> Tambah Bank
               </button>
             </div>
             {draft.bankAccounts.map((b, idx) => (
-              <div key={b.id} className="space-y-1.5 p-2 rounded-lg bg-[#1c1d20] border border-[#353941]">
-                <div className="flex items-center gap-1.5">
+              <div key={b.id || idx} className="space-y-1.5 p-2.5 rounded-lg bg-[#EEF3FB]/50 border border-[#DCE5F4]">
+                <div className="flex items-center justify-between">
                   <input
                     type="text"
                     value={b.bankName}
                     onChange={(e) => updateBank(idx, { bankName: e.target.value })}
-                    placeholder="BCA / Mandiri"
-                    className="w-24 px-2 py-1 rounded bg-[#26282c] text-[11px] text-white"
+                    className="w-16 px-1.5 py-1 rounded bg-white border border-[#DCE5F4] text-[10.5px] font-mono-data text-[#192D73] focus:outline-none focus:border-[#2352C4]"
+                    placeholder="BCA"
                   />
+                  {draft.bankAccounts.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = draft.bankAccounts.filter((_, i) => i !== idx);
+                        onChange({ ...draft, bankAccounts: next, updatedAt: new Date().toISOString() });
+                      }}
+                      className="p-1 text-rose-600 hover:text-rose-800 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-2">
                   <input
                     type="text"
                     value={b.accountNumber}
                     onChange={(e) => updateBank(idx, { accountNumber: e.target.value })}
-                    placeholder="No. Rekening"
-                    className="flex-1 min-w-0 px-2 py-1 rounded bg-[#26282c] text-[11px] font-mono-data text-white"
+                    placeholder="Nomor Rekening"
+                    className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                   />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({
-                        ...draft,
-                        bankAccounts: draft.bankAccounts.filter((_, i) => i !== idx),
-                        updatedAt: new Date().toISOString(),
-                      })
-                    }
-                    className="p-1 text-rose-300 cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
+                  <input
+                    type="text"
+                    value={b.accountHolder}
+                    onChange={(e) => updateBank(idx, { accountHolder: e.target.value })}
+                    placeholder="Atas Nama"
+                    className="flex-1 min-w-0 px-2 py-1 rounded bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+                  />
                 </div>
-                <input
-                  type="text"
-                  value={b.accountHolder}
-                  onChange={(e) => updateBank(idx, { accountHolder: e.target.value })}
-                  placeholder="Atas Nama"
-                  className="w-full px-2 py-1 rounded bg-[#26282c] text-[11px] text-white"
-                />
               </div>
             ))}
           </div>
 
-          <div className="space-y-1.5 p-2.5 rounded-xl bg-[#26282c] border border-[#353941]">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#00c4cc]">
-              Alamat Kirim Kado Fisik
-            </p>
-            <input
-              type="text"
-              value={draft.giftAddress.recipient}
-              onChange={(e) =>
-                onChange({
-                  ...draft,
-                  giftAddress: { ...draft.giftAddress, recipient: e.target.value },
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              placeholder="Nama Penerima"
-              className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
-            />
-            <input
-              type="text"
-              value={draft.giftAddress.phone}
-              onChange={(e) =>
-                onChange({
-                  ...draft,
-                  giftAddress: { ...draft.giftAddress, phone: e.target.value },
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              placeholder="Nomor Telepon"
-              className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[11px] text-white"
-            />
-            <textarea
-              rows={2}
-              value={draft.giftAddress.address}
-              onChange={(e) =>
-                onChange({
-                  ...draft,
-                  giftAddress: { ...draft.giftAddress, address: e.target.value },
-                  updatedAt: new Date().toISOString(),
-                })
-              }
-              placeholder="Alamat pengiriman..."
-              className="w-full px-2 py-1 rounded bg-[#1c1d20] border border-[#353941] text-[11px] text-white resize-none"
-            />
+          <div className="space-y-2 p-3 rounded-xl bg-white border border-[#DCE5F4] shadow-xs">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#192D73]">Alamat Kado Fisik</p>
+            <div className="space-y-1">
+              <label className="text-[9.5px] font-medium text-[#52607D]">Nama Penerima</label>
+              <input
+                type="text"
+                value={draft.giftAddress.recipient}
+                onChange={(e) =>
+                  onChange({
+                    ...draft,
+                    giftAddress: { ...draft.giftAddress, recipient: e.target.value },
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[9.5px] font-medium text-[#52607D]">Nomor Telepon Penerima</label>
+              <input
+                type="text"
+                value={draft.giftAddress.phone}
+                onChange={(e) =>
+                  onChange({
+                    ...draft,
+                    giftAddress: { ...draft.giftAddress, phone: e.target.value },
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[9.5px] font-medium text-[#52607D]">Alamat Lengkap</label>
+              <textarea
+                rows={2}
+                value={draft.giftAddress.address}
+                onChange={(e) =>
+                  onChange({
+                    ...draft,
+                    giftAddress: { ...draft.giftAddress, address: e.target.value },
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="w-full px-2 py-1 rounded-lg bg-white border border-[#DCE5F4] text-[11px] text-[#0F1B3D] resize-none focus:outline-none focus:border-[#2352C4]"
+              />
+            </div>
           </div>
         </div>
       )}
