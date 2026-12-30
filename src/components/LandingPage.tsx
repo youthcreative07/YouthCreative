@@ -26,7 +26,60 @@ import {
   resolveThemeInvitation,
   ThemeMockupSpread,
 } from './ThemeMockupSpread';
+import { getThemeTierKey } from './themes/themeRegistry';
 import { PublicHero3DBackdrop, Theme3DTiltCard } from './themes/ThemeMotion3D';
+
+interface ThemeTierCardStyle {
+  cardBorder: string;
+  cardShadow: string;
+  cardHoverBorder: string;
+  cardHoverShadow: string;
+  cardHoverRing: string;
+  badgeBg: string;
+  badgeText: string;
+  badgeBorder: string;
+  orderBtnClasses: string;
+  previewBtnClasses: string;
+}
+
+const THEME_TIER_STYLES: Record<'sora' | 'dalkom' | 'kintsugi', ThemeTierCardStyle> = {
+  sora: {
+    cardBorder: 'border-[#D8E2F0]',
+    cardShadow: 'shadow-[0_8px_24px_-6px_rgba(25,45,115,0.07)]',
+    cardHoverBorder: 'hover:border-[#6B97E0]',
+    cardHoverShadow: 'hover:shadow-[0_20px_42px_-10px_rgba(35,82,196,0.18)]',
+    cardHoverRing: 'hover:ring-2 hover:ring-[#3B82F6]/20',
+    badgeBg: 'bg-[#EEF4FD]',
+    badgeText: 'text-[#1E4D9C]',
+    badgeBorder: 'border-[#CADBFA]',
+    orderBtnClasses: 'yc-brand-btn text-white',
+    previewBtnClasses: 'border-[#DCE5F4] bg-white text-[#0F1B3D] hover:bg-[#EEF4FD] hover:border-[#6B97E0]/50',
+  },
+  dalkom: {
+    cardBorder: 'border-[#E8DDD1]',
+    cardShadow: 'shadow-[0_8px_24px_-6px_rgba(82,48,32,0.08)]',
+    cardHoverBorder: 'hover:border-[#B86B49]',
+    cardHoverShadow: 'hover:shadow-[0_20px_42px_-10px_rgba(128,68,44,0.18)]',
+    cardHoverRing: 'hover:ring-2 hover:ring-[#B86B49]/20',
+    badgeBg: 'bg-[#FAF2EC]',
+    badgeText: 'text-[#8F3E22]',
+    badgeBorder: 'border-[#E8CDBF]',
+    orderBtnClasses: 'bg-gradient-to-r from-[#9D4329] to-[#BA5A3D] text-white hover:brightness-105 shadow-[0_2px_8px_rgba(157,67,41,0.22)]',
+    previewBtnClasses: 'border-[#E8DDD1] bg-white text-[#361F17] hover:bg-[#FAF2EC] hover:border-[#B86B49]/50',
+  },
+  kintsugi: {
+    cardBorder: 'border-[#D4AF37]/45',
+    cardShadow: 'shadow-[0_8px_26px_-6px_rgba(20,16,8,0.12),0_0_12px_-4px_rgba(212,175,55,0.12)]',
+    cardHoverBorder: 'hover:border-[#D4AF37]',
+    cardHoverShadow: 'hover:shadow-[0_22px_44px_-10px_rgba(20,16,8,0.22),0_0_24px_-2px_rgba(212,175,55,0.30)]',
+    cardHoverRing: 'hover:ring-2 hover:ring-[#D4AF37]/35',
+    badgeBg: 'bg-[#FAF6EC]',
+    badgeText: 'text-[#7A5B18]',
+    badgeBorder: 'border-[#DFC379]',
+    orderBtnClasses: 'bg-gradient-to-r from-[#241C10] via-[#1A140B] to-[#120E08] text-[#FCE7A6] border border-[#D4AF37]/65 hover:border-[#D4AF37] shadow-[0_2px_10px_rgba(0,0,0,0.35)]',
+    previewBtnClasses: 'border-[#DFC379]/70 bg-white text-[#2B2010] hover:bg-[#FAF6EC] hover:border-[#D4AF37]',
+  },
+};
 
 interface LandingPageProps {
   siteContent: SiteContent;
@@ -649,7 +702,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 lg:gap-6 items-stretch">
               {filteredThemes.map((theme, idx) => {
                 const isSelected = Boolean(selectedThemeName && selectedThemeName === theme.name);
                 const themePricing = resolveThemePricing(theme, siteContent.pricing);
@@ -658,6 +711,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   (themePricing.hasPromo
                     ? `Promo ${themePricing.discountPercent}%`
                     : siteContent.catalog.defaultBadgeLabel ?? 'Baru');
+
+                const tierKey = getThemeTierKey(theme);
+                const isJawa =
+                  theme.id?.includes('jawa') ||
+                  theme.regionLabel?.toLowerCase().includes('jawa') ||
+                  theme.name?.toLowerCase().includes('pendopo') ||
+                  theme.name?.toLowerCase().includes('joglo') ||
+                  theme.name?.toLowerCase().includes('keraton') ||
+                  theme.adatRegion === 'jawa';
+
+                const tierStyle = THEME_TIER_STYLES[tierKey];
+                const tierDisplayName =
+                  theme.category || (tierKey === 'kintsugi' ? 'Kintsugi' : tierKey === 'dalkom' ? 'Dalkom' : 'Sora');
+
                 return (
                   <ScrollReveal
                     key={theme.id}
@@ -666,8 +733,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     duration={820}
                     distance={48}
                     bidirectional
+                    className="h-full"
                   >
-                    <article className="flex flex-col gap-2 w-full">
+                    <article
+                      className={`group flex flex-col justify-between w-full h-full rounded-2xl bg-white p-3 sm:p-3.5 transition-all duration-300 ease-out border ${
+                        isSelected
+                          ? 'border-[#2352C4] ring-2 ring-[#2352C4]/30 shadow-[0_16px_36px_-8px_rgba(25,45,115,0.25)]'
+                          : `${tierStyle.cardBorder} ${tierStyle.cardShadow} ${tierStyle.cardHoverBorder} ${tierStyle.cardHoverShadow} ${tierStyle.cardHoverRing}`
+                      }`}
+                    >
+                      {/* Top: 3D Mockup Stage */}
                       <ThemeMockupSpread
                         theme={theme}
                         invitation={resolveThemeInvitation(theme, invitations)}
@@ -680,38 +755,55 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         }}
                       />
 
-                      <div className="flex items-center justify-between gap-3 px-0.5 pt-1">
-                        <div className="min-w-0">
-                          <h3 className="font-display text-lg font-medium tracking-[-0.01em] text-[#0F1B3D] truncate">
+                      {/* Bottom: Structured Info & Fixed-Size Action Row */}
+                      <div className="flex flex-col gap-2 pt-3">
+                        {/* Line 1: Title & Badges */}
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <h3 className="font-display text-base sm:text-lg font-semibold tracking-[-0.01em] text-[#0F1B3D] truncate">
                             {theme.name}
                           </h3>
-                          <p className="text-xs text-[#52607D] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 tabular-nums">
-                            <span>{theme.regionLabel ?? theme.category}</span>
-                            <span aria-hidden="true">·</span>
-                            {themePricing.hasPromo && (
-                              <span className="line-through text-[#52607D]/65 text-[11px]">
-                                {formatRupiah(themePricing.basic.normalPrice)}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isJawa && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#8F5E34]/10 text-[#6F4624] border border-[#8F5E34]/25">
+                                Adat Jawa
                               </span>
                             )}
-                            <span className="font-semibold text-[#192D73]">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold border ${tierStyle.badgeBg} ${tierStyle.badgeText} ${tierStyle.badgeBorder}`}
+                            >
+                              {tierDisplayName}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Line 2: Pricing details (Single-line, robust, no wrapping collision) */}
+                        <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                          <div className="flex items-baseline gap-1.5 min-w-0">
+                            <span className="font-bold text-sm sm:text-base text-[#192D73]">
                               {formatRupiah(themePricing.basic.finalPrice)}
                             </span>
                             {themePricing.hasPromo && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#EEF3FB] text-[#2352C4] text-[10px] font-semibold">
-                                -{themePricing.discountPercent}%
+                              <span className="line-through text-[#52607D]/65 text-[11px] sm:text-xs">
+                                {formatRupiah(themePricing.basic.normalPrice)}
                               </span>
                             )}
-                          </p>
+                          </div>
+                          {themePricing.hasPromo && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200/60 shrink-0">
+                              Hemat {themePricing.discountPercent}%
+                            </span>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Line 3: Symmetrical, uniformly-sized Action Buttons */}
+                        <div className="grid grid-cols-2 gap-2 pt-1">
                           <button
                             type="button"
                             onClick={() => {
                               onSelectThemeName(theme.name);
                               onOpenPreview(theme);
                             }}
-                            className="inline-flex items-center justify-center px-3 py-1.5 rounded-lg border border-[#DCE5F4] bg-white text-[#0F1B3D] text-xs font-medium hover:bg-[#EEF3FB] hover:border-[#2352C4]/40 transition-all duration-200 whitespace-nowrap cursor-pointer"
+                            className={`h-9 w-full inline-flex items-center justify-center rounded-lg border text-xs font-medium transition-all duration-200 whitespace-nowrap cursor-pointer shadow-sm ${tierStyle.previewBtnClasses}`}
                             title={`Live Preview tema ${theme.name}`}
                           >
                             {siteContent.catalog.previewButtonLabel || 'Preview'}
@@ -724,7 +816,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                               setOrderModalPackage(defaultPackageName);
                               setOrderModalOpen(true);
                             }}
-                            className="inline-flex items-center justify-center px-3.5 py-1.5 rounded-lg yc-brand-btn text-xs font-medium whitespace-nowrap cursor-pointer"
+                            className={`h-9 w-full inline-flex items-center justify-center rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer shadow-sm transition-all duration-200 ${tierStyle.orderBtnClasses}`}
                           >
                             {siteContent.catalog.orderButtonLabel || 'Pesan Tema'}
                           </button>

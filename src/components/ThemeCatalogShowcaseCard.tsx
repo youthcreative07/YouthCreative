@@ -114,7 +114,7 @@ const CATALOG_THEME_SPECS: Record<string, CatalogThemeSpec> = {
     accent: '#2E5390',
     accentText: '#2E5390',
     mutedColor: '#445978',
-    photoShape: 'rounded',
+    photoShape: 'arch',
     cardBg: 'linear-gradient(150deg, rgba(255,255,255,0.9) 0%, rgba(232,242,253,0.86) 100%)',
     cardBorder: 'rgba(143,178,228,0.52)',
     backingBg: 'linear-gradient(135deg, #CBE0F9 0%, #9FC0EE 100%)',
@@ -192,7 +192,7 @@ const CATALOG_THEME_SPECS: Record<string, CatalogThemeSpec> = {
     accent: '#B25236',
     accentText: '#9D4329',
     mutedColor: '#6D4E42',
-    photoShape: 'polaroid',
+    photoShape: 'arch',
     cardBg: 'linear-gradient(155deg, rgba(255,252,248,0.96) 0%, rgba(246,232,220,0.95) 100%)',
     cardBorder: 'rgba(186,94,67,0.4)',
     backingBg: 'linear-gradient(135deg, #E3B99D 0%, #CC9272 100%)',
@@ -614,27 +614,15 @@ export const ThemeCatalogShowcaseCard: React.FC<{
             >
               <div
                 aria-hidden="true"
-                className={`absolute inset-0 border ${
-                  spec.photoShape === 'arch'
-                    ? 'rounded-t-full rounded-b-[4px]'
-                    : spec.photoShape === 'polaroid'
-                      ? 'rounded-lg'
-                      : 'rounded-xl'
-                }`}
+                className="absolute inset-0 border rounded-t-full rounded-b-[4px]"
                 style={{
                   background: spec.backingBg,
                   borderColor: spec.backingBorder,
-                  transform: 'translate3d(3px, 3px, 0) rotate(3deg)',
+                  transform: 'translate3d(3px, 3px, 0) rotate(2.5deg)',
                 }}
               />
               <div
-                className={`relative overflow-hidden border p-[2.5px] shadow-md ${
-                  spec.photoShape === 'arch'
-                    ? 'aspect-[3/4] rounded-t-full rounded-b-[4px]'
-                    : spec.photoShape === 'polaroid'
-                      ? 'aspect-[4/3] rounded-lg -rotate-2 pb-2'
-                      : 'aspect-square rounded-xl'
-                }`}
+                className="relative overflow-hidden border p-[2.5px] shadow-md aspect-[3/4] rounded-t-full rounded-b-[4px]"
                 style={{
                   backgroundColor: spec.isDark ? '#141315' : '#FFFDF9',
                   borderColor: spec.accent,
@@ -643,13 +631,7 @@ export const ThemeCatalogShowcaseCard: React.FC<{
                 <ResilientImage
                   src={heroPhoto}
                   alt={displayCouple}
-                  className={`w-full h-full object-cover object-top ${
-                    spec.photoShape === 'arch'
-                      ? 'rounded-t-full rounded-b-[2px]'
-                      : spec.photoShape === 'polaroid'
-                        ? 'rounded-[4px]'
-                        : 'rounded-[8px]'
-                  }`}
+                  className="w-full h-full object-cover object-top rounded-t-full rounded-b-[2px]"
                 />
               </div>
               {/* Embossed Wax Seal Stamp on Cover */}
@@ -859,12 +841,12 @@ export const ThemeCatalogShowcaseCard: React.FC<{
           </div>
         </div>
 
-        {/* 3. FLOATING 3D METALLIC PRIVILEGE BANK CARD (Foreground Anchor!) */}
+        {/* 3. FLOATING 3D METALLIC PRIVILEGE BANK CARD (Foreground Anchor on all 9 cards!) */}
         <div
-          className={`hidden sm:block pointer-events-none absolute z-30 rounded-[10px] border p-2 transition-transform duration-500 ease-out group-hover:-translate-y-1.5 group-hover:scale-[1.04] yc-foil-sheen ${
+          className={`pointer-events-none absolute z-30 rounded-[8px] sm:rounded-[10px] border p-1.5 sm:p-2 transition-transform duration-500 ease-out group-hover:-translate-y-1.5 group-hover:scale-[1.04] yc-foil-sheen ${
             heroMode
               ? 'bottom-[15%] left-[5%] w-[124px] lg:w-[144px] -rotate-[7deg]'
-              : 'bottom-[9%] right-[3%] w-[98px] rotate-[6deg]'
+              : 'bottom-[7%] right-[2.5%] sm:bottom-[8%] sm:right-[3%] w-[84px] sm:w-[98px] rotate-[5.5deg]'
           }`}
           style={{
             background: metal.bg,
@@ -873,16 +855,16 @@ export const ThemeCatalogShowcaseCard: React.FC<{
             transform: 'translateZ(34px)',
           }}
         >
-          <div className="flex items-center justify-between gap-1 mb-1.5">
+          <div className="flex items-center justify-between gap-1 mb-1 sm:mb-1.5">
             <span
-              className="text-[5.5px] font-bold uppercase tracking-[0.14em] truncate"
+              className="text-[4.8px] sm:text-[5.5px] font-bold uppercase tracking-[0.14em] truncate"
               style={{ color: metal.accent }}
             >
               {displayBank}
             </span>
             <span
               aria-hidden="true"
-              className="w-4 h-[11px] rounded-[2px] border relative overflow-hidden shrink-0"
+              className="w-3.5 sm:w-4 h-[9px] sm:h-[11px] rounded-[2px] border relative overflow-hidden shrink-0"
               style={{ background: metal.chip, borderColor: metal.chipLine }}
             >
               <span className="absolute inset-x-0 top-1/2 h-px" style={{ backgroundColor: metal.chipLine, opacity: 0.55 }} />
@@ -890,30 +872,17 @@ export const ThemeCatalogShowcaseCard: React.FC<{
             </span>
           </div>
           <p
-            className="font-mono-data text-[6px] font-bold tracking-[0.08em] tabular-nums truncate"
+            className="font-mono-data text-[5.2px] sm:text-[6px] font-bold tracking-[0.08em] tabular-nums truncate"
             style={{ color: metal.text }}
           >
             {displayAccount}
           </p>
           <p
-            className="text-[4.8px] uppercase tracking-[0.1em] truncate mt-0.5"
+            className="text-[4.2px] sm:text-[4.8px] uppercase tracking-[0.1em] truncate mt-0.5"
             style={{ color: metal.muted }}
           >
             Digital Gift Card
           </p>
-        </div>
-
-        {/* Mobile compact floating wax seal accent on bottom-right corner */}
-        <div
-          className="sm:hidden pointer-events-none absolute bottom-2 right-2 z-30 scale-[0.7]"
-          style={{ transform: 'translateZ(30px) scale(0.7)' }}
-        >
-          <EmbossedWaxSeal
-            initials={initials}
-            variant={spec.waxVariant}
-            size="sm"
-            fontFamily={spec.displayFont}
-          />
         </div>
       </div>
     </div>

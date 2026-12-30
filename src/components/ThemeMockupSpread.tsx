@@ -170,10 +170,10 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         aria-label={`Lihat contoh tema ${theme.name}`}
-        className={`group relative block w-full aspect-[4/3] rounded-2xl overflow-hidden text-left cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] theme-card-shimmer ${
+        className={`group relative block w-full aspect-[4/3] rounded-xl overflow-hidden text-left cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2352C4] theme-card-shimmer ${
           isActive
-            ? 'border border-[#2352C4]/55 ring-1 ring-[#2352C4]/25 shadow-[0_14px_34px_-6px_rgba(25,45,115,0.22)]'
-            : 'border border-[#DCE5F4] shadow-[0_8px_26px_-6px_rgba(25,45,115,0.12)] hover:border-[#2352C4]/45 hover:shadow-[0_26px_48px_-14px_rgba(25,45,115,0.26)] hover:ring-1 hover:ring-[#2352C4]/30'
+            ? 'border border-[#2352C4]/55 ring-1 ring-[#2352C4]/25 shadow-[0_10px_24px_-6px_rgba(25,45,115,0.22)]'
+            : 'border border-black/8 shadow-[0_4px_16px_-4px_rgba(25,45,115,0.08)]'
         }`}
         style={{
           backgroundColor: theme.palette.bg || '#D6CFC7',
@@ -235,16 +235,19 @@ export const ThemeMockupSpread: React.FC<ThemeMockupSpreadProps> = ({
         {/* Crisp top-left corner badge lifted in 3D */}
         {effectiveBadge && (
           <span
-            className="pointer-events-none absolute top-3.5 left-3.5 z-20 inline-flex items-center px-2.5 py-1 rounded-md bg-white/92 backdrop-blur-md border border-[#DCE5F4] text-[#0F1B3D] text-[11px] font-medium leading-none shadow-[0_6px_14px_-4px_rgba(25,45,115,0.22)]"
+            className="pointer-events-none absolute top-3 left-3 sm:top-3.5 sm:left-3.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0F1B3D]/95 text-white text-[11px] font-semibold leading-none shadow-[0_6px_16px_rgba(15,27,61,0.35)] border border-white/20 backdrop-blur-md"
             style={{ transform: 'translateZ(26px)' }}
           >
-            {effectiveBadge}
+            {effectiveBadge.includes('%') && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+            )}
+            <span>{effectiveBadge}</span>
           </span>
         )}
 
         {/* Centered quick action badge lifted in 3D on hover/focus */}
         <span
-          className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-medium leading-none border border-[#DCE5F4] shadow-[0_12px_24px_-6px_rgba(25,45,115,0.28)] whitespace-nowrap transition-all duration-300 ease-out opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0"
+          className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white/95 backdrop-blur-md text-[#0F1B3D] text-xs font-semibold leading-none border border-[#DCE5F4] shadow-[0_12px_24px_-6px_rgba(25,45,115,0.28)] whitespace-nowrap transition-all duration-300 ease-out opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-visible:opacity-100 group-focus-visible:translate-y-0"
           style={{ transform: 'translateZ(30px)' }}
         >
           <Eye className="w-3.5 h-3.5 text-[#2352C4] shrink-0" />
