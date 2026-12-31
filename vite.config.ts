@@ -32,10 +32,22 @@ export default defineConfig(() => {
         },
       },
     ],
-    // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
-    // with HMR disabled cannot split React across mismatched .vite/deps hashes.
+    // Pre-bundle runtime libraries at boot so lazy discovery
+    // with HMR disabled cannot split dependencies across mismatched .vite/deps hashes.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+      include: [
+        'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        '@supabase/supabase-js',
+        'qrcode',
+        'jsqr',
+        'three',
+        'three/examples/jsm/environments/RoomEnvironment.js',
+      ],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
@@ -44,8 +56,9 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // Disable HMR websocket in preview environment to prevent connection errors
+      // Disable HMR and WebSocket server in preview environment to prevent connection errors and port 24678 conflicts
       hmr: false,
+      ws: false as const,
       watch: null,
     },
     build: {
@@ -55,8 +68,11 @@ export default defineConfig(() => {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/three/')) return 'vendor-three';
             if (id.includes('/@supabase/')) return 'vendor-supabase';
-            if (id.includes('/lucide-react/')) return 'vendor-icons';
-            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+            if (
+              id.includes('/react/') ||
+              id.includes('/react-dom/') ||
+              id.includes('/scheduler/')
+            ) {
               return 'vendor-react';
             }
             return undefined;

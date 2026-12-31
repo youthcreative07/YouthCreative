@@ -2,15 +2,15 @@ import type React from 'react';
 import type { ThemeTemplate } from '../../types';
 import type { CoreThemeId, ThemeComponentProps, ThemeTierKey } from './types';
 
-import themeModernMinimalisImg from '../../assets/images/theme_modern_minimalis_1798258785907.jpg';
-import heroWeddingEditorialImg from '../../assets/images/hero_wedding_editorial_1798258785698.jpg';
-import themeSageLinenImg from '../../assets/images/theme_sage_linen_1798258787217.jpg';
-import coupleRingsStoryImg from '../../assets/images/couple_rings_story_1798258789299.jpg';
-import themeDarkLuxuryImg from '../../assets/images/theme_dark_luxury_1798258784885.jpg';
-import invCoverFloralImg from '../../assets/images/inv_cover_floral_1798303531713.jpg';
-import jawaSoraTexImg from '../../assets/images/jawa_sora_tex_1798545802223.jpg';
-import jawaDalkomTexImg from '../../assets/images/jawa_dalkom_tex_1798545802964.jpg';
-import jawaKintsugiTexImg from '../../assets/images/jawa_kintsugi_tex_1798545802542.jpg';
+const themeModernMinimalisImg = '/src/assets/images/theme_modern_minimalis_1798258785907.jpg';
+const heroWeddingEditorialImg = '/src/assets/images/hero_wedding_editorial_1798258785698.jpg';
+const themeSageLinenImg = '/src/assets/images/theme_sage_linen_1798258787217.jpg';
+const coupleRingsStoryImg = '/src/assets/images/couple_rings_story_1798258789299.jpg';
+const themeDarkLuxuryImg = '/src/assets/images/theme_dark_luxury_1798258784885.jpg';
+const invCoverFloralImg = '/src/assets/images/inv_cover_floral_1798303531713.jpg';
+const jawaSoraTexImg = '/src/assets/images/jawa_sora_tex_1798545802223.jpg';
+const jawaDalkomTexImg = '/src/assets/images/jawa_dalkom_tex_1798545802964.jpg';
+const jawaKintsugiTexImg = '/src/assets/images/jawa_kintsugi_tex_1798545802542.jpg';
 
 export const CORE_THEME_IDS: CoreThemeId[] = [
   'sora-minimal',
@@ -509,6 +509,7 @@ export function syncThemesWithCore(themes: ThemeTemplate[]): ThemeTemplate[] {
   const seenIds = new Set<string>();
   const deduped: ThemeTemplate[] = [];
   for (const t of valid) {
+    if (!coreById.has(t.id)) continue;
     if (seenIds.has(t.id)) continue;
     seenIds.add(t.id);
     const core = coreById.get(t.id);

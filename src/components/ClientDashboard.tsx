@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -103,34 +103,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [showTemplateEditor, setShowTemplateEditor] = useState(false);
 
   const guestList = useMemo(() => invitation.guestList ?? [], [invitation.guestList]);
-  const externalWaTemplate =
-    invitation.waTemplate !== undefined
-      ? invitation.waTemplate
-      : DEFAULT_CLIENT_WA_TEMPLATE;
-  const [draftWaTemplate, setDraftWaTemplate] = useState<string>(externalWaTemplate);
-  const isEditingTemplateRef = useRef(false);
-  const templateDebounceRef = useRef<number | null>(null);
-  const latestInvitationRef = useRef(invitation);
-  latestInvitationRef.current = invitation;
-  const latestDraftTemplateRef = useRef(draftWaTemplate);
-  latestDraftTemplateRef.current = draftWaTemplate;
-  const onUpdateInvitationRef = useRef(onUpdateInvitation);
-  onUpdateInvitationRef.current = onUpdateInvitation;
-
-  useEffect(() => {
-    if (isEditingTemplateRef.current) return;
-    setDraftWaTemplate(externalWaTemplate);
-  }, [externalWaTemplate]);
-
-  useEffect(() => {
-    return () => {
-      if (templateDebounceRef.current !== null) {
-        window.clearTimeout(templateDebounceRef.current);
-      }
-    };
-  }, []);
-
-  const waTemplate = draftWaTemplate;
+  const waTemplate = invitation.waTemplate?.trim()
+    ? invitation.waTemplate
+    : DEFAULT_CLIENT_WA_TEMPLATE;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -289,56 +264,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     }
   };
 
-  const handleUpdateTemplate = (nextTemplate: string, immediate = false) => {
-    isEditingTemplateRef.current = !immediate;
-    setDraftWaTemplate(nextTemplate);
-    if (templateDebounceRef.current !== null) {
-      window.clearTimeout(templateDebounceRef.current);
-      templateDebounceRef.current = null;
-    }
-    if (immediate) {
-      onUpdateInvitationRef.current({
-        ...latestInvitationRef.current,
-        waTemplate: nextTemplate,
-        updatedAt: new Date().toISOString(),
-      });
-      return;
-    }
-    templateDebounceRef.current = window.setTimeout(() => {
-      templateDebounceRef.current = null;
-      onUpdateInvitationRef.current({
-        ...latestInvitationRef.current,
-        waTemplate: latestDraftTemplateRef.current,
-        updatedAt: new Date().toISOString(),
-      });
-    }, 450);
-  };
-
-  const flushTemplateUpdate = () => {
-    isEditingTemplateRef.current = false;
-    if (templateDebounceRef.current !== null) {
-      window.clearTimeout(templateDebounceRef.current);
-      templateDebounceRef.current = null;
-      onUpdateInvitationRef.current({
-        ...latestInvitationRef.current,
-        waTemplate: latestDraftTemplateRef.current,
-        updatedAt: new Date().toISOString(),
-      });
-    }
+  const handleUpdateTemplate = (nextTemplate: string) => {
+    onUpdateInvitation({
+      ...invitation,
+      waTemplate: nextTemplate,
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   const coupleTitle = `${invitation.groom.nickname} & ${invitation.bride.nickname}`;
   const eventDateText = formatShortDate(invitation.akad.date);
   const publicInviteUrl = buildInvitationUrl(invitation.slug);
 
-  const buildGuestMessage = (name: string, link: string) => {
-    const activeTpl = waTemplate.trim() ? waTemplate : DEFAULT_CLIENT_WA_TEMPLATE;
-    return activeTpl
+  const buildGuestMessage = (name: string, link: string) =>
+    waTemplate
       .replace(/\{nama_tamu\}/g, name)
       .replace(/\{mempelai\}/g, coupleTitle)
       .replace(/\{tanggal\}/g, eventDateText)
       .replace(/\{link\}/g, link);
-  };
 
   const handleExportCsv = () => {
     if (invitationRsvps.length === 0) {
@@ -793,7 +736,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        handleUpdateTemplate(DEFAULT_CLIENT_WA_TEMPLATE, true);
+                        handleUpdateTemplate(DEFAULT_CLIENT_WA_TEMPLATE);
                         showToast('Template WA dikembalikan ke standar.');
                       }}
                       className="inline-flex items-center gap-1 text-[11px] text-[#2352C4] hover:underline cursor-pointer"
@@ -806,7 +749,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     rows={6}
                     value={waTemplate}
                     onChange={(e) => handleUpdateTemplate(e.target.value)}
-                    onBlur={flushTemplateUpdate}
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs leading-relaxed focus:outline-none focus:border-[#2352C4]"
                   />
                   <p className="text-[11px] text-[#52607D]">

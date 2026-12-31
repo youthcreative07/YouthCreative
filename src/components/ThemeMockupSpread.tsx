@@ -1,23 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Eye, Sparkles } from 'lucide-react';
 import type { CanvasSectionId, Invitation, ThemeTemplate } from '../types';
-import { CanvasElementsOverlay } from './CanvasElementRenderer';
-import { CanvasSectionPreview } from './CanvasSectionPreview';
+const CanvasElementsOverlay = lazy(() =>
+  import('./CanvasElementRenderer').then((m) => ({ default: m.CanvasElementsOverlay }))
+);
+const CanvasSectionPreview = lazy(() =>
+  import('./CanvasSectionPreview').then((m) => ({ default: m.CanvasSectionPreview }))
+);
 import { resolveCoreThemeId } from './themes/themeRegistry';
 import { SEED_DATABASE } from '../data/seed';
 import {
   ThemeCatalogShowcaseCard,
   hasMatchedCatalogSpec,
 } from './ThemeCatalogShowcaseCard';
-import mockupSoraMinimal from '../assets/images/mockup_sora_minimal_1798541009329.jpg';
-import mockupSoraCloud from '../assets/images/mockup_sora_cloud_v2_1798541261006.jpg';
-import mockupDalkomSage from '../assets/images/mockup_dalkom_sage_v2_1798541263375.jpg';
-import mockupDalkomTerracotta from '../assets/images/mockup_dalkom_terracotta_v2_1798541263907.jpg';
-import mockupKintsugiObsidian from '../assets/images/mockup_kintsugi_obsidian_v2_1798541265385.jpg';
-import mockupKintsugiIvory from '../assets/images/mockup_kintsugi_ivory_v2_1798541267614.jpg';
-import mockupSoraJawa from '../assets/images/jawa_sora_tex_1798545802223.jpg';
-import mockupDalkomJawa from '../assets/images/jawa_dalkom_tex_1798545802964.jpg';
-import mockupKintsugiJawa from '../assets/images/jawa_kintsugi_tex_1798545802542.jpg';
+const mockupSoraMinimal = '/src/assets/images/mockup_sora_minimal_1798541009329.jpg';
+const mockupSoraCloud = '/src/assets/images/mockup_sora_cloud_v2_1798541261006.jpg';
+const mockupDalkomSage = '/src/assets/images/mockup_dalkom_sage_v2_1798541263375.jpg';
+const mockupDalkomTerracotta = '/src/assets/images/mockup_dalkom_terracotta_v2_1798541263907.jpg';
+const mockupKintsugiObsidian = '/src/assets/images/mockup_kintsugi_obsidian_v2_1798541265385.jpg';
+const mockupKintsugiIvory = '/src/assets/images/mockup_kintsugi_ivory_v2_1798541267614.jpg';
+const mockupSoraJawa = '/src/assets/images/jawa_sora_tex_1798545802223.jpg';
+const mockupDalkomJawa = '/src/assets/images/jawa_dalkom_tex_1798545802964.jpg';
+const mockupKintsugiJawa = '/src/assets/images/jawa_kintsugi_tex_1798545802542.jpg';
 
 const THEME_MOCKUP_IMAGES: Record<string, string> = {
   'sora-minimal': mockupSoraMinimal,
@@ -358,17 +362,19 @@ export const HeroLatestMockupShowcase: React.FC<HeroLatestMockupShowcaseProps> =
             transform: `scale(${scale})`,
           }}
         >
-          <CanvasSectionPreview
-            sectionId={sectionId}
-            theme={theme}
-            invitation={invitation}
-          />
-          <CanvasElementsOverlay
-            elements={custom?.canvasElements}
-            sectionId={sectionId}
-            textColor={secPalette?.textColor ?? theme.palette.text}
-            accentColor={secPalette?.accentColor ?? theme.palette.accent}
-          />
+          <Suspense fallback={null}>
+            <CanvasSectionPreview
+              sectionId={sectionId}
+              theme={theme}
+              invitation={invitation}
+            />
+            <CanvasElementsOverlay
+              elements={custom?.canvasElements}
+              sectionId={sectionId}
+              textColor={secPalette?.textColor ?? theme.palette.text}
+              accentColor={secPalette?.accentColor ?? theme.palette.accent}
+            />
+          </Suspense>
         </div>
       </div>
     );

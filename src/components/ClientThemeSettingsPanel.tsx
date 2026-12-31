@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   ChevronsDown,
@@ -92,20 +92,13 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
       autoScrollSpeed: initialAutoScrollSpeed || saved.autoScrollSpeed || 'sedang',
       showShareButton: initialShareEnabled ?? saved.showShareButton ?? true,
       shareMessageTemplate:
-        initialShareTemplate ?? saved.shareMessageTemplate ?? DEFAULT_SHARE_TEMPLATE,
+        initialShareTemplate || saved.shareMessageTemplate || DEFAULT_SHARE_TEMPLATE,
     };
   });
 
   const [copiedLink, setCopiedLink] = useState(false);
-  const isEditingTemplateRef = useRef(false);
-  const templateDebounceTimerRef = useRef<number | null>(null);
-  const latestPrefsRef = useRef(prefs);
-  latestPrefsRef.current = prefs;
-  const onChangePrefsRef = useRef(onChangePrefs);
-  onChangePrefsRef.current = onChangePrefs;
 
   useEffect(() => {
-    if (isEditingTemplateRef.current) return;
     const saved = loadClientThemePrefs(slug);
     setPrefs({
       accentColor: initialAccentColor || saved.accentColor || accentPresets[0].hex,
@@ -115,7 +108,7 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
       autoScrollSpeed: initialAutoScrollSpeed || saved.autoScrollSpeed || 'sedang',
       showShareButton: initialShareEnabled ?? saved.showShareButton ?? true,
       shareMessageTemplate:
-        initialShareTemplate ?? saved.shareMessageTemplate ?? DEFAULT_SHARE_TEMPLATE,
+        initialShareTemplate || saved.shareMessageTemplate || DEFAULT_SHARE_TEMPLATE,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -129,16 +122,6 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
     initialShareTemplate,
   ]);
 
-  useEffect(() => {
-    return () => {
-      if (templateDebounceTimerRef.current !== null) {
-        window.clearTimeout(templateDebounceTimerRef.current);
-        templateDebounceTimerRef.current = null;
-        onChangePrefsRef.current?.(latestPrefsRef.current);
-      }
-    };
-  }, []);
-
   const updatePrefs = (patch: Partial<ClientThemePrefs>, feedback?: string) => {
     const next: ClientThemePrefs = { ...prefs, ...patch };
     setPrefs(next);
@@ -149,36 +132,9 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
     }
   };
 
-  const updateShareTemplateSmooth = (nextTemplate: string) => {
-    isEditingTemplateRef.current = true;
-    const next: ClientThemePrefs = { ...prefs, shareMessageTemplate: nextTemplate };
-    setPrefs(next);
-    saveClientThemePrefs(slug, { shareMessageTemplate: nextTemplate });
-    if (templateDebounceTimerRef.current !== null) {
-      window.clearTimeout(templateDebounceTimerRef.current);
-    }
-    templateDebounceTimerRef.current = window.setTimeout(() => {
-      templateDebounceTimerRef.current = null;
-      onChangePrefsRef.current?.(latestPrefsRef.current);
-    }, 450);
-  };
-
-  const flushShareTemplate = () => {
-    isEditingTemplateRef.current = false;
-    if (templateDebounceTimerRef.current !== null) {
-      window.clearTimeout(templateDebounceTimerRef.current);
-      templateDebounceTimerRef.current = null;
-      onChangePrefsRef.current?.(latestPrefsRef.current);
-    }
-  };
-
   const publicUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/${slug}` : `/${slug}`;
-  const resolvedShareText = (
-    (prefs.shareMessageTemplate ?? DEFAULT_SHARE_TEMPLATE).trim()
-      ? (prefs.shareMessageTemplate ?? DEFAULT_SHARE_TEMPLATE)
-      : DEFAULT_SHARE_TEMPLATE
-  )
+  const resolvedShareText = (prefs.shareMessageTemplate || DEFAULT_SHARE_TEMPLATE)
     .replaceAll('{mempelai}', coupleTitle)
     .replaceAll('{url}', publicUrl);
   const waShareUrl = `https://wa.me/?text=${encodeURIComponent(resolvedShareText)}`;
@@ -626,9 +582,8 @@ export const ClientThemeSettingsPanel: React.FC<ClientThemeSettingsPanelProps> =
             <textarea
               id={`client-share-tpl-${slug}`}
               rows={3}
-              value={prefs.shareMessageTemplate ?? DEFAULT_SHARE_TEMPLATE}
-              onChange={(e) => updateShareTemplateSmooth(e.target.value)}
-              onBlur={flushShareTemplate}
+              value={prefs.shareMessageTemplate || DEFAULT_SHARE_TEMPLATE}
+              onChange={(e) => updatePrefs({ shareMessageTemplate: e.target.value })}
               className="w-full px-3 py-2 rounded-xl border border-[#DCE5F4] bg-[#F8FAFC] text-xs leading-relaxed text-[#0F1B3D] focus:bg-white focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15 resize-none"
             />
             <p className="text-[10px] text-[#52607D]">

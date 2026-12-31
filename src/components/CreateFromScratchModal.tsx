@@ -523,9 +523,8 @@ export const CreateFromScratchModal: React.FC<CreateFromScratchModalProps> = ({
                       value={slugInput}
                       onChange={(e) => {
                         setSlugTouched(true);
-                        setSlugInput(e.target.value.toLowerCase().replace(/[^a-z0-9\s-]/g, ''));
+                        setSlugInput(slugify(e.target.value));
                       }}
-                      onBlur={(e) => setSlugInput(slugify(e.target.value))}
                       className="w-full px-3 py-2 rounded-lg bg-[#232730] border border-[#353a46] text-xs font-mono-data text-white focus:border-[#00c4cc] outline-none"
                     />
                   </div>

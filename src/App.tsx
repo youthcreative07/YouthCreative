@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ArrowLeft, Lock } from 'lucide-react';
 import type { AdminSession } from './components/AdminLoginGate';
 import type { ClientPortalSession } from './components/ClientPortalLogin';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './components/LandingPage';
 
 const AdminLoginGate = lazy(() =>
@@ -1041,21 +1042,27 @@ export default function App() {
             onNavigateClientPortal={() => navigate('/client-admin')}
           />
           {previewTheme && (
-            <Suspense fallback={null}>
-              <LivePreviewModal
-                theme={previewTheme}
-                invitation={previewInvitation}
-                rsvps={db.rsvps}
-                pricing={siteContent.pricing}
-                whatsappNumber={siteContent.whatsappNumber}
-                studioName={siteContent.studioName}
-                initialGuestName={previewGuestName}
-                onSubmitRsvp={handleSubmitRsvp}
-                onClose={() => setPreviewTheme(null)}
-                onOpenFullPage={(slug, guestName) => navigate(`/${slug}`, guestName)}
-                onSelectThemeForOrder={(name) => setSelectedThemeName(name)}
-              />
-            </Suspense>
+            <ErrorBoundary
+              key={previewTheme.id}
+              contextLabel="Pratinjau Tema"
+              onReset={() => setPreviewTheme(null)}
+            >
+              <Suspense fallback={null}>
+                <LivePreviewModal
+                  theme={previewTheme}
+                  invitation={previewInvitation}
+                  rsvps={db.rsvps}
+                  pricing={siteContent.pricing}
+                  whatsappNumber={siteContent.whatsappNumber}
+                  studioName={siteContent.studioName}
+                  initialGuestName={previewGuestName}
+                  onSubmitRsvp={handleSubmitRsvp}
+                  onClose={() => setPreviewTheme(null)}
+                  onOpenFullPage={(slug, guestName) => navigate(`/${slug}`, guestName)}
+                  onSelectThemeForOrder={(name) => setSelectedThemeName(name)}
+                />
+              </Suspense>
+            </ErrorBoundary>
           )}
         </>
       );
@@ -1457,18 +1464,20 @@ export default function App() {
 
   return (
     <div key={route.pathname} className="animate-fade-in">
-      <Suspense
-        fallback={
-          <div className="min-h-screen bg-[#F8FAFC] text-[#52607D] flex flex-col items-center justify-center p-6 text-center space-y-2">
-            <p className="font-display text-2xl font-medium tracking-tight text-[#0F1B3D]">
-              {siteContent.studioName}
-            </p>
-            <p className="text-xs">Memuat halaman...</p>
-          </div>
-        }
-      >
-        {renderPageContent()}
-      </Suspense>
+      <ErrorBoundary key={route.pathname} contextLabel={route.pathname}>
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#F8FAFC] text-[#52607D] flex flex-col items-center justify-center p-6 text-center space-y-2">
+              <p className="font-display text-2xl font-medium tracking-tight text-[#0F1B3D]">
+                {siteContent.studioName}
+              </p>
+              <p className="text-xs">Memuat halaman...</p>
+            </div>
+          }
+        >
+          {renderPageContent()}
+        </Suspense>
+      </ErrorBoundary>
     </div>
   );
 }

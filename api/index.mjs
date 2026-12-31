@@ -3330,7 +3330,7 @@ export function createApiApp() {
       authHeader.slice(7).trim().split('.').length === 3;
     const selectCols = serviceClient || hasJwt ? '*' : PUBLIC_EVENT_COLUMNS;
     const PUBLIC_GUEST_COLUMNS =
-      'id, event_id, invitation_slug, name, guest_name, status, guest_count, message, sticker, created_at';
+      'id, event_id, name, rsvp_status, checked_in, checked_in_at, created_at';
 
     try {
       const [
@@ -3366,28 +3366,33 @@ export function createApiApp() {
       const slugByEventId = new Map(eventsArr.map((ev) => [String(ev.id), String(ev.slug || '')]));
       const rsvpsArr = Array.isArray(guestRows)
         ? guestRows
-            .filter(
-              (g) =>
+            .filter((g) => {
+              const st = g.status || g.rsvp_status;
+              return (
                 Boolean(String(g.message || '').trim()) ||
-                g.status === 'Hadir' ||
-                g.status === 'Tidak Hadir' ||
-                g.status === 'Masih Ragu'
-            )
-            .map((g) => ({
+                st === 'Hadir' ||
+                st === 'Tidak Hadir' ||
+                st === 'Masih Ragu'
+              );
+            })
+            .map((g) => {
+              const st = g.status || g.rsvp_status;
+              return {
               id: g.id,
               invitationSlug: g.invitation_slug || slugByEventId.get(String(g.event_id || '')) || '',
               guestName: String(g.name || g.guest_name || 'Tamu Undangan').trim(),
               status:
-                g.status === 'Hadir'
+                st === 'Hadir'
                   ? 'Hadir'
-                  : g.status === 'Tidak Hadir'
+                  : st === 'Tidak Hadir'
                   ? 'Tidak Hadir'
                   : 'Masih Ragu',
               guestCount: typeof g.guest_count === 'number' ? Math.max(0, g.guest_count) : 1,
               message: g.message || '',
               sticker: g.sticker || undefined,
               createdAt: g.created_at || new Date().toISOString(),
-            }))
+              };
+            })
             .filter((entry) => Boolean(entry.invitationSlug))
         : [];
 

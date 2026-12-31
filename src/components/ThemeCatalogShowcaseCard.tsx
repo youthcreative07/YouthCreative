@@ -4,16 +4,16 @@ import { ResilientImage } from './ResilientImage';
 import { resolveCoreThemeId } from './themes/themeRegistry';
 import { EmbossedWaxSeal, type MetalCardFinish, type WaxSealVariant } from './themes/ThemeElevatedPrimitives';
 
-import texSoraMinimal from '../assets/images/tex_sora_minimal_1798542348404.jpg';
-import texSoraCloud from '../assets/images/tex_sora_cloud_1798542349922.jpg';
-import texDalkomSage from '../assets/images/tex_dalkom_sage_1798542350526.jpg';
-import texDalkomTerracotta from '../assets/images/tex_dalkom_terracotta_1798542350598.jpg';
-import texKintsugiObsidian from '../assets/images/tex_kintsugi_obsidian_1798542350854.jpg';
-import texKintsugiIvory from '../assets/images/tex_kintsugi_ivory_1798542352473.jpg';
-import texSoraJawa from '../assets/images/jawa_sora_tex_1798545802223.jpg';
-import texDalkomJawa from '../assets/images/jawa_dalkom_tex_1798545802964.jpg';
-import texKintsugiJawa from '../assets/images/jawa_kintsugi_tex_1798545802542.jpg';
-import heroFallbackPhoto from '../assets/images/hero_wedding_editorial_1798258785698.jpg';
+const texSoraMinimal = '/src/assets/images/tex_sora_minimal_1798542348404.jpg';
+const texSoraCloud = '/src/assets/images/tex_sora_cloud_1798542349922.jpg';
+const texDalkomSage = '/src/assets/images/tex_dalkom_sage_1798542350526.jpg';
+const texDalkomTerracotta = '/src/assets/images/tex_dalkom_terracotta_1798542350598.jpg';
+const texKintsugiObsidian = '/src/assets/images/tex_kintsugi_obsidian_1798542350854.jpg';
+const texKintsugiIvory = '/src/assets/images/tex_kintsugi_ivory_1798542352473.jpg';
+const texSoraJawa = '/src/assets/images/jawa_sora_tex_1798545802223.jpg';
+const texDalkomJawa = '/src/assets/images/jawa_dalkom_tex_1798545802964.jpg';
+const texKintsugiJawa = '/src/assets/images/jawa_kintsugi_tex_1798545802542.jpg';
+const heroFallbackPhoto = '/src/assets/images/hero_wedding_editorial_1798258785698.jpg';
 
 interface CatalogThemeSpec {
   id: string;
@@ -535,6 +535,7 @@ export const ThemeCatalogShowcaseCard: React.FC<{
         alt=""
         aria-hidden="true"
         loading={heroMode ? 'eager' : 'lazy'}
+        decoding="async"
         className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.06]"
       />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: spec.scrim }} />
@@ -576,6 +577,8 @@ export const ThemeCatalogShowcaseCard: React.FC<{
             src={spec.backdrop}
             alt=""
             aria-hidden="true"
+            loading={heroMode ? 'eager' : 'lazy'}
+            decoding="async"
             className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-85"
           />
           <div
@@ -690,6 +693,8 @@ export const ThemeCatalogShowcaseCard: React.FC<{
             src={spec.backdrop}
             alt=""
             aria-hidden="true"
+            loading={heroMode ? 'eager' : 'lazy'}
+            decoding="async"
             className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center opacity-70"
           />
           <div

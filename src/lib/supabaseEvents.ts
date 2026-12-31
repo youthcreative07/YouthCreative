@@ -24,7 +24,7 @@ const PUBLIC_EVENT_COLUMNS =
   'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
 
 const PUBLIC_GUEST_COLUMNS =
-  'id, event_id, invitation_slug, name, guest_name, status, guest_count, message, sticker, created_at';
+  'id, event_id, name, rsvp_status, checked_in, checked_in_at, created_at';
 
 const CLIENT_EVENT_COLUMNS =
   'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, owner_user_id, client_email, client_phone, token_enabled, qr_checkin_active, amount, payment_status, order_code, invitation_data, created_at, updated_at';
@@ -486,7 +486,10 @@ export async function fetchLivePublicEventBySlug(
 
   const rsvps: RsvpEntry[] = Array.isArray(guestRows)
     ? (guestRows as SupabaseGuestRow[])
-        .filter((g) => Boolean(g.message?.trim()) || g.status === 'Hadir' || g.status === 'Tidak Hadir')
+        .filter((g) => {
+          const st = g.status || g.rsvp_status;
+          return Boolean(g.message?.trim()) || st === 'Hadir' || st === 'Tidak Hadir' || st === 'Masih Ragu';
+        })
         .map((g) => mapGuestRowToRsvpEntry(g, typedEvent.slug))
     : [];
 
@@ -514,13 +517,15 @@ export async function fetchRecentRsvpsFromSupabase(
 
   if (!Array.isArray(guestRows)) return [];
   return (guestRows as SupabaseGuestRow[])
-    .filter(
-      (g) =>
+    .filter((g) => {
+      const st = g.status || g.rsvp_status;
+      return (
         Boolean(g.message?.trim()) ||
-        g.status === 'Hadir' ||
-        g.status === 'Tidak Hadir' ||
-        g.status === 'Masih Ragu'
-    )
+        st === 'Hadir' ||
+        st === 'Tidak Hadir' ||
+        st === 'Masih Ragu'
+      );
+    })
     .map((g) => {
       const slug = g.invitation_slug || (g.event_id ? slugByEventId.get(g.event_id) : '') || '';
       return mapGuestRowToRsvpEntry(g, slug);

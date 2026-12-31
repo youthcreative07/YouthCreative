@@ -1783,10 +1783,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <input
                   type="text"
                   value={editing.slug}
-                  onChange={(e) =>
-                    updateEditing({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9\s-]/g, '') })
-                  }
-                  onBlur={(e) => updateEditing({ slug: slugify(e.target.value) })}
+                  onChange={(e) => updateEditing({ slug: slugify(e.target.value) })}
                   placeholder="cth: rian-sinta"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-mono-data"
                 />

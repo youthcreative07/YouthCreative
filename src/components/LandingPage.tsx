@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -21,7 +21,9 @@ import {
 import { BUSINESS_WHATSAPP, DEFAULT_PAYMENT_METHODS } from '../data/seed';
 import type { HeroCtaAction, Invitation, SiteContent, ThemeCategory, ThemeTemplate } from '../types';
 import { ScrollReveal } from './ScrollReveal';
-import { OrderModal } from './OrderModal';
+const OrderModal = lazy(() =>
+  import('./OrderModal').then((m) => ({ default: m.OrderModal }))
+);
 import { ResilientImage } from './ResilientImage';
 import {
   HeroLatestMockupShowcase,
@@ -1382,18 +1384,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       )}
 
       {/* Public Order Modal */}
-      <OrderModal
-        isOpen={orderModalOpen}
-        onClose={() => setOrderModalOpen(false)}
-        defaultTheme={orderModalTheme}
-        defaultPackage={orderModalPackage}
-        orderSource={orderModalSource}
-        whatsappNumber={siteContent.whatsappNumber}
-        studioName={siteContent.studioName}
-        orderForm={siteContent.orderForm}
-        pricing={siteContent.pricing}
-        themes={themes}
-      />
+      {orderModalOpen && (
+        <Suspense fallback={null}>
+          <OrderModal
+            isOpen={orderModalOpen}
+            onClose={() => setOrderModalOpen(false)}
+            defaultTheme={orderModalTheme}
+            defaultPackage={orderModalPackage}
+            orderSource={orderModalSource}
+            whatsappNumber={siteContent.whatsappNumber}
+            studioName={siteContent.studioName}
+            orderForm={siteContent.orderForm}
+            pricing={siteContent.pricing}
+            themes={themes}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

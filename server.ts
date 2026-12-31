@@ -45,11 +45,48 @@ function isHtmlPageRequest(req: Request): boolean {
   return accept.includes('text/html') || accept === '*/*' || accept === '' || isSocialOrSearchCrawler;
 }
 
+async function getLatestMtimeMs(targetPath: string): Promise<number> {
+  try {
+    const stat = await fs.stat(targetPath);
+    if (!stat.isDirectory()) return stat.mtimeMs;
+    const entries = await fs.readdir(targetPath, { withFileTypes: true });
+    let latest = stat.mtimeMs;
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      const childMtime = await getLatestMtimeMs(path.join(targetPath, entry.name));
+      if (childMtime > latest) latest = childMtime;
+    }
+    return latest;
+  } catch {
+    return 0;
+  }
+}
+
+async function isDistFresh(distDir: string): Promise<boolean> {
+  try {
+    const distHtmlStat = await fs.stat(path.join(distDir, 'index.html'));
+    const [srcMtime, indexMtime, viteConfigMtime] = await Promise.all([
+      getLatestMtimeMs(path.resolve(__dirname, 'src')),
+      getLatestMtimeMs(path.resolve(__dirname, 'index.html')),
+      getLatestMtimeMs(path.resolve(__dirname, 'vite.config.ts')),
+    ]);
+    const latestSourceMtime = Math.max(srcMtime, indexMtime, viteConfigMtime);
+    return distHtmlStat.mtimeMs >= latestSourceMtime;
+  } catch {
+    return false;
+  }
+}
+
 async function startServer(): Promise<void> {
-  if (!IS_PRODUCTION) {
+  const distDir = path.resolve(__dirname, 'dist');
+  const forceViteDev = process.env.FORCE_VITE_DEV === '1';
+  const useDistBundle = IS_PRODUCTION || (!forceViteDev && (await isDistFresh(distDir)));
+
+  if (!useDistBundle) {
+    console.log('YouthCreative server mode: Vite dev middleware');
     const { createServer } = await import('vite');
     const vite = await createServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
 
@@ -68,6 +105,7 @@ async function startServer(): Promise<void> {
         if (seo.isPrivate) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nocache');
         }
+        res.setHeader('Cache-Control', 'no-store');
         const finalHtml = injectSeoMetadataIntoHtml(transformed, seo);
         res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(finalHtml);
       } catch (err) {
@@ -76,11 +114,61 @@ async function startServer(): Promise<void> {
       }
     });
 
+    const srcImagesDir = path.resolve(__dirname, 'src', 'assets', 'images');
+    app.get('/src/assets/images/*', (req: Request, res: Response, next: NextFunction) => {
+      if (req.query?.import !== undefined || req.query?.raw !== undefined) {
+        next();
+        return;
+      }
+      const rel = String(req.params[0] || '');
+      if (!rel || !/\.(jpe?g|png|webp|avif|gif)$/i.test(rel)) {
+        next();
+        return;
+      }
+      const candidate = path.resolve(srcImagesDir, rel);
+      if (!candidate.startsWith(srcImagesDir + path.sep)) {
+        next();
+        return;
+      }
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.sendFile(candidate, (err) => {
+        if (err && !res.headersSent) next();
+      });
+    });
+
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
+    console.log(
+      IS_PRODUCTION
+        ? 'YouthCreative server mode: production dist/'
+        : 'YouthCreative server mode: fresh dist/ bundle (lightweight preview)'
+    );
+    app.use(
+      '/assets',
+      express.static(path.join(distDir, 'assets'), {
+        index: false,
+        immutable: true,
+        maxAge: '365d',
+      })
+    );
+    app.use(
+      '/src/assets/images',
+      express.static(path.join(distDir, 'src', 'assets', 'images'), {
+        index: false,
+        maxAge: '1d',
+      })
+    );
+    app.use(express.static(distDir, { index: false, maxAge: '1h' }));
     app.get('*', async (req: Request, res: Response) => {
+      const reqPath = req.path || '/';
+      if (
+        reqPath.startsWith('/assets/') ||
+        reqPath.startsWith('/src/') ||
+        reqPath.startsWith('/api/')
+      ) {
+        res.status(404).end('Not Found');
+        return;
+      }
       try {
         const htmlPath = path.resolve(distDir, 'index.html');
         const template = await fs.readFile(htmlPath, 'utf-8');
@@ -90,10 +178,11 @@ async function startServer(): Promise<void> {
         if (seo.isPrivate) {
           res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nocache');
         }
+        res.setHeader('Cache-Control', 'no-store');
         const finalHtml = injectSeoMetadataIntoHtml(template, seo);
         res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(finalHtml);
       } catch {
-        res.sendFile(path.resolve(distDir, 'index.html'));
+        res.status(500).sendFile(path.resolve(distDir, 'index.html'));
       }
     });
   }
