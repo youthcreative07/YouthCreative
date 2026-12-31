@@ -16,8 +16,9 @@ import {
   getSupabaseConfigErrorMessage,
   isSupabaseConfigured,
 } from '../lib/supabase';
+import { resolvePackageSlot } from '../lib/packages';
 import {
-  fetchClientEventForAuthUser,
+  fetchClientEventForAuthUserDetailed,
   verifyMagicTokenViaApi,
 } from '../lib/supabaseEvents';
 
@@ -213,16 +214,14 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
         return;
       }
 
-      const workspace = await fetchClientEventForAuthUser(
+      const workspace = await fetchClientEventForAuthUserDetailed(
         data.user.id,
         targetSlug,
         data.user.email || cleanEmail
       );
-      if (!workspace) {
+      if (!workspace.ok) {
         await activeSupabase.auth.signOut().catch(() => {});
-        setErrorMsg(
-          'Akun ini belum terhubung ke acara undangan. Hubungi Admin atau masuk lewat Magic Link WhatsApp.'
-        );
+        setErrorMsg(workspace.error);
         return;
       }
 
@@ -414,7 +413,7 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
               Client Portal
             </h1>
             <p className="text-sm text-[#52607D] leading-relaxed">
-              Masuk untuk mengatur daftar tamu, tautan personal, serta ucapan doa restu acara Anda.
+              Masuk untuk mengatur daftar tamu, tautan personal, serta ucapan doa restu acara Anda sesuai paket Anda.
             </p>
             <button
               type="button"

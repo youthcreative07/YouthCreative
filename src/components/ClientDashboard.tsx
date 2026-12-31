@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -26,6 +26,7 @@ import {
   downloadRsvpsCsv,
   formatShortDate,
 } from '../lib/storage';
+import { resolvePackageSlot } from '../lib/packages';
 import type { AttendanceStatus, GuestGroup, GuestItem, Invitation, RsvpEntry } from '../types';
 import { ClientThemeSettingsPanel } from './ClientThemeSettingsPanel';
 
@@ -65,7 +66,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   onNavigateInvitation,
   onNavigateHome,
 }) => {
-  const [activeTab, setActiveTab] = useState<DashboardTab>('rsvp');
+  const packageSlot = useMemo(
+    () => resolvePackageSlot(invitation.packageTier),
+    [invitation.packageTier]
+  );
+  const isTopTier = packageSlot === 'kintsugi';
+  const isMidTier = packageSlot === 'dalkom';
+  const isBasicTier = packageSlot === 'sora' || (!isTopTier && !isMidTier);
+
+  const [activeTab, setActiveTab] = useState<DashboardTab>(() =>
+    isBasicTier ? 'guests' : 'rsvp'
+  );
+
+  useEffect(() => {
+    if (isBasicTier && activeTab === 'rsvp') {
+      setActiveTab('guests');
+    }
+  }, [isBasicTier, activeTab]);
+
   const [toast, setToast] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -85,9 +103,34 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [showTemplateEditor, setShowTemplateEditor] = useState(false);
 
   const guestList = useMemo(() => invitation.guestList ?? [], [invitation.guestList]);
-  const waTemplate = invitation.waTemplate?.trim()
-    ? invitation.waTemplate
-    : DEFAULT_CLIENT_WA_TEMPLATE;
+  const externalWaTemplate =
+    invitation.waTemplate !== undefined
+      ? invitation.waTemplate
+      : DEFAULT_CLIENT_WA_TEMPLATE;
+  const [draftWaTemplate, setDraftWaTemplate] = useState<string>(externalWaTemplate);
+  const isEditingTemplateRef = useRef(false);
+  const templateDebounceRef = useRef<number | null>(null);
+  const latestInvitationRef = useRef(invitation);
+  latestInvitationRef.current = invitation;
+  const latestDraftTemplateRef = useRef(draftWaTemplate);
+  latestDraftTemplateRef.current = draftWaTemplate;
+  const onUpdateInvitationRef = useRef(onUpdateInvitation);
+  onUpdateInvitationRef.current = onUpdateInvitation;
+
+  useEffect(() => {
+    if (isEditingTemplateRef.current) return;
+    setDraftWaTemplate(externalWaTemplate);
+  }, [externalWaTemplate]);
+
+  useEffect(() => {
+    return () => {
+      if (templateDebounceRef.current !== null) {
+        window.clearTimeout(templateDebounceRef.current);
+      }
+    };
+  }, []);
+
+  const waTemplate = draftWaTemplate;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -246,24 +289,56 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     }
   };
 
-  const handleUpdateTemplate = (nextTemplate: string) => {
-    onUpdateInvitation({
-      ...invitation,
-      waTemplate: nextTemplate,
-      updatedAt: new Date().toISOString(),
-    });
+  const handleUpdateTemplate = (nextTemplate: string, immediate = false) => {
+    isEditingTemplateRef.current = !immediate;
+    setDraftWaTemplate(nextTemplate);
+    if (templateDebounceRef.current !== null) {
+      window.clearTimeout(templateDebounceRef.current);
+      templateDebounceRef.current = null;
+    }
+    if (immediate) {
+      onUpdateInvitationRef.current({
+        ...latestInvitationRef.current,
+        waTemplate: nextTemplate,
+        updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+    templateDebounceRef.current = window.setTimeout(() => {
+      templateDebounceRef.current = null;
+      onUpdateInvitationRef.current({
+        ...latestInvitationRef.current,
+        waTemplate: latestDraftTemplateRef.current,
+        updatedAt: new Date().toISOString(),
+      });
+    }, 450);
+  };
+
+  const flushTemplateUpdate = () => {
+    isEditingTemplateRef.current = false;
+    if (templateDebounceRef.current !== null) {
+      window.clearTimeout(templateDebounceRef.current);
+      templateDebounceRef.current = null;
+      onUpdateInvitationRef.current({
+        ...latestInvitationRef.current,
+        waTemplate: latestDraftTemplateRef.current,
+        updatedAt: new Date().toISOString(),
+      });
+    }
   };
 
   const coupleTitle = `${invitation.groom.nickname} & ${invitation.bride.nickname}`;
   const eventDateText = formatShortDate(invitation.akad.date);
   const publicInviteUrl = buildInvitationUrl(invitation.slug);
 
-  const buildGuestMessage = (name: string, link: string) =>
-    waTemplate
+  const buildGuestMessage = (name: string, link: string) => {
+    const activeTpl = waTemplate.trim() ? waTemplate : DEFAULT_CLIENT_WA_TEMPLATE;
+    return activeTpl
       .replace(/\{nama_tamu\}/g, name)
       .replace(/\{mempelai\}/g, coupleTitle)
       .replace(/\{tanggal\}/g, eventDateText)
       .replace(/\{link\}/g, link);
+  };
 
   const handleExportCsv = () => {
     if (invitationRsvps.length === 0) {
@@ -355,58 +430,93 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           </div>
         )}
 
-        {/* KPI summary row */}
-        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-          <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-[#52607D]">Total Respons</p>
-            <p className="font-mono-data text-2xl font-semibold text-[#0F1B3D]">
-              {rsvpStats.totalResponses}
-            </p>
-          </div>
-          <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-emerald-700">Hadir</p>
-            <p className="font-mono-data text-2xl font-semibold text-emerald-800">
-              {rsvpStats.hadir}
-            </p>
-          </div>
-          <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-[#2352C4]">Estimasi Kursi</p>
-            <p className="font-mono-data text-2xl font-semibold text-[#2352C4]">
-              {rsvpStats.totalSeats}
-            </p>
-          </div>
-          <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-amber-700">Masih Ragu</p>
-            <p className="font-mono-data text-2xl font-semibold text-amber-800">
-              {rsvpStats.ragu}
-            </p>
-          </div>
-          <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1 col-span-2 sm:col-span-1">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-rose-700">Tidak Hadir</p>
-            <p className="font-mono-data text-2xl font-semibold text-rose-800">
-              {rsvpStats.tidakHadir}
-            </p>
-          </div>
-        </section>
+        {/* KPI summary row disesuaikan per Paket */}
+        {isBasicTier ? (
+          <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-[#52607D]">Total Tamu</p>
+              <p className="font-mono-data text-2xl font-semibold text-[#0F1B3D]">
+                {guestList.length}
+              </p>
+              <p className="text-[10px] text-[#52607D]">Nama terdaftar</p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-emerald-700">Terkirim</p>
+              <p className="font-mono-data text-2xl font-semibold text-emerald-800">
+                {sentCount}
+              </p>
+              <p className="text-[10px] text-emerald-600">Undangan dibagikan</p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-[#2352C4]">Siap Kirim</p>
+              <p className="font-mono-data text-2xl font-semibold text-[#2352C4]">
+                {Math.max(guestList.length - sentCount, 0)}
+              </p>
+              <p className="text-[10px] text-[#2352C4]">Link ?to= personal</p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-amber-700">Paket Layanan</p>
+              <p className="text-base font-bold text-[#0F1B3D] truncate">
+                Paket Sora (Dasar)
+              </p>
+              <p className="text-[10px] text-amber-700">Link &amp; WA Unlimited</p>
+            </div>
+          </section>
+        ) : (
+          <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-[#52607D]">Total Respons</p>
+              <p className="font-mono-data text-2xl font-semibold text-[#0F1B3D]">
+                {rsvpStats.totalResponses}
+              </p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-emerald-700">Hadir</p>
+              <p className="font-mono-data text-2xl font-semibold text-emerald-800">
+                {rsvpStats.hadir}
+              </p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-[#2352C4]">Estimasi Kursi</p>
+              <p className="font-mono-data text-2xl font-semibold text-[#2352C4]">
+                {rsvpStats.totalSeats}
+              </p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-amber-700">Masih Ragu</p>
+              <p className="font-mono-data text-2xl font-semibold text-amber-800">
+                {rsvpStats.ragu}
+              </p>
+            </div>
+            <div className="bg-white shadow-[0_4px_20px_-2px_rgba(25,45,115,0.06)] rounded-xl border border-[#DCE5F4] p-4 space-y-1 col-span-2 sm:col-span-1">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-rose-700">Tidak Hadir</p>
+              <p className="font-mono-data text-2xl font-semibold text-rose-800">
+                {rsvpStats.tidakHadir}
+              </p>
+            </div>
+          </section>
+        )}
 
         {/* Navigation Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE5F4]">
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('rsvp')}
-              className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                activeTab === 'rsvp'
-                  ? 'border-[#192D73] text-[#0F1B3D]'
-                  : 'border-transparent text-[#52607D] hover:text-[#0F1B3D]'
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              Daftar Hadir &amp; Ucapan
-              <span className="font-mono-data text-xs px-2 py-0.5 rounded-full bg-[#EEF3FB] text-[#52607D]">
-                {invitationRsvps.length}
-              </span>
-            </button>
+            {!isBasicTier && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('rsvp')}
+                className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'rsvp'
+                    ? 'border-[#192D73] text-[#0F1B3D]'
+                    : 'border-transparent text-[#52607D] hover:text-[#0F1B3D]'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Daftar Hadir &amp; Ucapan
+                <span className="font-mono-data text-xs px-2 py-0.5 rounded-full bg-[#EEF3FB] text-[#52607D]">
+                  {invitationRsvps.length}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab('guests')}
@@ -432,7 +542,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               }`}
             >
               <SlidersHorizontal className="w-4 h-4" />
-              Gaya &amp; Pengaturan
+              {isBasicTier
+                ? 'Pengaturan Bagikan'
+                : isMidTier
+                ? 'Gaya & Musik Latar'
+                : 'Gaya, Font & Musik'}
             </button>
           </div>
 
@@ -679,7 +793,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        handleUpdateTemplate(DEFAULT_CLIENT_WA_TEMPLATE);
+                        handleUpdateTemplate(DEFAULT_CLIENT_WA_TEMPLATE, true);
                         showToast('Template WA dikembalikan ke standar.');
                       }}
                       className="inline-flex items-center gap-1 text-[11px] text-[#2352C4] hover:underline cursor-pointer"
@@ -692,6 +806,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     rows={6}
                     value={waTemplate}
                     onChange={(e) => handleUpdateTemplate(e.target.value)}
+                    onBlur={flushTemplateUpdate}
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs leading-relaxed focus:outline-none focus:border-[#2352C4]"
                   />
                   <p className="text-[11px] text-[#52607D]">
@@ -751,7 +866,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <tr className="border-b border-[#DCE5F4] bg-[#EEF3FB]/80 text-[11px] uppercase tracking-[0.12em] text-[#52607D]">
                         <th className="py-3 px-5 font-medium">Nama Tamu</th>
                         <th className="py-3 px-4 font-medium">Grup</th>
-                        <th className="py-3 px-4 font-medium">Status RSVP</th>
+                        <th className="py-3 px-4 font-medium">
+                          {isBasicTier ? 'Tautan Tamu' : 'Status RSVP'}
+                        </th>
                         <th className="py-3 px-4 font-medium">Status Kirim</th>
                         <th className="py-3 px-5 font-medium text-right">Aksi Link &amp; WA</th>
                       </tr>
@@ -775,7 +892,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             </td>
                             <td className="py-3.5 px-4 text-xs text-[#52607D]">{guest.group}</td>
                             <td className="py-3.5 px-4">
-                              {matchedRsvp ? (
+                              {isBasicTier ? (
+                                <span className="text-xs text-[#2352C4] font-medium">
+                                  Tautan Siap (?to=)
+                                </span>
+                              ) : matchedRsvp ? (
                                 renderStatusBadge(matchedRsvp.status)
                               ) : (
                                 <span className="text-xs text-[#52607D]">Belum konfirmasi</span>
@@ -865,8 +986,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             coupleTitle={coupleTitle}
             themeName={invitation.themeId}
             packageTier={invitation.packageTier}
-            isTopTier={invitation.packageTier === 'Kintsugi'}
-            isMidTier={invitation.packageTier === 'Dalkom'}
+            isTopTier={isTopTier}
+            isMidTier={isMidTier}
+            isBasicTier={isBasicTier}
             initialAccentColor={invitation.features?.accentColor}
             initialFontId={invitation.features?.fontId}
             initialMusicPreset={invitation.music.preset}

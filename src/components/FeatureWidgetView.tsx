@@ -25,8 +25,9 @@ import { resolveInvitationFeatures } from '../lib/invitationFeatures';
 import {
   buildGoogleCalendarUrl,
   copyTextToClipboard,
-  createQrCodePattern,
 } from '../lib/storage';
+import { buildGuestQrPayload } from '../lib/qrCheckin';
+import { QrCodeImage } from './QrCodeImage';
 import type {
   CanvasSectionId,
   CustomCanvasElement,
@@ -110,10 +111,11 @@ export const FeatureWidgetView: React.FC<FeatureWidgetViewProps> = ({
   const [copied, setCopied] = useState(false);
   const kind = el.featureKind ?? 'maps';
   const feat = useMemo(() => resolveInvitationFeatures(invitation), [invitation]);
-  const qrPattern = useMemo(
+  const qrPayload = useMemo(
     () =>
-      createQrCodePattern(
-        `${invitation?.slug ?? 'demo'}:${guestName || 'Tamu Undangan'}`
+      buildGuestQrPayload(
+        invitation?.slug ?? 'demo',
+        guestName || 'Tamu Undangan'
       ),
     [invitation?.slug, guestName]
   );
@@ -419,15 +421,13 @@ export const FeatureWidgetView: React.FC<FeatureWidgetViewProps> = ({
           <p className="text-[9.5px] opacity-80 truncate">{guestName || 'Tamu Undangan'}</p>
         </div>
         <div className="p-1 bg-white rounded border shrink-0" style={{ borderColor: `${accent}55` }}>
-          <svg width="34" height="34" viewBox="0 0 11 11" shapeRendering="crispEdges" className="block">
-            {qrPattern.map((row, rIdx) =>
-              row.map((cell, cIdx) =>
-                cell ? (
-                  <rect key={`${rIdx}-${cIdx}`} x={cIdx} y={rIdx} width="1" height="1" fill="#181715" />
-                ) : null
-              )
-            )}
-          </svg>
+          <QrCodeImage
+            value={qrPayload}
+            size={44}
+            darkColor="#0F1B3D"
+            lightColor="#FFFFFF"
+            alt={`Kode QR ${guestName || 'Tamu Undangan'}`}
+          />
         </div>
       </div>
     );

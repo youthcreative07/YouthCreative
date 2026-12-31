@@ -29,10 +29,10 @@ import {
 import {
   buildGoogleCalendarUrl,
   copyTextToClipboard,
-  createQrCodePattern,
   downloadIcsCalendar,
   formatIndonesianDate,
 } from '../lib/storage';
+import { buildGuestQrPayload } from '../lib/qrCheckin';
 import type {
   BlockTransform,
   CanvasSectionId,
@@ -47,6 +47,7 @@ import {
   resolveAnimationLayers,
   type SectionBlockMeta,
 } from './CanvasElementRenderer';
+import { QrCodeImage } from './QrCodeImage';
 
 export const CUSTOM_FEATURE_PAGE_BLOCKS_META: SectionBlockMeta[] = [
   {
@@ -278,9 +279,9 @@ export const CustomFeaturePageView: React.FC<CustomFeaturePageViewProps> = ({
   const padPx = page.padding;
   const noPtr = interactiveCanvas ? 'pointer-events-none' : '';
 
-  const qrPattern = useMemo(
-    () => createQrCodePattern(`${invitation?.slug ?? 'demo'}:${guestName}:${page.id}`),
-    [invitation?.slug, guestName, page.id]
+  const qrPayload = useMemo(
+    () => buildGuestQrPayload(invitation?.slug ?? 'demo', guestName),
+    [invitation?.slug, guestName]
   );
 
   const handleCopy = async (id: string, value: string) => {
@@ -677,15 +678,13 @@ export const CustomFeaturePageView: React.FC<CustomFeaturePageViewProps> = ({
               {feat.qrCheckinLabel} — {guestName}
             </div>
             <div className="p-3 bg-white rounded-xl border shadow-sm" style={{ borderColor }}>
-              <svg width="108" height="108" viewBox="0 0 11 11" shapeRendering="crispEdges" className="block">
-                {qrPattern.map((row, rIdx) =>
-                  row.map((cell, cIdx) =>
-                    cell ? (
-                      <rect key={`${rIdx}-${cIdx}`} x={cIdx} y={rIdx} width="1" height="1" fill="#181715" />
-                    ) : null
-                  )
-                )}
-              </svg>
+              <QrCodeImage
+                value={qrPayload}
+                size={112}
+                darkColor="#181715"
+                lightColor="#FFFFFF"
+                alt={`Kode QR Check-in ${guestName}`}
+              />
             </div>
             <p className="text-xs leading-relaxed" style={{ color: mutedColor }}>{feat.qrCheckinNote}</p>
           </div>

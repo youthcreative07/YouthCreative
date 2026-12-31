@@ -247,13 +247,13 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   clientGuide: {
     visible: true,
     eyebrow: 'Sudah Memesan? Kelola Undangan Anda',
-    heading: 'Sudah Memesan? Atur Tamu dengan Mudah.',
+    heading: 'Khusus Paket Kintsugi: Atur Tamu dengan Mudah.',
     steps: [
       {
         id: 'cg-1',
         num: '01',
         title: 'Terima Akses via WhatsApp',
-        desc: 'Setelah undangan aktif, admin mengirimkan akun login atau Magic Link pribadi.',
+        desc: 'Setelah undangan Paket Kintsugi aktif, admin mengirimkan akun login atau Magic Link pribadi.',
       },
       {
         id: 'cg-2',

@@ -631,13 +631,19 @@ export async function submitGuestRsvpToSupabase(params: {
   return inserted ? mapGuestRowToRsvpEntry(inserted, params.slug) : null;
 }
 
-export async function fetchClientEventForAuthUser(
+export type ClientWorkspaceAuthResult =
+  | { ok: true; event: MockClientEvent; guests: MockClientGuest[] }
+  | { ok: false; code?: 'KINTSUGI_REQUIRED' | 'NOT_FOUND'; error: string };
+
+export async function fetchClientEventForAuthUserDetailed(
   userId: string,
   preferredSlug?: string,
   userEmail?: string
-): Promise<{ event: MockClientEvent; guests: MockClientGuest[] } | null> {
+): Promise<ClientWorkspaceAuthResult> {
   const sb = clientPortalSupabase || supabase;
-  if (!isSupabaseConfigured || !sb || !userId) return null;
+  if (!isSupabaseConfigured || !sb || !userId) {
+    return { ok: false, code: 'NOT_FOUND', error: 'Layanan autentikasi belum tersedia.' };
+  }
 
   try {
     const { data: sessionData } = await sb.auth.getSession();
@@ -654,6 +660,7 @@ export async function fetchClientEventForAuthUser(
         } | null;
         if (apiData?.event) {
           return {
+            ok: true,
             event: mapEventRowToClientEvent(apiData.event),
             guests: Array.isArray(apiData.guests)
               ? apiData.guests.map(mapGuestRowToClientGuest)
@@ -724,12 +731,20 @@ export async function fetchClientEventForAuthUser(
     }
   }
 
-  if (error || !Array.isArray(eventsData) || eventsData.length === 0) return null;
+  if (error || !Array.isArray(eventsData) || eventsData.length === 0) {
+    return {
+      ok: false,
+      code: 'NOT_FOUND',
+      error: 'Akun ini belum terhubung ke acara undangan. Hubungi Admin atau masuk lewat Magic Link WhatsApp.',
+    };
+  }
 
   const typedEvents = eventsData as unknown as SupabaseEventRow[];
   const chosen =
     (preferredSlug ? typedEvents.find((e) => e.slug === preferredSlug) : undefined) ??
     typedEvents[0];
+
+  const mappedEvent = mapEventRowToClientEvent(chosen);
 
   const { data: guestRows } = await runAdaptiveEventSelect<unknown>(
     '*',
@@ -742,11 +757,21 @@ export async function fetchClientEventForAuthUser(
   );
 
   return {
-    event: mapEventRowToClientEvent(chosen),
+    ok: true,
+    event: mappedEvent,
     guests: Array.isArray(guestRows)
       ? (guestRows as SupabaseGuestRow[]).map(mapGuestRowToClientGuest)
       : [],
   };
+}
+
+export async function fetchClientEventForAuthUser(
+  userId: string,
+  preferredSlug?: string,
+  userEmail?: string
+): Promise<{ event: MockClientEvent; guests: MockClientGuest[] } | null> {
+  const res = await fetchClientEventForAuthUserDetailed(userId, preferredSlug, userEmail);
+  return res.ok ? { event: res.event, guests: res.guests } : null;
 }
 
 export async function verifyMagicTokenViaApi(

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  Download,
   ExternalLink,
   Gift,
   Heart,
@@ -22,10 +23,10 @@ import {
   getVideoEmbedUrl,
   resolveInvitationFeatures,
 } from '../../lib/invitationFeatures';
+import { buildGuestQrPayload, downloadQrTicketPng } from '../../lib/qrCheckin';
 import {
   buildGoogleCalendarUrl,
   copyTextToClipboard,
-  createQrCodePattern,
   downloadIcsCalendar,
   formatIndonesianDate,
 } from '../../lib/storage';
@@ -37,6 +38,7 @@ import type {
   RsvpEntry,
   RsvpReply,
 } from '../../types';
+import { QrCodeImage } from '../QrCodeImage';
 import { ResilientImage } from '../ResilientImage';
 import type { ThemeComponentProps, ThemeTierKey } from './types';
 
@@ -686,24 +688,30 @@ export const ThemeQrTicketCard: React.FC<ThemeQrTicketCardProps> = ({
   note = 'Tunjukkan kode QR ini di meja registrasi tamu untuk proses check-in cepat.',
 }) => {
   const [copiedCode, setCopiedCode] = useState(false);
-  const payload = `YC:${invitation.slug}:${guestName}`;
-  const matrix = useMemo(() => createQrCodePattern(payload), [payload]);
-  const ticketCode = useMemo(() => {
-    const cleanSlug = invitation.slug
-      .replace(/[^a-z0-9]/gi, '')
-      .slice(0, 4)
-      .toUpperCase() || 'WED';
-    let hash = 0;
-    for (let i = 0; i < payload.length; i += 1) {
-      hash = (hash * 31 + payload.charCodeAt(i)) % 9999;
-    }
-    return `YC-${cleanSlug}-${String(hash).padStart(4, '0')}`;
-  }, [invitation.slug, payload]);
+  const [downloadingTicket, setDownloadingTicket] = useState(false);
+  const payload = useMemo(
+    () => buildGuestQrPayload(invitation.slug, guestName),
+    [invitation.slug, guestName]
+  );
 
   const handleCopyCode = async () => {
-    await copyTextToClipboard(ticketCode);
+    await copyTextToClipboard(payload);
     setCopiedCode(true);
     window.setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  const handleDownloadTicket = () => {
+    if (downloadingTicket) return;
+    setDownloadingTicket(true);
+    const primaryEvt = invitation.resepsi?.date ? invitation.resepsi : invitation.akad;
+    void downloadQrTicketPng({
+      payload,
+      guestName,
+      coupleTitle: `${invitation.groom.nickname} & ${invitation.bride.nickname}`,
+      eventDate: primaryEvt?.date ? formatIndonesianDate(primaryEvt.date) : undefined,
+      venueName: primaryEvt?.venue || undefined,
+      slug: invitation.slug,
+    }).finally(() => setDownloadingTicket(false));
   };
 
   const notchBg = outerBg || (isDark ? '#0B0B0D' : '#FAF7F0');
@@ -745,43 +753,35 @@ export const ThemeQrTicketCard: React.FC<ThemeQrTicketCardProps> = ({
             className="pointer-events-none absolute bottom-1 right-1 w-2.5 h-2.5 border-b border-r"
             style={{ borderColor: accent }}
           />
-          <div
-            className="grid gap-[1.5px]"
-            style={{
-              gridTemplateColumns: `repeat(${matrix.length}, minmax(0, 1fr))`,
-              width: '132px',
-              height: '132px',
-            }}
-            aria-label={`QR Check-in untuk ${guestName}`}
-          >
-            {matrix.flatMap((row, rIdx) =>
-              row.map((cell, cIdx) => (
-                <span
-                  key={`${rIdx}-${cIdx}`}
-                  className="block rounded-[0.5px]"
-                  style={{ backgroundColor: cell ? '#111111' : 'transparent' }}
-                />
-              ))
-            )}
-          </div>
+          <QrCodeImage
+            value={payload}
+            size={132}
+            darkColor="#111111"
+            lightColor="#FFFFFF"
+            alt={`QR Check-in untuk ${guestName}`}
+          />
         </div>
 
-        <div className="flex items-center justify-center gap-2">
-          <span
-            className="font-mono text-[11px] tracking-[0.14em] tabular-nums"
-            style={{ color: muted }}
-          >
-            {ticketCode}
-          </span>
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <button
             type="button"
             onClick={() => void handleCopyCode()}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-opacity hover:opacity-80 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
             style={{ borderColor: border, color: accent }}
-            aria-label="Salin kode tiket"
+            aria-label="Salin kode check-in QR"
           >
             {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedCode ? 'Disalin' : 'Salin'}</span>
+            <span>{copiedCode ? 'Kode Disalin' : 'Salin Kode Check-in'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={downloadingTicket}
+            onClick={handleDownloadTicket}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-medium transition-opacity hover:opacity-80 cursor-pointer disabled:opacity-50"
+            style={{ borderColor: border, color: text }}
+          >
+            <Download className="w-3 h-3" />
+            <span>{downloadingTicket ? 'Menyiapkan...' : 'Simpan E-Ticket'}</span>
           </button>
         </div>
       </div>

@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutDashboard,
   Link2,
+  Lock,
   LogOut,
   Maximize2,
   Menu,
@@ -53,6 +54,7 @@ import {
   slugify,
   validateImportedDatabase,
 } from '../lib/storage';
+import { resolvePackageSlot } from '../lib/packages';
 import type {
   AppDatabase,
   BankAccount,
@@ -1607,99 +1609,101 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         );
                                       });
                                       return (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setClientAccountTarget({
-                                              eventId: inv.id,
-                                              slug: inv.slug,
-                                              coupleName: `${inv.groom.nickname} & ${inv.bride.nickname}`,
-                                              existingEmail: existingEmail || undefined,
-                                              phone: matchedOrder?.no_wa || undefined,
-                                              hasLinkedUser,
-                                            })
-                                          }
-                                          className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                                            hasLinkedUser
-                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                              : 'border-[#2352C4]/35 bg-white text-[#192D73] hover:bg-[#EEF3FB]'
-                                          }`}
-                                          title={
-                                            hasLinkedUser
-                                              ? `Akun terhubung: ${existingEmail || 'Aktif'} (klik untuk ubah/reset password)`
-                                              : 'Buat akun Email & Password Portal Klien'
-                                          }
-                                        >
-                                          <UserPlus
-                                            className={`w-3.5 h-3.5 ${
-                                              hasLinkedUser ? 'text-emerald-700' : 'text-[#2352C4]'
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setClientAccountTarget({
+                                                eventId: inv.id,
+                                                slug: inv.slug,
+                                                coupleName: `${inv.groom.nickname} & ${inv.bride.nickname}`,
+                                                existingEmail: existingEmail || undefined,
+                                                phone: matchedOrder?.no_wa || undefined,
+                                                hasLinkedUser,
+                                              })
+                                            }
+                                            className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                              hasLinkedUser
+                                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                                : 'border-[#2352C4]/35 bg-white text-[#192D73] hover:bg-[#EEF3FB]'
                                             }`}
-                                          />
-                                          {hasLinkedUser ? 'Kelola Akun' : 'Buat Akun'}
-                                        </button>
+                                            title={
+                                              hasLinkedUser
+                                                ? `Akun terhubung: ${existingEmail || 'Aktif'} (klik untuk ubah/reset password)`
+                                                : 'Buat akun Email & Password Portal Klien (Paket Kintsugi)'
+                                            }
+                                          >
+                                            <UserPlus
+                                              className={`w-3.5 h-3.5 ${
+                                                hasLinkedUser ? 'text-emerald-700' : 'text-[#2352C4]'
+                                              }`}
+                                            />
+                                            {hasLinkedUser ? 'Kelola Akun' : 'Buat Akun'}
+                                          </button>
+
+                                          {accessKey && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={() => onNavigateClientDashboard(inv.slug, accessKey)}
+                                                className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-[#2352C4] text-xs font-medium hover:bg-[#DCE5F4]/70 cursor-pointer whitespace-nowrap"
+                                                title="Buka Link Dashboard Klien"
+                                              >
+                                                <LayoutDashboard className="w-3.5 h-3.5" />
+                                                Dashboard
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  void handleCopy(
+                                                    `dash-${inv.id}`,
+                                                    clientDashUrl,
+                                                    `Link Dashboard Klien /${inv.slug} tersalin.`
+                                                  )
+                                                }
+                                                className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2352C4]/35 text-[#2352C4] hover:bg-[#EEF3FB] cursor-pointer"
+                                                title="Salin Link Dashboard Klien"
+                                              >
+                                                {copiedKey === `dash-${inv.id}` ? (
+                                                  <Check className="w-3.5 h-3.5 text-[#2352C4]" />
+                                                ) : (
+                                                  <Link2 className="w-3.5 h-3.5" />
+                                                )}
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  void handleCopy(
+                                                    `bundle-${inv.id}`,
+                                                    waMessageText,
+                                                    `2 Link (Undangan & Dashboard) untuk /${inv.slug} tersalin.`
+                                                  )
+                                                }
+                                                className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
+                                                title="Salin teks 2 link (Link Undangan + Link Dashboard Klien)"
+                                              >
+                                                {copiedKey === `bundle-${inv.id}` ? (
+                                                  <Check className="w-3.5 h-3.5 text-[#2352C4]" />
+                                                ) : (
+                                                  <Copy className="w-3.5 h-3.5 text-[#2352C4]" />
+                                                )}
+                                                2 Link
+                                              </button>
+                                              <a
+                                                href={waShareToClient}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 whitespace-nowrap"
+                                                title="Kirim Link Undangan & Link Dashboard Klien ke WhatsApp"
+                                              >
+                                                <MessageCircle className="w-3.5 h-3.5" />
+                                                Kirim WA
+                                              </a>
+                                            </>
+                                          )}
+                                        </>
                                       );
                                     })()}
-
-                                    {accessKey && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => onNavigateClientDashboard(inv.slug, accessKey)}
-                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-[#2352C4] text-xs font-medium hover:bg-[#DCE5F4]/70 cursor-pointer whitespace-nowrap"
-                                          title="Buka Link Dashboard Klien"
-                                        >
-                                          <LayoutDashboard className="w-3.5 h-3.5" />
-                                          Dashboard
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            void handleCopy(
-                                              `dash-${inv.id}`,
-                                              clientDashUrl,
-                                              `Link Dashboard Klien /${inv.slug} tersalin.`
-                                            )
-                                          }
-                                          className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#2352C4]/35 text-[#2352C4] hover:bg-[#EEF3FB] cursor-pointer"
-                                          title="Salin Link Dashboard Klien"
-                                        >
-                                          {copiedKey === `dash-${inv.id}` ? (
-                                            <Check className="w-3.5 h-3.5 text-[#2352C4]" />
-                                          ) : (
-                                            <Link2 className="w-3.5 h-3.5" />
-                                          )}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            void handleCopy(
-                                              `bundle-${inv.id}`,
-                                              waMessageText,
-                                              `2 Link (Undangan & Dashboard) untuk /${inv.slug} tersalin.`
-                                            )
-                                          }
-                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#DCE5F4] bg-white text-xs text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
-                                          title="Salin teks 2 link (Link Undangan + Link Dashboard Klien)"
-                                        >
-                                          {copiedKey === `bundle-${inv.id}` ? (
-                                            <Check className="w-3.5 h-3.5 text-[#2352C4]" />
-                                          ) : (
-                                            <Copy className="w-3.5 h-3.5 text-[#2352C4]" />
-                                          )}
-                                          2 Link
-                                        </button>
-                                        <a
-                                          href={waShareToClient}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 whitespace-nowrap"
-                                          title="Kirim Link Undangan & Link Dashboard Klien ke WhatsApp"
-                                        >
-                                          <MessageCircle className="w-3.5 h-3.5" />
-                                          Kirim WA
-                                        </a>
-                                      </>
-                                    )}
 
                                     <button
                                       type="button"
@@ -1779,7 +1783,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <input
                   type="text"
                   value={editing.slug}
-                  onChange={(e) => updateEditing({ slug: slugify(e.target.value) })}
+                  onChange={(e) =>
+                    updateEditing({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9\s-]/g, '') })
+                  }
+                  onBlur={(e) => updateEditing({ slug: slugify(e.target.value) })}
                   placeholder="cth: rian-sinta"
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-mono-data"
                 />
@@ -2635,10 +2642,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             onUpdatePaymentAmounts={handleUpdateOrderPaymentAmounts}
             getWhatsAppUrl={getWhatsAppUrl}
             onUseForNewInvitation={handleCreateInvitationFromOrder}
-            hasMatchedInvitation={Boolean(matchedDetailInv)}
+            hasMatchedInvitation={
+              matchedDetailInv
+                ? resolvePackageSlot(matchedDetailInv.packageTier, siteContent.pricing) === 'kintsugi'
+                : false
+            }
             onOpenClientAccount={(ord) => {
               const targetInv = findMatchedInvitationForOrder(ord);
               if (!targetInv) return;
+              if (resolvePackageSlot(targetInv.packageTier, siteContent.pricing) !== 'kintsugi') {
+                showToast('Akun Portal Klien hanya tersedia untuk pesanan Paket Kintsugi.');
+                return;
+              }
               const localLinked = linkedAccountsBySlug[targetInv.slug];
               const existingEmail =
                 localLinked?.email ||

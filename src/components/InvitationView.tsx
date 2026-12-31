@@ -33,11 +33,12 @@ import { resolveThemeStationery } from '../lib/themeStationery';
 import {
   buildGoogleCalendarUrl,
   copyTextToClipboard,
-  createQrCodePattern,
   downloadIcsCalendar,
   formatIndonesianDate,
   formatShortDate,
 } from '../lib/storage';
+import { buildGuestQrPayload, downloadQrTicketPng } from '../lib/qrCheckin';
+import { QrCodeImage } from './QrCodeImage';
 import type { AttendanceStatus, CanvasSectionId, Invitation, RsvpEntry, RsvpReply, SectionDesignOverride, ThemeTemplate } from '../types';
 import { BlockAnimInner, CanvasElementsOverlay, getBlockTransformStyle, getBlockTypographyStyle, resolveBodySectionOrder } from './CanvasElementRenderer';
 import { CustomFeaturePageView } from './CustomFeaturePageView';
@@ -494,10 +495,11 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
     : undefined;
   const displayGuest = guestName.trim() || 'Tamu Undangan';
 
-  const qrPattern = useMemo(
-    () => createQrCodePattern(`${invitation.slug}:${displayGuest}`),
+  const qrPayload = useMemo(
+    () => buildGuestQrPayload(invitation.slug, displayGuest),
     [invitation.slug, displayGuest]
   );
+  const [downloadingTicket, setDownloadingTicket] = useState(false);
 
   const invitationRsvps = useMemo(
     () =>
@@ -2198,35 +2200,47 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
 
                   {feat.showQrCheckin && (
                   <div
-                    className="p-3 bg-white rounded-xl border shrink-0 transition-transform duration-500 hover:scale-105 shadow-md"
+                    className="flex flex-col items-center gap-2 shrink-0"
                     style={{
-                      borderColor: p.border,
                       transform: adatRegion ? 'translateZ(22px)' : undefined,
                     }}
-                    aria-label="Kode QR Check-in tamu"
                   >
-                    <svg
-                      width="88"
-                      height="88"
-                      viewBox="0 0 11 11"
-                      shapeRendering="crispEdges"
-                      className="block"
+                    <div
+                      className="p-2.5 bg-white rounded-xl border transition-transform duration-500 hover:scale-105 shadow-md"
+                      style={{ borderColor: p.border }}
+                      aria-label="Kode QR Check-in tamu"
                     >
-                      {qrPattern.map((row, rIdx) =>
-                        row.map((cell, cIdx) =>
-                          cell ? (
-                            <rect
-                              key={`${rIdx}-${cIdx}`}
-                              x={cIdx}
-                              y={rIdx}
-                              width="1"
-                              height="1"
-                              fill="#181715"
-                            />
-                          ) : null
-                        )
-                      )}
-                    </svg>
+                      <QrCodeImage
+                        value={qrPayload}
+                        size={112}
+                        darkColor="#0F1B3D"
+                        lightColor="#FFFFFF"
+                        alt={`Kode QR Check-in ${displayGuest}`}
+                      />
+                    </div>
+                    {!embedded && (
+                      <button
+                        type="button"
+                        disabled={downloadingTicket}
+                        onClick={() => {
+                          setDownloadingTicket(true);
+                          const primaryEvt = invitation.resepsi?.date ? invitation.resepsi : invitation.akad;
+                          void downloadQrTicketPng({
+                            payload: qrPayload,
+                            guestName: displayGuest,
+                            coupleTitle: `${invitation.groom.nickname} & ${invitation.bride.nickname}`,
+                            eventDate: primaryEvt?.date ? formatIndonesianDate(primaryEvt.date) : undefined,
+                            venueName: primaryEvt?.venue || undefined,
+                            slug: invitation.slug,
+                          }).finally(() => setDownloadingTicket(false));
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium underline underline-offset-4 hover:opacity-75 cursor-pointer disabled:opacity-50"
+                        style={{ color: accentTextColor }}
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>{downloadingTicket ? 'Menyiapkan...' : 'Simpan E-Ticket'}</span>
+                      </button>
+                    )}
                   </div>
                   )}
                 </div>

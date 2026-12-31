@@ -64,7 +64,7 @@ import {
   isPrivateNoindexRoute,
   type SeoMetadataPayload,
 } from './lib/seo';
-import { resolveThemePricing, syncThemesPricingWithPackages } from './lib/packages';
+import { resolvePackageSlot, resolveThemePricing, syncThemesPricingWithPackages } from './lib/packages';
 import { createInitialDatabase, formatRupiah, mergeSiteContent, resetDatabase } from './lib/storage';
 import { resolveCatalogTheme, syncThemesWithCore } from './components/themes/themeRegistry';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';

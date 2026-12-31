@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   Image as ImageIcon,
   KeyRound,
@@ -29,7 +30,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { formatRupiah } from '../lib/storage';
+import { formatIndonesianDate, formatRupiah } from '../lib/storage';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   INITIAL_CLIENT_EVENT,
@@ -59,6 +60,9 @@ import {
 } from '../lib/supabaseEvents';
 import type { SiteContent } from '../types';
 import { ClientThemeSettingsPanel } from './ClientThemeSettingsPanel';
+import { QrCodeImage } from './QrCodeImage';
+import { QrCheckinScannerPanel } from './admin/QrCheckinScannerPanel';
+import { buildGuestQrPayload, downloadQrTicketPng } from '../lib/qrCheckin';
 
 interface ClientAdminViewProps {
   slug?: string;
@@ -178,6 +182,9 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
   const [activeTab, setActiveTab] = useState<'guests' | 'generator' | 'gallery' | 'qr' | 'settings'>('guests');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [logoImgFailed, setLogoImgFailed] = useState(false);
+  const [workspaceLoaded, setWorkspaceLoaded] = useState<boolean>(
+    () => Boolean(initialEvent) || allowMockFallback || !isSupabaseConfigured
+  );
 
   useEffect(() => {
     setLogoImgFailed(false);
@@ -186,8 +193,10 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
   useEffect(() => {
     if (initialEvent) {
       setEvent(initialEvent);
+      setWorkspaceLoaded(true);
     } else if (allowMockFallback) {
       setEvent(resolveClientEvent(slug, accessToken));
+      setWorkspaceLoaded(true);
     }
     if (initialGuests) {
       setGuests(initialGuests);
@@ -207,6 +216,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           setEvent(res.event);
           if (res.guests) setGuests(res.guests);
         }
+        if (!cancelled) setWorkspaceLoaded(true);
         return;
       }
 
@@ -222,6 +232,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           }
         }
       }
+      if (!cancelled) setWorkspaceLoaded(true);
     })();
 
     return () => {
@@ -243,16 +254,31 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
   );
   const isTopTier = packageSlot === 'kintsugi';
   const isMidTier = packageSlot === 'dalkom';
+  const isBasicTier = packageSlot === 'sora' || (!isTopTier && !isMidTier);
+
+  // Fallback active tab if not supported in current package tier
+  useEffect(() => {
+    if (isBasicTier && (activeTab === 'gallery' || activeTab === 'qr')) {
+      setActiveTab('guests');
+    } else if (isMidTier && activeTab === 'qr') {
+      setActiveTab('guests');
+    }
+  }, [isBasicTier, isMidTier, activeTab]);
 
   // Filter & Search states
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'Hadir' | 'Tidak Hadir' | 'Belum Konfirmasi'
+  >('all');
+  const [groupFilter, setGroupFilter] = useState<
+    'all' | 'Keluarga' | 'Teman' | 'Rekan Kerja' | 'VIP'
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Add Guest Modal state
   const [showAddGuestModal, setShowAddGuestModal] = useState(false);
+  const [qrModalGuest, setQrModalGuest] = useState<MockClientGuest | null>(null);
+  const [downloadingGuestTicket, setDownloadingGuestTicket] = useState(false);
   const [newGuestName, setNewGuestName] = useState('');
   const [newGuestPhone, setNewGuestPhone] = useState('');
   const [newGuestGroup, setNewGuestGroup] = useState<'Keluarga' | 'Teman' | 'Rekan Kerja' | 'VIP'>(
@@ -269,9 +295,8 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
   useBodyScrollLock(showAddGuestModal || showAddPhotoModal || Boolean(paymentCelebration));
   const [newPhotoUrl, setNewPhotoUrl] = useState('');
 
-  // QR Check-in state
+  // QR Check-in search state
   const [qrScanInput, setQrScanInput] = useState('');
-  const [qrScanning, setQrScanning] = useState(false);
 
   // Payment Accordion state
   const [showPaymentInstructions, setShowPaymentInstructions] = useState(
@@ -487,19 +512,37 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     return diffDays > 0 ? diffDays : 0;
   }, [event.weddingDate]);
 
+  // Group Counts for Quick Filter
+  const guestGroupCounts = useMemo(() => {
+    const counts = {
+      Keluarga: 0,
+      Teman: 0,
+      'Rekan Kerja': 0,
+      VIP: 0,
+    };
+    for (const g of guests) {
+      if (g.group in counts) {
+        counts[g.group as keyof typeof counts]++;
+      }
+    }
+    return counts;
+  }, [guests]);
+
   // Filtered Guests
   const filteredGuests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return guests.filter((g) => {
-      const matchStatus = statusFilter === 'all' || g.status === statusFilter;
+      const matchStatus =
+        isBasicTier || statusFilter === 'all' || g.status === statusFilter;
+      const matchGroup = groupFilter === 'all' || g.group === groupFilter;
       const matchSearch =
         !q ||
         g.name.toLowerCase().includes(q) ||
         (g.phone ?? '').toLowerCase().includes(q) ||
         g.group.toLowerCase().includes(q);
-      return matchStatus && matchSearch;
+      return matchStatus && matchGroup && matchSearch;
     });
-  }, [guests, statusFilter, searchQuery]);
+  }, [guests, isBasicTier, statusFilter, groupFilter, searchQuery]);
 
   // Filtered QR Guests
   const qrFilteredGuests = useMemo(() => {
@@ -610,12 +653,12 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     showToast(`Tamu "${name}" telah dihapus.`);
   };
 
-  // QR Check-in action
-  const handleToggleCheckin = async (guestId: string) => {
+  // QR Check-in action (returns boolean for scanner confirmation card)
+  const handleToggleCheckin = async (guestId: string, forceChecked?: boolean): Promise<boolean> => {
     const prevGuests = guests;
     const target = guests.find((g) => g.id === guestId);
-    if (!target) return;
-    const checkedState = !target.checkedIn;
+    if (!target) return false;
+    const checkedState = typeof forceChecked === 'boolean' ? forceChecked : !target.checkedIn;
     const checkedTime = checkedState
       ? new Date().toLocaleTimeString('id-ID', {
           hour: '2-digit',
@@ -645,10 +688,65 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     if (!res.ok) {
       setGuests(prevGuests);
       showToast(res.error || 'Gagal memperbarui status check-in.');
-      return;
+      return false;
     }
 
     showToast(checkedState ? 'Tamu berhasil check-in di venue!' : 'Status check-in dibatalkan.');
+    return true;
+  };
+
+  const handleCreateAndCheckinWalkin = async (guestName: string): Promise<boolean> => {
+    const cleanName = guestName.trim();
+    if (!cleanName) return false;
+    const checkedTime =
+      new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }) + ' WIB';
+
+    const draftGuest: Omit<MockClientGuest, 'id' | 'updatedAt'> = {
+      name: cleanName,
+      group: 'Teman',
+      status: 'Hadir',
+      guestCount: 1,
+      checkedIn: true,
+      checkedInAt: checkedTime,
+    };
+
+    const res = await clientCreateGuestRemote({
+      eventId: event.id,
+      slug: event.slug,
+      guest: draftGuest,
+      clientToken: clientSessionToken,
+    });
+
+    if (!res.ok) {
+      showToast(res.error || 'Gagal mencatat tamu baru.');
+      return false;
+    }
+
+    const createdGuest: MockClientGuest = res.guest ?? {
+      ...draftGuest,
+      id: `g-${Date.now()}`,
+      updatedAt: 'Baru saja',
+    };
+
+    setGuests((prev) => [
+      { ...createdGuest, checkedIn: true, checkedInAt: createdGuest.checkedInAt || checkedTime },
+      ...prev,
+    ]);
+
+    if (res.guest?.id && !res.guest.checkedIn) {
+      await clientUpdateGuestRemote({
+        eventId: event.id,
+        guestId: res.guest.id,
+        patch: { checkedIn: true, checkedInAt: checkedTime },
+        clientToken: clientSessionToken,
+      });
+    }
+
+    showToast(`Tamu "${cleanName}" dicatat & langsung check-in!`);
+    return true;
   };
 
   // Gallery actions (stores gallery_urls array to Supabase and deletes removed Cloudinary asset)
@@ -768,6 +866,8 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     return buildClientShareMessage(genGuestName, event, genStyle);
   }, [genGuestName, event, genStyle]);
 
+  // Fully accessible across Sora, Dalkom, and Kintsugi packages
+
   return (
     <div className="min-h-[100dvh] overflow-x-clip yc-hero-ambient text-[#0F1B3D] font-sans antialiased selection:bg-[#2352C4]/20 pb-24">
       {/* Toast Notification */}
@@ -860,7 +960,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                         : 'bg-[#EEF3FB] text-[#52607D] border border-[#DCE5F4]'
                     }`}
                   >
-                    Paket {resolvedPkg.name}
+                    Paket {resolvedPkg.name} ({isTopTier ? 'Eksklusif & Lengkap' : isMidTier ? 'Populer' : 'Dasar'})
                   </span>
                 )}
                 <span className="text-xs text-[#52607D]">{event.themeName}</span>
@@ -901,34 +1001,94 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             </div>
           </div>
 
-          {/* 3 Metrik Utama */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-3 border-t border-[#DCE5F4]/80">
-            <div className="p-3 sm:p-4 rounded-xl bg-[#EEF3FB]/70 border border-[#DCE5F4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2352C4]/35">
-              <p className="text-[11px] text-[#52607D] font-medium truncate">Total Tamu</p>
-              <p className="text-xl sm:text-2xl font-bold text-[#0F1B3D] tabular-nums">
-                {metrics.total}
-              </p>
-              <p className="text-[10px] text-[#52607D]/80 hidden sm:block">Nama dalam database</p>
-            </div>
+          {/* 3 Metrik Utama disesuaikan per Paket */}
+          {isBasicTier ? (
+            /* Paket Sora Metrics: Fokus Tamu & Link Personal */
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 pt-3 border-t border-[#DCE5F4]/80">
+              <div className="p-3 sm:p-4 rounded-xl bg-[#EEF3FB]/70 border border-[#DCE5F4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2352C4]/35">
+                <p className="text-[11px] text-[#52607D] font-medium truncate">Total Tamu</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#0F1B3D] tabular-nums">
+                  {metrics.total}
+                </p>
+                <p className="text-[10px] text-[#52607D]/80">Nama dalam database</p>
+              </div>
 
-            <div className="p-3 sm:p-4 rounded-xl bg-[#F2FAF4] border border-[#CBEAD1] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
-              <p className="text-[11px] text-[#1E7039] font-medium truncate">Hadir</p>
-              <p className="text-xl sm:text-2xl font-bold text-[#1E7039] tabular-nums">
-                {metrics.hadir}
-              </p>
-              <p className="text-[10px] text-[#2F854D] hidden sm:block">
-                ~{metrics.totalPorsiHadir} Porsi tamu
-              </p>
-            </div>
+              <div className="p-3 sm:p-4 rounded-xl bg-[#F2FAF4] border border-[#CBEAD1] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-[11px] text-[#1E7039] font-medium truncate">Tautan Siap Kirim</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#1E7039] tabular-nums">
+                  {metrics.total}
+                </p>
+                <p className="text-[10px] text-[#2F854D]">Link personal (?to=) aktif</p>
+              </div>
 
-            <div className="p-3 sm:p-4 rounded-xl bg-[#FFF9F2] border border-[#F6DFC4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
-              <p className="text-[11px] text-[#9A5B13] font-medium truncate">Belum Konfirmasi</p>
-              <p className="text-xl sm:text-2xl font-bold text-[#9A5B13] tabular-nums">
-                {metrics.belum}
-              </p>
-              <p className="text-[10px] text-[#B06B1B] hidden sm:block">Menunggu respon</p>
+              <div className="p-3 sm:p-4 rounded-xl bg-[#FFF9F2] border border-[#F6DFC4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-[11px] text-[#9A5B13] font-medium truncate">Fasilitas Paket Sora</p>
+                <p className="text-sm sm:text-base font-bold text-[#9A5B13] truncate">
+                  Link &amp; WA Unlimited
+                </p>
+                <p className="text-[10px] text-[#B06B1B]">RSVP online mulai Paket Dalkom</p>
+              </div>
             </div>
-          </div>
+          ) : isMidTier ? (
+            /* Paket Dalkom Metrics: Tamu + RSVP Realtime */
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-3 border-t border-[#DCE5F4]/80">
+              <div className="p-3 sm:p-4 rounded-xl bg-[#EEF3FB]/70 border border-[#DCE5F4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2352C4]/35">
+                <p className="text-[11px] text-[#52607D] font-medium truncate">Total Tamu</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#0F1B3D] tabular-nums">
+                  {metrics.total}
+                </p>
+                <p className="text-[10px] text-[#52607D]/80 hidden sm:block">Nama dalam database</p>
+              </div>
+
+              <div className="p-3 sm:p-4 rounded-xl bg-[#F2FAF4] border border-[#CBEAD1] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-[11px] text-[#1E7039] font-medium truncate">Hadir</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#1E7039] tabular-nums">
+                  {metrics.hadir}
+                </p>
+                <p className="text-[10px] text-[#2F854D] hidden sm:block">
+                  ~{metrics.totalPorsiHadir} Porsi tamu
+                </p>
+              </div>
+
+              <div className="p-3 sm:p-4 rounded-xl bg-[#FFF9F2] border border-[#F6DFC4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-[11px] text-[#9A5B13] font-medium truncate">Belum Konfirmasi</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#9A5B13] tabular-nums">
+                  {metrics.belum}
+                </p>
+                <p className="text-[10px] text-[#B06B1B] hidden sm:block">Menunggu respon RSVP</p>
+              </div>
+            </div>
+          ) : (
+            /* Paket Kintsugi Metrics: Tamu + RSVP + Check-in Venue */
+            <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-3 border-t border-[#DCE5F4]/80">
+              <div className="p-3 sm:p-4 rounded-xl bg-[#EEF3FB]/70 border border-[#DCE5F4] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#2352C4]/35">
+                <p className="text-[11px] text-[#52607D] font-medium truncate">Total Tamu</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#0F1B3D] tabular-nums">
+                  {metrics.total}
+                </p>
+                <p className="text-[10px] text-[#52607D]/80 hidden sm:block">Nama dalam database</p>
+              </div>
+
+              <div className="p-3 sm:p-4 rounded-xl bg-[#F2FAF4] border border-[#CBEAD1] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-[11px] text-[#1E7039] font-medium truncate">Hadir</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#1E7039] tabular-nums">
+                  {metrics.hadir}
+                </p>
+                <p className="text-[10px] text-[#2F854D] hidden sm:block">
+                  ~{metrics.totalPorsiHadir} Porsi tamu
+                </p>
+              </div>
+
+              <div className="p-3 sm:p-4 rounded-xl bg-[#F0F5FF] border border-[#C5D7FA] space-y-0.5 transition-all duration-200 hover:-translate-y-0.5">
+                <p className="text-[11px] text-[#192D73] font-medium truncate">Check-in Venue (QR)</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#192D73] tabular-nums">
+                  {metrics.checkedInCount}{' '}
+                  <span className="text-xs font-normal text-[#52607D]">/ {metrics.total}</span>
+                </p>
+                <p className="text-[10px] text-[#2352C4] hidden sm:block">Scanner kamera aktif</p>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Status & Instruksi Pembayaran */}
@@ -1069,7 +1229,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           )}
         </section>
 
-        {/* Tab Navigation Menu */}
+        {/* Tab Navigation Menu Disesuaikan per Paket */}
         <div className="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-2 scrollbar-none border-b border-[#DCE5F4]">
           <button
             type="button"
@@ -1081,7 +1241,11 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Daftar Tamu ({metrics.total})</span>
+            <span>
+              {isBasicTier
+                ? `Daftar Tamu (${metrics.total})`
+                : `Daftar Tamu & RSVP (${metrics.total})`}
+            </span>
           </button>
 
           <button
@@ -1097,31 +1261,41 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             <span>Generator Link & WA</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('gallery')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap ${
-              activeTab === 'gallery'
-                ? 'yc-brand-btn'
-                : 'text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB]'
-            }`}
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            <span>Galeri Foto ({event.photos.length})</span>
-          </button>
+          {/* Galeri Foto: Dalkom & Kintsugi Only */}
+          {!isBasicTier && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('gallery')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                activeTab === 'gallery'
+                  ? 'yc-brand-btn'
+                  : 'text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB]'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>
+                {isMidTier
+                  ? `Galeri Foto (${event.photos.length}/15)`
+                  : `Galeri Foto & Video (${event.photos.length})`}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('qr')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap ${
-              activeTab === 'qr'
-                ? 'yc-brand-btn'
-                : 'text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB]'
-            }`}
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            <span>QR Check-in ({metrics.checkedInCount})</span>
-          </button>
+          {/* QR Check-in: Kintsugi Exclusive Only */}
+          {isTopTier && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('qr')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                activeTab === 'qr'
+                  ? 'yc-brand-btn'
+                  : 'text-[#52607D] hover:text-[#192D73] hover:bg-[#EEF3FB]'
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>QR Check-in Venue ({metrics.checkedInCount})</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1133,7 +1307,13 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Gaya &amp; Pengaturan</span>
+            <span>
+              {isBasicTier
+                ? 'Pengaturan Bagikan'
+                : isMidTier
+                ? 'Gaya & Musik Latar'
+                : 'Gaya, Font & Musik'}
+            </span>
           </button>
         </div>
 
@@ -1143,27 +1323,54 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             {/* Filter & Action Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 yc-elevated-card p-3.5 rounded-xl">
               <div className="flex items-center gap-1 overflow-x-auto overscroll-x-contain pb-1 sm:pb-0 scrollbar-none">
-                {(
-                  [
-                    { key: 'all', label: `Semua (${metrics.total})` },
-                    { key: 'Hadir', label: `Hadir (${metrics.hadir})` },
-                    { key: 'Tidak Hadir', label: `Tidak Hadir (${metrics.tidakHadir})` },
-                    { key: 'Belum Konfirmasi', label: `Belum Konfirmasi (${metrics.belum})` },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setStatusFilter(tab.key)}
-                    className={`px-2.5 py-1.5 text-xs rounded-md font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                      statusFilter === tab.key
-                        ? 'bg-[#EEF3FB] text-[#192D73] border border-[#2352C4]/30 font-semibold'
-                        : 'text-[#52607D] border border-transparent hover:text-[#0F1B3D] hover:bg-[#F8FAFC]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+                {isBasicTier ? (
+                  /* Sora: Filter by Group */
+                  (
+                    [
+                      { key: 'all', label: `Semua (${metrics.total})` },
+                      { key: 'Keluarga', label: `Keluarga (${guestGroupCounts.Keluarga})` },
+                      { key: 'Teman', label: `Teman (${guestGroupCounts.Teman})` },
+                      { key: 'Rekan Kerja', label: `Rekan (${guestGroupCounts['Rekan Kerja']})` },
+                      { key: 'VIP', label: `VIP (${guestGroupCounts.VIP})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setGroupFilter(tab.key)}
+                      className={`px-2.5 py-1.5 text-xs rounded-md font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                        groupFilter === tab.key
+                          ? 'bg-[#EEF3FB] text-[#192D73] border border-[#2352C4]/30 font-semibold'
+                          : 'text-[#52607D] border border-transparent hover:text-[#0F1B3D] hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))
+                ) : (
+                  /* Dalkom & Kintsugi: Filter by RSVP status */
+                  (
+                    [
+                      { key: 'all', label: `Semua (${metrics.total})` },
+                      { key: 'Hadir', label: `Hadir (${metrics.hadir})` },
+                      { key: 'Tidak Hadir', label: `Tidak Hadir (${metrics.tidakHadir})` },
+                      { key: 'Belum Konfirmasi', label: `Belum Konfirmasi (${metrics.belum})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setStatusFilter(tab.key)}
+                      className={`px-2.5 py-1.5 text-xs rounded-md font-medium transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                        statusFilter === tab.key
+                          ? 'bg-[#EEF3FB] text-[#192D73] border border-[#2352C4]/30 font-semibold'
+                          : 'text-[#52607D] border border-transparent hover:text-[#0F1B3D] hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -1216,14 +1423,16 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                           <span className="px-2 py-0.5 rounded-md bg-[#EEF3FB] border border-[#DCE5F4] text-[10px] text-[#192D73] font-medium shrink-0">
                             {guest.group}
                           </span>
-                          {guest.checkedIn && (
+                          {/* Checked-in badge only for Kintsugi tier with QR */}
+                          {isTopTier && guest.checkedIn && (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium shrink-0 flex items-center gap-1">
                               <Check className="w-2.5 h-2.5" /> Checked-in
                             </span>
                           )}
                         </div>
 
-                        {guest.message && (
+                        {/* Guest RSVP Message (Dalkom & Kintsugi) */}
+                        {!isBasicTier && guest.message && (
                           <p className="text-xs text-[#52607D] italic line-clamp-1">
                             "{guest.message}"
                           </p>
@@ -1231,7 +1440,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#52607D]/80">
                           {guest.phone && <span>WA: {guest.phone}</span>}
-                          {guest.status === 'Hadir' && (
+                          {!isBasicTier && guest.status === 'Hadir' && (
                             <span className="text-emerald-700 font-medium">
                               Konfirmasi {guest.guestCount} Orang
                             </span>
@@ -1242,26 +1451,46 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
                       {/* Quick Actions */}
                       <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                        <select
-                          value={guest.status}
-                          onChange={(e) =>
-                            handleUpdateStatus(
-                              guest.id,
-                              e.target.value as 'Hadir' | 'Tidak Hadir' | 'Belum Konfirmasi'
-                            )
-                          }
-                          className={`text-xs px-2 py-1 rounded-md border font-medium cursor-pointer transition-colors ${
-                            guest.status === 'Hadir'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : guest.status === 'Tidak Hadir'
-                              ? 'bg-rose-50 text-rose-800 border-rose-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}
-                        >
-                          <option value="Hadir">Hadir</option>
-                          <option value="Belum Konfirmasi">Belum Konfirmasi</option>
-                          <option value="Tidak Hadir">Tidak Hadir</option>
-                        </select>
+                        {!isBasicTier ? (
+                          /* Dalkom & Kintsugi: RSVP Status Dropdown */
+                          <select
+                            value={guest.status}
+                            onChange={(e) =>
+                              handleUpdateStatus(
+                                guest.id,
+                                e.target.value as 'Hadir' | 'Tidak Hadir' | 'Belum Konfirmasi'
+                              )
+                            }
+                            className={`text-xs px-2 py-1 rounded-md border font-medium cursor-pointer transition-colors ${
+                              guest.status === 'Hadir'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : guest.status === 'Tidak Hadir'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            <option value="Hadir">Hadir</option>
+                            <option value="Belum Konfirmasi">Belum Konfirmasi</option>
+                            <option value="Tidak Hadir">Tidak Hadir</option>
+                          </select>
+                        ) : (
+                          /* Sora: Ready Link Badge */
+                          <span className="text-[11px] px-2 py-1 rounded-md bg-[#EEF3FB] text-[#192D73] font-medium border border-[#DCE5F4]">
+                            Tautan Siap
+                          </span>
+                        )}
+
+                        {/* QR Code & E-Ticket Modal: Exclusive to Kintsugi */}
+                        {isTopTier && (
+                          <button
+                            type="button"
+                            onClick={() => setQrModalGuest(guest)}
+                            className="p-1.5 rounded-md border border-[#DCE5F4] bg-[#EEF3FB] hover:bg-[#2352C4] text-[#192D73] hover:text-white transition-colors cursor-pointer"
+                            title="Lihat QR & Kode Check-in tamu (E-Ticket)"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -1524,7 +1753,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                   QR Check-in Tamu di Lokasi Resepsi
                 </h3>
                 <p className="text-xs text-[#52607D]">
-                  Placeholder UI scanner penerima tamu di meja registrasi venue untuk verifikasi kehadiran real-time.
+                  Scan kode QR E-Ticket tamu dengan kamera HP, unggah screenshot QR, atau masukkan nama/kode secara manual.
                 </p>
               </div>
 
@@ -1536,55 +1765,13 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
               </div>
             </div>
 
-            {!isTopTier && (
-              <div className="p-3.5 rounded-xl bg-[#EEF3FB] border border-[#DCE5F4] text-xs text-[#52607D] flex items-center gap-2">
-                <Lock className="w-4 h-4 text-[#2352C4] shrink-0" />
-                <span>
-                  Fitur QR Check-in aktif penuh pada Paket{' '}
-                  <strong className="text-[#0F1B3D]">
-                    {topPkg.active ? topPkg.name : 'Signature'}
-                  </strong>
-                  . Berikut adalah pratinjau komponen penerima tamu.
-                </span>
-              </div>
-            )}
-
-            {/* Scanner Viewfinder Placeholder */}
-            <div className="relative aspect-video max-h-64 w-full rounded-2xl overflow-hidden bg-gradient-to-b from-[#0F1B3D] to-[#192D73] border border-[#2352C4]/35 flex flex-col items-center justify-center p-6 text-white text-center space-y-3 shadow-[0_12px_30px_-8px_rgba(15,27,61,0.3)]">
-              <div className="w-28 h-28 rounded-2xl border-2 border-dashed border-[#89B0FF] relative flex items-center justify-center">
-                <div className="w-full h-0.5 bg-[#89B0FF] absolute top-1/2 -translate-y-1/2 animate-pulse" />
-                <QrCode className="w-10 h-10 text-[#DCE8FF] opacity-80" />
-              </div>
-
-              <div className="space-y-1 max-w-sm">
-                <p className="text-xs font-semibold text-[#DCE8FF]">
-                  {qrScanning ? 'Memindai Kode Tamu...' : 'Kamera Scanner QR Meja Penerima Tamu'}
-                </p>
-                <p className="text-[11px] text-[#B7C8EA]">
-                  Scan QR e-ticket tamu untuk mencatat waktu kedatangan otomatis.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setQrScanning(true);
-                  window.setTimeout(() => {
-                    setQrScanning(false);
-                    const notCheckedIn = guests.find((g) => !g.checkedIn);
-                    if (notCheckedIn) {
-                      handleToggleCheckin(notCheckedIn.id);
-                    } else {
-                      showToast('Semua tamu dalam daftar telah check-in!');
-                    }
-                  }, 700);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-[#EEF3FB] text-[#0F1B3D] text-xs font-bold transition-all cursor-pointer shadow-[0_6px_16px_-4px_rgba(0,0,0,0.25)]"
-              >
-                <Camera className="w-3.5 h-3.5 text-[#2352C4]" />
-                <span>Simulasi Scan QR Tamu</span>
-              </button>
-            </div>
+            {/* Real Live Camera, Image Upload & Manual Code QR Scanner */}
+            <QrCheckinScannerPanel
+              eventSlug={event.slug}
+              guests={guests}
+              onCheckinGuest={(guest) => handleToggleCheckin(guest.id, true)}
+              onCreateAndCheckinWalkin={handleCreateAndCheckinWalkin}
+            />
 
             {/* Manual Check-in Search */}
             <div className="space-y-3 pt-2 border-t border-[#DCE5F4]/80">
@@ -1649,6 +1836,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             packageTier={event.packageTier}
             isTopTier={isTopTier}
             isMidTier={isMidTier}
+            isBasicTier={isBasicTier}
             initialAccentColor={event.features?.accentColor}
             initialFontId={event.features?.fontId}
             initialMusicPreset={event.musicPreset}
@@ -1970,6 +2158,112 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           </div>
         </div>
       )}
+      {/* Guest QR & Check-in Code Modal */}
+      {qrModalGuest && (() => {
+        const guestPayload = buildGuestQrPayload(event.slug, qrModalGuest.name, qrModalGuest.id);
+        const guestPersonalUrl = `${window.location.origin}/?slug=${encodeURIComponent(
+          event.slug
+        )}&to=${encodeURIComponent(qrModalGuest.name)}`;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/55 backdrop-blur-sm p-4"
+            onClick={() => setQrModalGuest(null)}
+          >
+            <div
+              className="w-full max-w-sm bg-white rounded-2xl border border-[#DCE5F4] shadow-2xl p-6 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#2352C4]">
+                    QR & Kode Check-in Tamu
+                  </p>
+                  <h4 className="text-base font-bold text-[#0F1B3D] truncate">
+                    {qrModalGuest.name}
+                  </h4>
+                  <p className="text-[11px] text-[#52607D]">
+                    {qrModalGuest.group} · {qrModalGuest.status}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrModalGuest(null)}
+                  className="p-1.5 rounded-lg hover:bg-[#EEF3FB] text-[#52607D] cursor-pointer"
+                  aria-label="Tutup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex justify-center p-4 rounded-xl bg-[#F8FAFC] border border-[#DCE5F4]">
+                <div className="p-2.5 bg-white rounded-xl border border-[#DCE5F4] shadow-sm">
+                  <QrCodeImage
+                    value={guestPayload}
+                    size={168}
+                    darkColor="#0F1B3D"
+                    lightColor="#FFFFFF"
+                    alt={`QR Check-in ${qrModalGuest.name}`}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-semibold text-[#0F1B3D]">
+                  Kode Check-in (untuk tempel manual di scanner)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={guestPayload}
+                    className="flex-1 min-w-0 px-2.5 py-2 text-[11px] font-mono rounded-lg border border-[#DCE5F4] bg-[#F8FAFC] text-[#0F1B3D]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(guestPayload, 'Kode check-in QR disalin!')}
+                    className="px-3 py-2 rounded-lg yc-brand-btn text-xs font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Salin
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={downloadingGuestTicket}
+                  onClick={() => {
+                    setDownloadingGuestTicket(true);
+                    void downloadQrTicketPng({
+                      payload: guestPayload,
+                      guestName: qrModalGuest.name,
+                      coupleTitle: event.coupleTitle,
+                      eventDate: event.weddingDate ? formatIndonesianDate(event.weddingDate) : undefined,
+                      venueName: event.venueName,
+                      slug: event.slug,
+                    }).finally(() => setDownloadingGuestTicket(false));
+                  }}
+                  className="py-2 px-3 rounded-xl bg-[#EEF3FB] border border-[#DCE5F4] hover:border-[#2352C4] text-[#192D73] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {downloadingGuestTicket ? 'Menyiapkan...' : 'Unduh E-Ticket'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(guestPersonalUrl, `Link undangan ${qrModalGuest.name} disalin!`)
+                  }
+                  className="py-2 px-3 rounded-xl bg-white border border-[#DCE5F4] hover:bg-[#EEF3FB] text-[#192D73] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Salin Link
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

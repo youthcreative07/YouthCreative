@@ -226,8 +226,20 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
   const heroUploadRef = useRef<HTMLInputElement | null>(null);
   const logoUploadRef = useRef<HTMLInputElement | null>(null);
 
+  const lastSyncedSiteContentJsonRef = useRef<string>(JSON.stringify(siteContent));
+
   useEffect(() => {
-    setDraft(structuredClone(siteContent));
+    const incomingJson = JSON.stringify(siteContent);
+    if (incomingJson === lastSyncedSiteContentJsonRef.current) return;
+    setDraft((prevDraft) => {
+      // If user has no unsaved edits relative to previous synced prop, accept fresh remote update
+      if (JSON.stringify(prevDraft) === lastSyncedSiteContentJsonRef.current) {
+        lastSyncedSiteContentJsonRef.current = incomingJson;
+        return structuredClone(siteContent);
+      }
+      lastSyncedSiteContentJsonRef.current = incomingJson;
+      return prevDraft;
+    });
   }, [siteContent]);
 
   useEffect(() => {
