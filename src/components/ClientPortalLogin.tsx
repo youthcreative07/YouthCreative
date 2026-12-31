@@ -11,10 +11,10 @@ import { normalizePhoneForWhatsApp } from '../lib/storage';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   allowMockFallback,
-  ensureSupabaseClient,
+  clientPortalSupabase,
+  ensureClientPortalSupabaseClient,
   getSupabaseConfigErrorMessage,
   isSupabaseConfigured,
-  supabase,
 } from '../lib/supabase';
 import {
   fetchClientEventForAuthUser,
@@ -189,9 +189,9 @@ export const ClientPortalLogin: React.FC<ClientPortalLoginProps> = ({
 
     setIsSubmitting(true);
     try {
-      let activeSupabase = isSupabaseConfigured ? supabase : null;
+      let activeSupabase = isSupabaseConfigured ? clientPortalSupabase : null;
       if (!activeSupabase) {
-        activeSupabase = await ensureSupabaseClient();
+        activeSupabase = await ensureClientPortalSupabaseClient();
       }
 
       if (!activeSupabase) {

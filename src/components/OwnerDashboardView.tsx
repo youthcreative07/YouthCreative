@@ -204,6 +204,15 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       try {
         const status = await verifyOwnerAuthProfile();
         if (cancelled) return;
+        if (status.authenticated && status.isClient) {
+          await supabase?.auth.signOut().catch(() => {});
+          if (cancelled) return;
+          setOwnerAuth({ authenticated: false, isOwner: false });
+          setLoginError(
+            'Sesi sebelumnya menggunakan akun Portal Klien. Sekarang sesi Klien & Owner sudah dipisah—silakan login dengan akun Owner.'
+          );
+          return;
+        }
         setOwnerAuth(status);
         if (status.authenticated && status.isOwner) {
           await loadOwnerWorkspace();
@@ -243,7 +252,7 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
 
     setLoginSubmitting(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password: loginPassword,
       });
@@ -253,6 +262,22 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
             ? 'Email atau password tidak sesuai.'
             : error.message
         );
+        return;
+      }
+      if (data.user?.id) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if ((profile as { role?: string | null } | null)?.role === 'client') {
+          await supabase.auth.signOut().catch(() => {});
+          setOwnerAuth({ authenticated: false, isOwner: false });
+          setLoginError(
+            'Email ini terdaftar sebagai akun Portal Klien, bukan akun Admin/Owner. Gunakan akun Owner untuk masuk ke /dashboard.'
+          );
+          return;
+        }
       }
     } catch {
       setLoginError('Gagal menghubungi server autentikasi Supabase.');
@@ -801,17 +826,17 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
           <div className="flex flex-col gap-2 pt-2">
             <button
               type="button"
+              onClick={handleOwnerLogout}
+              className="w-full py-2.5 rounded-lg yc-brand-btn text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Ganti &amp; Login dengan Akun Owner
+            </button>
+            <button
+              type="button"
               onClick={() => void copyToClipboard(sqlHint, 'Query SQL owner disalin!')}
               className="w-full py-2 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] hover:bg-[#DCE5F4]/60 text-xs font-semibold text-[#192D73] cursor-pointer transition-colors"
             >
               Salin Query SQL Owner
-            </button>
-            <button
-              type="button"
-              onClick={handleOwnerLogout}
-              className="w-full py-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-semibold text-rose-700 cursor-pointer transition-colors"
-            >
-              Keluar dari Akun
             </button>
             <button
               type="button"

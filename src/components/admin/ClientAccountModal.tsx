@@ -7,6 +7,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   Mail,
   MessageCircle,
   RefreshCw,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import { STUDIO_NAME } from '../../data/seed';
 import { copyTextToClipboard, normalizePhoneForWhatsApp } from '../../lib/storage';
-import { provisionClientAccountViaApi } from '../../lib/supabaseEvents';
+import { fetchClientAccountViaApi, provisionClientAccountViaApi } from '../../lib/supabaseEvents';
 import { useBodyScrollLock } from '../../lib/useBodyScrollLock';
 
 export interface ClientAccountModalTarget {
@@ -65,14 +66,22 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
 }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [savedVaultPassword, setSavedVaultPassword] = useState('');
+  const [isLinkedOnServer, setIsLinkedOnServer] = useState(false);
+  const [loadingAccount, setLoadingAccount] = useState(false);
+  const [loadAccountError, setLoadAccountError] = useState('');
   const [showPassword, setShowPassword] = useState(true);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [copiedSavedPassword, setCopiedSavedPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedCreds, setCopiedCreds] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [createdInfo, setCreatedInfo] = useState<{
     email: string;
     password: string;
     passwordChanged: boolean;
+    vaultPersisted: boolean;
     slug: string;
     createdNewUser: boolean;
   } | null>(null);
@@ -89,11 +98,62 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
         : '';
     setEmail(initialEmail);
     setPassword('');
+    setSavedVaultPassword('');
+    setIsLinkedOnServer(Boolean(target.hasLinkedUser));
     setShowPassword(true);
+    setIsChangingPassword(false);
+    setCopiedSavedPassword(false);
     setErrorMsg('');
+    setLoadAccountError('');
     setCreatedInfo(null);
     setCopiedCreds(false);
-  }, [open, target?.eventId, target?.slug, target?.existingEmail]);
+
+    if (!target.eventId && !target.slug && !initialEmail) {
+      setLoadingAccount(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    setLoadingAccount(true);
+
+    void (async () => {
+      try {
+        const headers = getAuthHeaders ? await getAuthHeaders() : undefined;
+        const res = await fetchClientAccountViaApi({
+          eventId: target.eventId,
+          slug: target.slug,
+          email: initialEmail || undefined,
+          headers,
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        if (res.ok) {
+          if (res.linked) {
+            setIsLinkedOnServer(true);
+          }
+          if (res.email) {
+            setEmail((prev) => prev || res.email || '');
+          }
+          if (res.hasSavedPassword && res.savedPassword) {
+            setSavedVaultPassword(res.savedPassword);
+            setPassword(res.savedPassword);
+          }
+        } else if (res.error !== 'aborted') {
+          setLoadAccountError(res.error || 'Gagal memuat password tersimpan dari server.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingAccount(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [open, target?.eventId, target?.slug, target?.existingEmail, reloadNonce]);
 
   useEffect(() => {
     if (!open) return;
@@ -120,18 +180,13 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
       setErrorMsg('Masukkan alamat email klien yang valid.');
       return;
     }
-    const existingClean =
-      target.existingEmail && target.existingEmail !== '-'
-        ? target.existingEmail.trim().toLowerCase()
-        : '';
-    const isSameExistingAccount = Boolean(
-      target.hasLinkedUser && existingClean && cleanEmail === existingClean
-    );
-    if (!password && !isSameExistingAccount) {
+    const shouldUpdatePassword = !isLinkedOnServer || isChangingPassword;
+    const passwordToSend = shouldUpdatePassword ? password : '';
+    if (shouldUpdatePassword && !passwordToSend) {
       setErrorMsg('Buat password manual (minimal 6 karakter) atau klik Buat Password Acak.');
       return;
     }
-    if (password && password.length < 6) {
+    if (passwordToSend && passwordToSend.length < 6) {
       setErrorMsg('Password klien minimal 6 karakter.');
       return;
     }
@@ -143,7 +198,7 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
         eventId: target.eventId,
         slug: target.slug,
         email: cleanEmail,
-        password,
+        password: passwordToSend,
         fullName: target.coupleName,
         headers,
       });
@@ -156,10 +211,18 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
       const finalSlug = res.slug || target.slug;
       const finalEmail = res.email || cleanEmail;
       const passwordChanged = Boolean(res.createdNewUser || res.updatedPassword);
+      const finalPassword = res.savedPassword || passwordToSend || savedVaultPassword;
+      if (finalPassword) {
+        setSavedVaultPassword(finalPassword);
+        setPassword(finalPassword);
+      }
+      setIsLinkedOnServer(true);
+      setIsChangingPassword(false);
       setCreatedInfo({
         email: finalEmail,
-        password,
+        password: finalPassword,
         passwordChanged,
+        vaultPersisted: Boolean(res.vaultPersisted),
         slug: finalSlug,
         createdNewUser: Boolean(res.createdNewUser),
       });
@@ -186,7 +249,7 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
       `Berikut info akun Portal Klien ${studioName} untuk mengelola daftar tamu, ucapan, & detail undangan Anda:`,
       `• Link Login: ${portalUrl}`,
       `• Email: ${createdInfo.email}`,
-      createdInfo.passwordChanged
+      createdInfo.password
         ? `• Password: ${createdInfo.password}`
         : '• Password: Tetap menggunakan password sebelumnya',
       '',
@@ -269,6 +332,11 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
                 <p className="text-emerald-800">
                   Klien sudah bisa langsung login di Portal Klien menggunakan data di bawah ini.
                 </p>
+                {createdInfo.password && !createdInfo.vaultPersisted && (
+                  <p className="text-amber-800 pt-1">
+                    Catatan: password berhasil aktif di akun klien, namun salinan terenkripsinya belum tersimpan di server.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -291,7 +359,7 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
                 <span className="text-[10px] uppercase tracking-wider text-[#52607D] block">
                   Password
                 </span>
-                {createdInfo.passwordChanged ? (
+                {createdInfo.password ? (
                   <p className="font-mono-data font-semibold text-[#0F1B3D] mt-0.5 select-all">
                     {createdInfo.password}
                   </p>
@@ -344,10 +412,29 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
               </div>
             )}
 
+            {loadAccountError && !errorMsg && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start justify-between gap-2">
+                <span>{loadAccountError}</span>
+                <button
+                  type="button"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  className="shrink-0 font-semibold text-[#192D73] hover:underline cursor-pointer"
+                >
+                  Muat Ulang
+                </button>
+              </div>
+            )}
+
             <div className="p-3 rounded-xl bg-[#EEF3FB] border border-[#DCE5F4] text-[11px] text-[#192D73] leading-relaxed">
-              {target.hasLinkedUser
-                ? 'Akun klien sudah terhubung. Password tidak akan berubah otomatis—isi password baru hanya jika ingin menggantinya secara manual.'
-                : 'Ketik password secara manual (min. 6 karakter) atau klik Buat Password Acak. Akun langsung aktif tanpa verifikasi email.'}
+              {loadingAccount
+                ? 'Memuat data akun dan password tersimpan...'
+                : loadAccountError
+                ? 'Gagal membaca password tersimpan dari server. Klik Muat Ulang di atas atau pastikan sesi login admin masih aktif.'
+                : isLinkedOnServer
+                ? isChangingPassword
+                  ? 'Mode ganti password aktif. Password lama baru akan berubah setelah kamu menekan tombol Simpan Password Baru.'
+                  : 'Akun klien sudah terhubung. Password dikunci agar tidak berubah tidak sengaja—klik Ganti Password hanya jika ingin menggantinya.'
+                : 'Ketik password secara manual (min. 6 karakter) atau klik Buat Password Acak. Password akan tersimpan dan selalu tampil setiap kali jendela ini dibuka.'}
             </div>
 
             <div className="space-y-1.5">
@@ -380,6 +467,7 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
                 <input
                   id="modal-client-email"
                   type="email"
+                  autoComplete="off"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -390,58 +478,147 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="modal-client-password"
-                  className="block text-xs font-medium text-[#0F1B3D]"
-                >
-                  {target.hasLinkedUser
-                    ? 'Password Baru (Opsional)'
-                    : 'Password Manual (min. 6 karakter)'}
-                </label>
+            {isLinkedOnServer && !isChangingPassword ? (
+              <div className="space-y-2.5 p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE5F4]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F1B3D]">
+                    <Lock className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Password Saat Ini</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-800">
+                    Belum Diubah
+                  </span>
+                </div>
+
+                {loadingAccount ? (
+                  <div className="h-10 px-3 rounded-lg bg-white border border-[#DCE5F4] flex items-center gap-2 text-xs text-[#52607D]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2352C4]" />
+                    <span>Memuat password tersimpan...</span>
+                  </div>
+                ) : savedVaultPassword ? (
+                  <div className="h-10 px-3 rounded-lg bg-white border border-[#DCE5F4] flex items-center justify-between gap-2">
+                    <span className="font-mono-data text-xs font-semibold text-[#0F1B3D] truncate select-all">
+                      {showPassword ? savedVaultPassword : '•'.repeat(Math.max(8, savedVaultPassword.length))}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((p) => !p)}
+                        className="p-1 rounded-md text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer"
+                        aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                      >
+                        {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyTextToClipboard(savedVaultPassword);
+                          if (ok) {
+                            setCopiedSavedPassword(true);
+                            window.setTimeout(() => setCopiedSavedPassword(false), 1800);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#DCE5F4] bg-[#F8FAFC] hover:bg-[#EEF3FB] text-[10px] font-semibold text-[#192D73] cursor-pointer"
+                      >
+                        {copiedSavedPassword ? (
+                          <Check className="w-3 h-3 text-emerald-700" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedSavedPassword ? 'Disalin' : 'Salin'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-white border border-dashed border-[#DCE5F4] text-[11px] text-[#52607D] leading-relaxed">
+                    Password lama masih aktif dan belum diubah. Belum ada salinan pratinjau untuk akun lama ini—klik <strong>Ganti Password</strong> jika ingin mengatur ulang &amp; menyimpannya agar selalu tampil nanti.
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  disabled={submitting}
-                  onClick={() => setPassword(generateReadableClientPassword(10))}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2352C4] hover:text-[#192D73] cursor-pointer"
+                  disabled={submitting || loadingAccount}
+                  onClick={() => {
+                    setErrorMsg('');
+                    setPassword('');
+                    setShowPassword(true);
+                    setIsChangingPassword(true);
+                  }}
+                  className="w-full h-9 rounded-lg border border-[#2352C4]/30 bg-white hover:bg-[#EEF3FB] text-xs font-semibold text-[#192D73] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Buat Password Acak</span>
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Ganti Password</span>
                 </button>
               </div>
-              <div className="relative">
-                <KeyRound className="w-3.5 h-3.5 text-[#52607D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="modal-client-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required={!target.hasLinkedUser}
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={
-                    target.hasLinkedUser
-                      ? 'Kosongkan agar password lama tetap dipakai'
-                      : 'Ketik password sesuai keinginan (min. 6 karakter)'
-                  }
-                  disabled={submitting}
-                  className="w-full h-10 pl-9 pr-10 rounded-xl border border-[#DCE5F4] bg-white text-xs font-mono-data text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((p) => !p)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#52607D] hover:text-[#0F1B3D] cursor-pointer"
-                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
-                >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label
+                    htmlFor="modal-client-password"
+                    className="block text-xs font-medium text-[#0F1B3D]"
+                  >
+                    {isLinkedOnServer ? 'Password Baru (min. 6 karakter)' : 'Password Manual (min. 6 karakter)'}
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={submitting || loadingAccount}
+                      onClick={() => setPassword(generateReadableClientPassword(10))}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2352C4] hover:text-[#192D73] cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Buat Acak</span>
+                    </button>
+                    {isLinkedOnServer && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setErrorMsg('');
+                          setPassword(savedVaultPassword);
+                          setIsChangingPassword(false);
+                        }}
+                        className="text-[11px] font-medium text-rose-700 hover:underline cursor-pointer"
+                      >
+                        Batal Ganti
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative">
+                  <KeyRound className="w-3.5 h-3.5 text-[#52607D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="modal-client-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={
+                      isLinkedOnServer
+                        ? 'Ketik password baru yang diinginkan'
+                        : 'Ketik password sesuai keinginan (min. 6 karakter)'
+                    }
+                    disabled={submitting}
+                    className="w-full h-10 pl-9 pr-10 rounded-xl border border-[#2352C4]/45 bg-white text-xs font-mono-data text-[#0F1B3D] placeholder-[#52607D]/55 focus:outline-none focus:border-[#2352C4] focus:ring-2 focus:ring-[#2352C4]/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((p) => !p)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#52607D] hover:text-[#0F1B3D] cursor-pointer"
+                    aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  >
+                    {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                {isLinkedOnServer && (
+                  <p className="text-[10px] text-amber-800 leading-snug">
+                    Mode ganti password aktif. Klik <strong>Batal Ganti</strong> jika ingin tetap memakai password lama.
+                  </p>
+                )}
               </div>
-              {target.hasLinkedUser && (
-                <p className="text-[10px] text-[#52607D] leading-snug">
-                  Demi keamanan, password lama tidak ditampilkan. Biarkan kosong jika tidak ingin mengganti password.
-                </p>
-              )}
-            </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
@@ -454,7 +631,7 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || loadingAccount}
                 className="h-10 px-4 rounded-xl yc-brand-btn text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-70"
               >
                 {submitting ? (
@@ -466,7 +643,11 @@ export const ClientAccountModal: React.FC<ClientAccountModalProps> = ({
                   <>
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>
-                      {target.hasLinkedUser ? 'Simpan & Perbarui Akun' : 'Buat & Hubungkan Akun'}
+                      {isLinkedOnServer
+                        ? isChangingPassword
+                          ? 'Simpan Password Baru'
+                          : 'Simpan Perubahan Akun'
+                        : 'Buat & Hubungkan Akun'}
                     </span>
                   </>
                 )}

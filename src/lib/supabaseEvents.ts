@@ -6,6 +6,7 @@ import { resolveCatalogTheme } from '../components/themes/themeRegistry';
 import { normalizePackageTierToCanonical, resolveSelectedPackageItem } from './packages';
 import { formatRupiah } from './storage';
 import {
+  clientPortalSupabase,
   isProductionBuild,
   isSupabaseConfigured,
   supabase,
@@ -635,8 +636,8 @@ export async function fetchClientEventForAuthUser(
   preferredSlug?: string,
   userEmail?: string
 ): Promise<{ event: MockClientEvent; guests: MockClientGuest[] } | null> {
-  if (!isSupabaseConfigured || !supabase || !userId) return null;
-  const sb = supabase;
+  const sb = clientPortalSupabase || supabase;
+  if (!isSupabaseConfigured || !sb || !userId) return null;
 
   try {
     const { data: sessionData } = await sb.auth.getSession();
@@ -830,9 +831,10 @@ export async function fetchClientWorkspaceFromApi(clientToken: string): Promise<
 
 async function resolveClientBearerToken(clientToken?: string): Promise<string> {
   if (clientToken?.trim()) return clientToken.trim();
-  if (!supabase) return '';
+  const sb = clientPortalSupabase;
+  if (!sb) return '';
   try {
-    const { data } = await supabase.auth.getSession();
+    const { data } = await sb.auth.getSession();
     return data?.session?.access_token?.trim() || '';
   } catch {
     return '';
@@ -889,9 +891,9 @@ export async function clientSaveEventSettingsRemote(params: {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.clientToken) {
     headers.Authorization = `Bearer ${params.clientToken}`;
-  } else if (supabase) {
+  } else if (clientPortalSupabase) {
     try {
-      const { data } = await supabase.auth.getSession();
+      const { data } = await clientPortalSupabase.auth.getSession();
       const jwt = data?.session?.access_token;
       if (jwt) headers.Authorization = `Bearer ${jwt}`;
     } catch {
@@ -1191,6 +1193,7 @@ export async function clientDeleteGuestRemote(params: {
 export async function verifyOwnerAuthProfile(): Promise<{
   authenticated: boolean;
   isOwner: boolean;
+  isClient?: boolean;
   email?: string;
   fullName?: string;
 }> {
@@ -1211,9 +1214,11 @@ export async function verifyOwnerAuthProfile(): Promise<{
     .maybeSingle();
 
   const typedProfile = profile as SupabaseProfileRow | null;
+  const role = String(typedProfile?.role || '').trim().toLowerCase();
   return {
     authenticated: true,
-    isOwner: typedProfile?.role === 'owner',
+    isOwner: role === 'owner',
+    isClient: role === 'client',
     email: user.email || undefined,
     fullName: typedProfile?.full_name || undefined,
   };
@@ -1225,7 +1230,17 @@ async function getOptionalOwnerAuthHeaders(withJson = false): Promise<Record<str
   if (supabase) {
     try {
       const { data } = await supabase.auth.getSession();
-      const token = data?.session?.access_token;
+      let activeSession = data?.session ?? null;
+      const expiresAtMs = activeSession?.expires_at ? activeSession.expires_at * 1000 : 0;
+      if (!activeSession?.access_token || (expiresAtMs > 0 && expiresAtMs <= Date.now() + 60_000)) {
+        const { data: refreshed } = await supabase.auth
+          .refreshSession()
+          .catch(() => ({ data: null }));
+        if (refreshed?.session?.access_token) {
+          activeSession = refreshed.session;
+        }
+      }
+      const token = activeSession?.access_token;
       if (token) headers.Authorization = `Bearer ${token}`;
     } catch {
       // ignore
@@ -1593,8 +1608,74 @@ export interface ProvisionClientAccountResult {
   slug?: string;
   createdNewUser?: boolean;
   updatedPassword?: boolean;
+  hasSavedPassword?: boolean;
+  savedPassword?: string;
+  vaultPersisted?: boolean;
   unconfigured?: boolean;
   error?: string;
+}
+
+export interface FetchClientAccountResult {
+  ok: boolean;
+  linked?: boolean;
+  userId?: string;
+  email?: string;
+  hasSavedPassword?: boolean;
+  savedPassword?: string;
+  unconfigured?: boolean;
+  error?: string;
+}
+
+export async function fetchClientAccountViaApi(params: {
+  eventId?: string;
+  slug?: string;
+  email?: string;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}): Promise<FetchClientAccountResult> {
+  try {
+    const rawHeaders = params.headers ?? (await getOptionalOwnerAuthHeaders(false));
+    const authHeaders: Record<string, string> = {};
+    for (const [key, val] of Object.entries(rawHeaders)) {
+      if (key.toLowerCase() !== 'content-type') {
+        authHeaders[key] = val;
+      }
+    }
+    const qs = new URLSearchParams();
+    if (params.eventId) qs.set('eventId', params.eventId);
+    if (params.slug) qs.set('slug', params.slug);
+    if (params.email) qs.set('email', params.email);
+    const res = await fetch(`/api/admin/client-account?${qs.toString()}`, {
+      method: 'GET',
+      headers: authHeaders,
+      cache: 'no-store',
+      signal: params.signal,
+    });
+    const data = (await res.json().catch(() => null)) as FetchClientAccountResult | null;
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        unconfigured: Boolean(data?.unconfigured),
+        error: data?.error || 'Gagal memuat info akun portal klien.',
+      };
+    }
+    return {
+      ok: true,
+      linked: Boolean(data.linked),
+      userId: data.userId || '',
+      email: data.email || '',
+      hasSavedPassword: Boolean(data.hasSavedPassword),
+      savedPassword: typeof data.savedPassword === 'string' ? data.savedPassword : '',
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { ok: false, error: 'aborted' };
+    }
+    return {
+      ok: false,
+      error: 'Gagal menghubungi server untuk memuat akun portal klien.',
+    };
+  }
 }
 
 export async function provisionClientAccountViaApi(
@@ -1624,6 +1705,9 @@ export async function provisionClientAccountViaApi(
       slug?: string;
       createdNewUser?: boolean;
       updatedPassword?: boolean;
+      hasSavedPassword?: boolean;
+      savedPassword?: string;
+      vaultPersisted?: boolean;
       unconfigured?: boolean;
       error?: string;
     } | null;
@@ -1644,6 +1728,9 @@ export async function provisionClientAccountViaApi(
       slug: data.slug,
       createdNewUser: Boolean(data.createdNewUser),
       updatedPassword: Boolean(data.updatedPassword),
+      hasSavedPassword: Boolean(data.hasSavedPassword),
+      savedPassword: typeof data.savedPassword === 'string' ? data.savedPassword : '',
+      vaultPersisted: Boolean(data.vaultPersisted),
     };
   } catch {
     return {

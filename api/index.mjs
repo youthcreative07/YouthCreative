@@ -2599,8 +2599,187 @@ export function createApiApp() {
     return null;
   }
 
+  const CLIENT_PW_VAULT_META_KEY = 'yc_client_pw_vault';
+  const CLIENT_PW_VAULT_PREFIX = 'v1:';
+
+  function getClientVaultEncryptionKey() {
+    const customKey = stripWrappingQuotes(process.env.CLIENT_PASSWORD_VAULT_KEY);
+    const serviceInfo = resolveServerSupabaseServiceKeyInfo();
+    const rawSecret = customKey || (serviceInfo.valid ? serviceInfo.value : '');
+    if (!rawSecret) return null;
+    return Buffer.from(
+      crypto.hkdfSync(
+        'sha256',
+        Buffer.from(rawSecret, 'utf8'),
+        Buffer.from('yc-client-vault-salt-v1', 'utf8'),
+        Buffer.from('aes-256-gcm-client-password', 'utf8'),
+        32
+      )
+    );
+  }
+
+  function encryptClientVaultPassword(plainPassword) {
+    if (typeof plainPassword !== 'string' || !plainPassword) return null;
+    const key = getClientVaultEncryptionKey();
+    if (!key) return null;
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(plainPassword, 'utf8'), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return `${CLIENT_PW_VAULT_PREFIX}${iv.toString('base64url')}:${authTag.toString('base64url')}:${encrypted.toString('base64url')}`;
+  }
+
+  function decryptClientVaultPassword(encoded) {
+    if (typeof encoded !== 'string' || !encoded.startsWith(CLIENT_PW_VAULT_PREFIX)) return null;
+    const key = getClientVaultEncryptionKey();
+    if (!key) return null;
+    const parts = encoded.slice(CLIENT_PW_VAULT_PREFIX.length).split(':');
+    if (parts.length !== 3) return null;
+    try {
+      const iv = Buffer.from(parts[0], 'base64url');
+      const authTag = Buffer.from(parts[1], 'base64url');
+      const ciphertext = Buffer.from(parts[2], 'base64url');
+      if (iv.length !== 12 || authTag.length !== 16) return null;
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch {
+      return null;
+    }
+  }
+
+  function getSafeAppMetadata(user) {
+    return user?.app_metadata && typeof user.app_metadata === 'object' && !Array.isArray(user.app_metadata)
+      ? user.app_metadata
+      : {};
+  }
+
+  async function resolveEventRowForAdminClientAccount(serviceSupabase, rawEventId, rawSlug) {
+    if (isUuidLike(rawEventId)) {
+      const byIdRes = await runAdaptiveEventSelect('*', null, (cols) =>
+        serviceSupabase.from('events').select(cols).eq('id', rawEventId).maybeSingle()
+      );
+      if (byIdRes.data) return byIdRes.data;
+    }
+    if (rawSlug) {
+      const bySlugRes = await findEventBySlugWithLegacyFallback(serviceSupabase, rawSlug);
+      if (bySlugRes.eventRow) return bySlugRes.eventRow;
+    }
+    return null;
+  }
+
+  // Retrieve linked client account email & decrypted saved password for Admin/Owner only
+  app.get('/api/admin/client-account', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+
+    const serviceSupabase = getServerSupabase();
+    if (!serviceSupabase) {
+      res.status(503).json({
+        ok: false,
+        unconfigured: true,
+        error: describeServerSupabaseMissingError({ requireServiceRole: true }),
+      });
+      return;
+    }
+
+    try {
+      const rawEventId = typeof req.query?.eventId === 'string' ? req.query.eventId.trim() : '';
+      const rawSlug = typeof req.query?.slug === 'string' ? req.query.slug.trim() : '';
+      const rawEmailHint =
+        typeof req.query?.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+      const validEmailHint = rawEmailHint && isValidEmail(rawEmailHint) ? rawEmailHint : '';
+      if (!rawEventId && !rawSlug && !validEmailHint) {
+        res.status(400).json({ ok: false, error: 'eventId, slug, atau email wajib disertakan.' });
+        return;
+      }
+
+      const eventRow =
+        rawEventId || rawSlug
+          ? await resolveEventRowForAdminClientAccount(serviceSupabase, rawEventId, rawSlug)
+          : null;
+      const linked = eventRow ? getLinkedClientAccount(eventRow) : { userId: '', email: '' };
+      const lookupEmail = linked.email || validEmailHint;
+
+      if (!linked.userId && !lookupEmail) {
+        res.json({
+          ok: true,
+          linked: false,
+          userId: '',
+          email: '',
+          hasSavedPassword: false,
+          savedPassword: '',
+        });
+        return;
+      }
+
+      let targetUser = null;
+      if (linked.userId && isUuidLike(linked.userId)) {
+        const byId = await serviceSupabase.auth.admin.getUserById(linked.userId);
+        if (!byId.error && byId.data?.user) {
+          targetUser = byId.data.user;
+        }
+      }
+      if (!targetUser && lookupEmail) {
+        targetUser = await findSupabaseAuthUserByEmail(serviceSupabase, lookupEmail);
+      }
+
+      if (!targetUser) {
+        res.json({
+          ok: true,
+          linked: false,
+          userId: '',
+          email: lookupEmail || '',
+          hasSavedPassword: false,
+          savedPassword: '',
+        });
+        return;
+      }
+
+      const { data: existingProfile } = await serviceSupabase
+        .from('profiles')
+        .select('id, role')
+        .eq('id', targetUser.id)
+        .maybeSingle();
+      const existingRole = String(existingProfile?.role || '').trim().toLowerCase();
+      const envAdminEmail = getEnvAdminEmail();
+      const resolvedEmail = String(targetUser.email || linked.email || '').trim().toLowerCase();
+      if (
+        existingRole === 'owner' ||
+        existingRole === 'admin' ||
+        (envAdminEmail && resolvedEmail === envAdminEmail)
+      ) {
+        res.status(409).json({
+          ok: false,
+          error: 'Akun ini terdaftar sebagai akun Admin/Owner.',
+        });
+        return;
+      }
+
+      const appMeta = getSafeAppMetadata(targetUser);
+      const savedPassword = decryptClientVaultPassword(appMeta[CLIENT_PW_VAULT_META_KEY]) || '';
+
+      res.json({
+        ok: true,
+        linked: true,
+        userId: targetUser.id,
+        email: resolvedEmail,
+        hasSavedPassword: Boolean(savedPassword),
+        savedPassword,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal membaca info akun portal klien.',
+      });
+    }
+  });
+
   // Provision or update a client Email & Password account in Supabase Auth and link it to an event
   app.post('/api/admin/client-account', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
     if (!authCtx) return;
 
@@ -2644,21 +2823,7 @@ export function createApiApp() {
       }
 
       // 1. Resolve target event row in Supabase
-      let eventRow = null;
-      if (isUuidLike(rawEventId)) {
-        const byIdRes = await runAdaptiveEventSelect('*', null, (cols) =>
-          serviceSupabase.from('events').select(cols).eq('id', rawEventId).maybeSingle()
-        );
-        if (byIdRes.data) {
-          eventRow = byIdRes.data;
-        }
-      }
-      if (!eventRow && rawSlug) {
-        const bySlugRes = await findEventBySlugWithLegacyFallback(serviceSupabase, rawSlug);
-        if (bySlugRes.eventRow) {
-          eventRow = bySlugRes.eventRow;
-        }
-      }
+      const eventRow = await resolveEventRowForAdminClientAccount(serviceSupabase, rawEventId, rawSlug);
       if (!eventRow) {
         res.status(404).json({
           ok: false,
@@ -2685,6 +2850,7 @@ export function createApiApp() {
           });
           return;
         }
+        const encryptedVaultPw = encryptClientVaultPassword(rawPassword);
         const createRes = await serviceSupabase.auth.admin.createUser({
           email: rawEmail,
           password: rawPassword,
@@ -2693,6 +2859,9 @@ export function createApiApp() {
             role: 'client',
             full_name: coupleLabel,
           },
+          ...(encryptedVaultPw
+            ? { app_metadata: { [CLIENT_PW_VAULT_META_KEY]: encryptedVaultPw } }
+            : {}),
         });
         if (createRes.error) {
           const msg = String(createRes.error.message || '');
@@ -2740,8 +2909,32 @@ export function createApiApp() {
         return;
       }
 
-      // 4. If user already existed, only update password when explicitly provided
-      const updatedPassword = !createdNewUser && hasPassword;
+      // 4. Persist encrypted vault password in app_metadata on new users or when changed on existing users
+      let existingAppMeta = getSafeAppMetadata(targetUser);
+      let vaultPersisted = Boolean(existingAppMeta[CLIENT_PW_VAULT_META_KEY]);
+      const existingVaultPassword =
+        decryptClientVaultPassword(existingAppMeta[CLIENT_PW_VAULT_META_KEY]) || '';
+      const passwordChangedFromVault =
+        hasPassword && (!existingVaultPassword || rawPassword !== existingVaultPassword);
+      const updatedPassword = !createdNewUser && passwordChangedFromVault;
+      const savedPasswordOut = hasPassword ? rawPassword : existingVaultPassword;
+
+      if (createdNewUser && hasPassword && !vaultPersisted) {
+        const encryptedVaultPw = encryptClientVaultPassword(rawPassword);
+        if (encryptedVaultPw) {
+          const patchVaultRes = await serviceSupabase.auth.admin.updateUserById(targetUser.id, {
+            app_metadata: {
+              ...existingAppMeta,
+              [CLIENT_PW_VAULT_META_KEY]: encryptedVaultPw,
+            },
+          });
+          if (!patchVaultRes.error) {
+            const patchedMeta = getSafeAppMetadata(patchVaultRes.data?.user || targetUser);
+            vaultPersisted = Boolean(patchedMeta[CLIENT_PW_VAULT_META_KEY] || encryptedVaultPw);
+          }
+        }
+      }
+
       if (!createdNewUser) {
         const updatePayload = {
           email_confirm: true,
@@ -2753,8 +2946,16 @@ export function createApiApp() {
             full_name: coupleLabel,
           },
         };
-        if (hasPassword) {
+        let encryptedVaultPw = null;
+        if (passwordChangedFromVault) {
           updatePayload.password = rawPassword;
+          encryptedVaultPw = encryptClientVaultPassword(rawPassword);
+          if (encryptedVaultPw) {
+            updatePayload.app_metadata = {
+              ...existingAppMeta,
+              [CLIENT_PW_VAULT_META_KEY]: encryptedVaultPw,
+            };
+          }
         }
         const updateUserRes = await serviceSupabase.auth.admin.updateUserById(
           targetUser.id,
@@ -2765,11 +2966,17 @@ export function createApiApp() {
             ok: false,
             error:
               updateUserRes.error.message ||
-              (hasPassword
+              (passwordChangedFromVault
                 ? 'Gagal memperbarui password akun klien di Supabase Auth.'
                 : 'Gagal memperbarui data akun klien di Supabase Auth.'),
           });
           return;
+        }
+        if (updateUserRes.data?.user) {
+          existingAppMeta = getSafeAppMetadata(updateUserRes.data.user);
+          vaultPersisted = Boolean(
+            existingAppMeta[CLIENT_PW_VAULT_META_KEY] || (encryptedVaultPw && !updateUserRes.error)
+          );
         }
       }
 
@@ -2839,6 +3046,9 @@ export function createApiApp() {
         ok: true,
         createdNewUser,
         updatedPassword,
+        hasSavedPassword: Boolean(savedPasswordOut),
+        savedPassword: savedPasswordOut,
+        vaultPersisted,
         userId: targetUser.id,
         email: rawEmail,
         eventId: eventRow.id,

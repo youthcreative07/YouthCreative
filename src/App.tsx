@@ -34,7 +34,13 @@ const ThemeDesignerStudio = lazy(() =>
 import { type MockCatalogThemeItem } from './data/mockData';
 import { SEED_DATABASE } from './data/seed';
 import { audioEngine } from './lib/audio';
-import { allowMockFallback, isProductionBuild, isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  allowMockFallback,
+  clientPortalSupabase,
+  isProductionBuild,
+  isSupabaseConfigured,
+  supabase,
+} from './lib/supabase';
 import {
   clientLogoutViaApi,
   fetchKelolaEventRemote,
@@ -1002,8 +1008,8 @@ export default function App() {
     if (activeToken) {
       void clientLogoutViaApi(activeToken);
     }
-    if (supabase) {
-      void supabase.auth.signOut().catch(() => {});
+    if (clientPortalSupabase) {
+      void clientPortalSupabase.auth.signOut().catch(() => {});
     }
     navigate('/client-admin');
   }, [clientSession?.clientToken, navigate]);

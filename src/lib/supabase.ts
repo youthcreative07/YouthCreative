@@ -164,19 +164,29 @@ export const isProductionBuild = Boolean(
 export let isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 export let allowMockFallback = !isProductionBuild && !isSupabaseConfigured;
 
-function buildSupabaseClient(url: string, anonKey: string) {
+const CLIENT_AUTH_STORAGE_KEY = 'yc-client-portal-auth';
+
+function buildSupabaseClient(url: string, anonKey: string, storageKey?: string) {
   return createClient(url, anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
+      ...(storageKey ? { storageKey } : {}),
     },
   });
 }
 
 export type TypedSupabaseClient = ReturnType<typeof buildSupabaseClient>;
 
+// Primary Auth client dedicated to Admin Panel (/admin) & Owner Console (/dashboard)
 export let supabase: TypedSupabaseClient | null = isSupabaseConfigured
   ? buildSupabaseClient(supabaseUrl, supabaseAnonKey)
+  : null;
+
+// Isolated Auth client dedicated to Client Portal (/client-admin & /manage/:slug)
+// Uses a separate storageKey so testing/using a client email never locks out /admin or /dashboard.
+export let clientPortalSupabase: TypedSupabaseClient | null = isSupabaseConfigured
+  ? buildSupabaseClient(supabaseUrl, supabaseAnonKey, CLIENT_AUTH_STORAGE_KEY)
   : null;
 
 let runtimeHydrationPromise: Promise<TypedSupabaseClient | null> | null = null;
@@ -186,7 +196,16 @@ let runtimeHydrationPromise: Promise<TypedSupabaseClient | null> | null = null;
  * when build-time Vite env vars were missing, stale, or placeholders.
  */
 export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null> {
-  if (supabase && isSupabaseConfigured) return supabase;
+  if (supabase && isSupabaseConfigured) {
+    if (!clientPortalSupabase) {
+      clientPortalSupabase = buildSupabaseClient(
+        supabaseUrl,
+        supabaseAnonKey,
+        CLIENT_AUTH_STORAGE_KEY
+      );
+    }
+    return supabase;
+  }
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
 
   if (!runtimeHydrationPromise) {
@@ -227,6 +246,11 @@ export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null
         isSupabaseConfigured = true;
         allowMockFallback = false;
         supabase = buildSupabaseClient(remoteUrl, remoteAnonKey);
+        clientPortalSupabase = buildSupabaseClient(
+          remoteUrl,
+          remoteAnonKey,
+          CLIENT_AUTH_STORAGE_KEY
+        );
         return supabase;
       } catch {
         return null;
@@ -239,6 +263,12 @@ export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null
   }
 
   return runtimeHydrationPromise;
+}
+
+export async function ensureClientPortalSupabaseClient(): Promise<TypedSupabaseClient | null> {
+  if (clientPortalSupabase && isSupabaseConfigured) return clientPortalSupabase;
+  await ensureSupabaseClient();
+  return clientPortalSupabase;
 }
 
 export type OrderPaymentStatus =

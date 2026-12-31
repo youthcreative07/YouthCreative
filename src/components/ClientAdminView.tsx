@@ -47,7 +47,7 @@ import {
 } from '../lib/cloudinary';
 import { getPackageDisplayNameForSlot, resolvePackageSlot } from '../lib/packages';
 import { DEFAULT_PAYMENT_METHODS, STUDIO_NAME } from '../data/seed';
-import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { allowMockFallback, clientPortalSupabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   clientCreateGuestRemote,
   clientDeleteGuestRemote,
@@ -210,8 +210,8 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
         return;
       }
 
-      if (supabase) {
-        const userRes = await supabase.auth.getUser();
+      if (clientPortalSupabase) {
+        const userRes = await clientPortalSupabase.auth.getUser();
         const uid = authUserId || userRes.data.user?.id;
         const email = userRes.data.user?.email;
         if (uid) {
@@ -294,8 +294,8 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
   // Supabase Realtime listener on `orders` (and `events`) for instant payment confirmation popup
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !event.slug) return;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    if (!isSupabaseConfigured || !clientPortalSupabase || !event.slug) return;
+    let channel: ReturnType<typeof clientPortalSupabase.channel> | null = null;
 
     const applyRealtimePaymentUpdate = (
       rawStatus: unknown,
@@ -341,7 +341,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     };
 
     try {
-      channel = supabase
+      channel = clientPortalSupabase
         .channel(`yc-payment-watch-${event.slug}`)
         .on(
           'postgres_changes',
@@ -420,9 +420,9 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     }
 
     return () => {
-      if (channel && supabase) {
+      if (channel && clientPortalSupabase) {
         try {
-          void supabase.removeChannel(channel).catch(() => {});
+          void clientPortalSupabase.removeChannel(channel).catch(() => {});
         } catch {
           // Ignore cleanup failure
         }
@@ -672,8 +672,8 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
     // For Magic Link sessions, PATCH /api/client/event/gallery already deletes the removed asset server-side.
     // For Supabase Auth JWT sessions, invoke the authenticated media delete endpoint best-effort.
-    if (!clientSessionToken && deletedUrl && supabase) {
-      void supabase.auth.getSession().then(({ data }) => {
+    if (!clientSessionToken && deletedUrl && clientPortalSupabase) {
+      void clientPortalSupabase.auth.getSession().then(({ data }) => {
         const jwt = data.session?.access_token;
         if (!jwt) return;
         void deleteEventImageViaApi(deletedUrl, {
@@ -726,8 +726,8 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
     if (!file) return;
 
     let supabaseAccessToken: string | undefined;
-    if (!clientSessionToken && supabase) {
-      const { data } = await supabase.auth.getSession();
+    if (!clientSessionToken && clientPortalSupabase) {
+      const { data } = await clientPortalSupabase.auth.getSession();
       supabaseAccessToken = data.session?.access_token;
     }
 
