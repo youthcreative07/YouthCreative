@@ -3925,6 +3925,37 @@ export function createApiApp() {
     return parsedLabel > 0 ? parsedLabel : String(pkg.priceLabel || '').trim();
   }
 
+  function buildOrderWhatsAppFollowUpUrl(waDigits, details) {
+    if (!waDigits) return '';
+    const greeting =
+      details.coupleNames && details.coupleNames !== '-'
+        ? `Halo Kak ${details.coupleNames} 😊`
+        : 'Halo Kak 😊';
+    const orderLines = [];
+    if (details.orderCode) orderLines.push(`• Kode Order: ${details.orderCode}`);
+    orderLines.push(`• Paket: ${details.packageName || '-'}`);
+    orderLines.push(`• Tema: ${details.themeName || '-'}`);
+    if (details.amountLabel && details.amountLabel !== '-') {
+      orderLines.push(`• Nominal: ${details.amountLabel}`);
+    }
+    if (details.slug && details.slug !== details.orderCode) {
+      orderLines.push(`• Rencana Link: /${details.slug.replace(/^\/+/, '')}`);
+    }
+
+    const message = [
+      greeting,
+      '',
+      'Terima kasih sudah memesan undangan digital di YouthCreative!',
+      '',
+      'Kami lihat pesanan Kakak sudah masuk, namun belum sempat melakukan konfirmasi ke WhatsApp kami. Berikut detail pesanan yang kami terima:',
+      ...orderLines,
+      '',
+      'Apakah detail pesanan di atas sudah sesuai? Jika sudah, boleh dibalas pesan ini ya Kak agar segera kami konfirmasi dan kirimkan langkah pembayaran/proses pengerjaannya. Terima kasih! 🙏',
+    ].join('\n');
+
+    return `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`;
+  }
+
   function buildOrderTelegramMessage(payload) {
     const coupleNames = String(payload?.couple_names ?? payload?.nama_klien ?? '').trim() || '-';
     const packageName = String(payload?.package_name ?? payload?.paket_pilihan ?? '').trim() || '-';
@@ -3938,6 +3969,14 @@ export function createApiApp() {
     ).trim();
     const slug = String(payload?.slug ?? payload?.id ?? '').trim();
     const dashboardUrl = `${getConfiguredSiteUrl().replace(/\/+$/, '')}/dashboard`;
+    const waFollowUpUrl = buildOrderWhatsAppFollowUpUrl(waDigits, {
+      coupleNames,
+      packageName,
+      themeName,
+      amountLabel,
+      orderCode,
+      slug,
+    });
 
     const lines = [
       '<b>🔔 Order Baru YouthCreative!</b>',
@@ -3946,8 +3985,8 @@ export function createApiApp() {
       `<b>Pasangan / Klien:</b> ${escapeTelegramHtml(coupleNames)}`,
       `<b>Paket:</b> ${escapeTelegramHtml(packageName)}`,
       `<b>Tema:</b> ${escapeTelegramHtml(themeName)}`,
-      waDigits
-        ? `<b>WhatsApp:</b> ${escapeTelegramHtml(waDisplay)} (<a href="https://wa.me/${waDigits}">Chat WA</a>)`
+      waFollowUpUrl
+        ? `<b>WhatsApp:</b> ${escapeTelegramHtml(waDisplay)} (<a href="${escapeTelegramHtml(waFollowUpUrl)}">Chat WA</a>)`
         : `<b>WhatsApp:</b> ${escapeTelegramHtml(waDisplay)}`,
       `<b>Nominal:</b> ${escapeTelegramHtml(amountLabel)}`,
     ];
