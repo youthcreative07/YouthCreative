@@ -560,7 +560,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 value={draft.studioName}
                 onChange={(e) => setDraft({ ...draft, studioName: e.target.value })}
                 placeholder="Contoh: YouthCreative"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#181715]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#2352C4]"
               />
             </div>
             <div className="space-y-1.5">
@@ -572,7 +572,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 value={draft.navTagline ?? ''}
                 onChange={(e) => setDraft({ ...draft, navTagline: e.target.value })}
                 placeholder="Digital Wedding Invitation Studio"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#181715]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#2352C4]"
               />
             </div>
             <div className="space-y-1.5">
@@ -584,7 +584,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 value={draft.whatsappNumber}
                 onChange={(e) => setDraft({ ...draft, whatsappNumber: e.target.value })}
                 placeholder="6281234567890"
-                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-mono-data focus:outline-none focus:border-[#181715]"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-mono-data focus:outline-none focus:border-[#2352C4]"
               />
             </div>
             <div className="space-y-1.5">
@@ -594,7 +594,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               <select
                 value={draft.featuredInvitationSlug || invitations[0]?.slug || ''}
                 onChange={(e) => setDraft({ ...draft, featuredInvitationSlug: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-lg border border-[#DCE5F4] text-sm bg-white focus:outline-none focus:border-[#181715]"
+                className="w-full px-3 py-2.5 rounded-lg border border-[#DCE5F4] text-sm bg-white focus:outline-none focus:border-[#2352C4]"
               >
                 {invitations.map((inv) => (
                   <option key={inv.id} value={inv.slug}>
@@ -705,7 +705,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                       ? 'Logo terunggah dari perangkat (atau tempel URL logo baru di sini)'
                       : 'Atau tempel URL gambar logo (https://...)'
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data focus:outline-none focus:border-[#181715]"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data focus:outline-none focus:border-[#2352C4]"
                 />
               </div>
             </div>
@@ -737,7 +737,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                         nav: { ...draft.nav, [field.key]: e.target.value },
                       })
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#181715]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm focus:outline-none focus:border-[#2352C4]"
                   />
                 </div>
               ))}
@@ -1208,7 +1208,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                   <ImageIcon className="w-3.5 h-3.5" />
                   Visual Utama Hero
                 </label>
-                <span className="text-[11px] text-[#7D6540] font-medium">
+                <span className="text-[11px] text-[#2352C4] font-medium">
                   {heroVisualMode === 'latest-mockup' ? 'Mode Mockup Desain' : 'Mode Gambar Sendiri'}
                 </span>
               </div>
@@ -1469,7 +1469,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
               <button
                 type="button"
                 onClick={addStat}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#7D6540] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#2352C4] hover:underline cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Tambah Poin
@@ -2824,7 +2824,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                     <th className="py-2.5 px-3 text-right w-14">Hapus</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#EFECE5]">
+                <tbody className="divide-y divide-[#DCE5F4]">
                   {draft.pricing.comparisonRows.map((row, idx) => {
                     const syncRowToggleToFeatures = (
                       currentFeatures: string[],
@@ -3022,7 +3022,7 @@ export const SiteContentEditor: React.FC<SiteContentEditorProps> = ({
                 </button>
               </div>
             </div>
-            <div className="divide-y divide-[#EFECE5] border border-[#DCE5F4] rounded-xl overflow-hidden">
+            <div className="divide-y divide-[#DCE5F4] border border-[#DCE5F4] rounded-xl overflow-hidden">
               {themes.map((theme) => {
                 const tp = resolveThemePricing(theme, draft.pricing);
                 return (

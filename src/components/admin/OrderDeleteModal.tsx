@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
+import { useBodyScrollLock } from '../../lib/useBodyScrollLock';
 import type { OrderItem } from '../../lib/supabase';
 
 interface OrderDeleteModalProps {
@@ -24,6 +25,8 @@ export const OrderDeleteModal: React.FC<OrderDeleteModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [order, deleting, onClose]);
 
+  useBodyScrollLock(Boolean(order));
+
   if (!order) return null;
 
   return (
@@ -34,11 +37,11 @@ export const OrderDeleteModal: React.FC<OrderDeleteModalProps> = ({
       aria-modal="true"
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white border border-rose-900/40 p-6 sm:p-7 shadow-2xl relative space-y-5 text-[#0F1B3D] animate-scale-in"
+        className="w-full max-w-md rounded-2xl bg-white border border-rose-200 p-6 sm:p-7 shadow-2xl relative space-y-5 text-[#0F1B3D] animate-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-4">
-          <div className="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <div className="space-y-1 min-w-0 flex-1">

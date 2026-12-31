@@ -46,7 +46,7 @@ import {
   uploadImageToCloudinary,
 } from '../lib/cloudinary';
 import { getPackageDisplayNameForSlot, resolvePackageSlot } from '../lib/packages';
-import { DEFAULT_PAYMENT_METHODS } from '../data/seed';
+import { DEFAULT_PAYMENT_METHODS, STUDIO_NAME } from '../data/seed';
 import { allowMockFallback, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   clientCreateGuestRemote,
@@ -689,9 +689,11 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
 
   const handleAddPhoto = async (e: React.FormEvent) => {
     e.preventDefault();
-    const url =
-      newPhotoUrl.trim() ||
-      'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1000&q=80';
+    const url = newPhotoUrl.trim();
+    if (!url) {
+      showToast('Masukkan tautan URL foto HTTPS terlebih dahulu.');
+      return;
+    }
 
     if ((isSupabaseConfigured || clientSessionToken) && !isValidRemoteImageUrl(url)) {
       showToast('Masukkan tautan URL gambar HTTPS yang valid dari Cloudinary.');
@@ -1001,7 +1003,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
           {showPaymentInstructions && (
             <div className="pt-3 border-t border-[#DCE5F4] space-y-3 animate-fade-in">
               <p className="text-xs text-[#52607D]">
-                Silakan transfer pembayaran (DP atau Pelunasan) melalui rekening resmi YouthCreative di bawah ini:
+                Silakan transfer pembayaran (DP atau Pelunasan) melalui rekening resmi {siteContent?.studioName || STUDIO_NAME} di bawah ini:
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

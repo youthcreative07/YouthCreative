@@ -532,6 +532,7 @@ export default function App() {
           const nowIso = new Date().toISOString();
           const baseFields: Record<string, unknown> = {
             slug: inv.slug,
+            ...(inv.orderCode ? { order_code: inv.orderCode } : {}),
             status: inv.isPublished ? 'Live' : 'Draft',
             package_tier: inv.packageTier,
             theme_id: inv.themeId,
@@ -546,7 +547,10 @@ export default function App() {
             venue_address: inv.akad.address,
             maps_url: inv.akad.mapsUrl,
             gallery_urls: inv.galleryPhotos,
-            invitation_data: inv,
+            invitation_data:
+              previousSlug && previousSlug !== inv.slug
+                ? { ...inv, previousSlug }
+                : inv,
             updated_at: nowIso,
           };
           const aliasValues: Record<string, unknown> = {
@@ -1234,7 +1238,10 @@ export default function App() {
   const clientDashMatch = route.pathname.match(/^\/([^/]+)\/kelola$/);
   if (clientDashMatch) {
     const dashSlug = safeDecodeURIComponent(clientDashMatch[1]);
-    const localInvitation = db.invitations.find((inv) => inv.slug === dashSlug);
+    const normalizedDashSlug = dashSlug.trim().toLowerCase();
+    const localInvitation =
+      db.invitations.find((inv) => inv.slug === dashSlug) ??
+      db.invitations.find((inv) => inv.slug.trim().toLowerCase() === normalizedDashSlug);
     const kelolaMatched =
       remoteKelolaState.slug === dashSlug && remoteKelolaState.key === route.accessKey
         ? remoteKelolaState
@@ -1242,11 +1249,11 @@ export default function App() {
 
     if (kelolaMatched?.loading && !localInvitation) {
       return (
-        <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-3">
-          <p className="font-display text-2xl font-medium tracking-tight text-[#181715]">
+        <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-3">
+          <p className="font-display text-2xl font-medium tracking-tight text-[#0F1B3D]">
             {siteContent.studioName}
           </p>
-          <p className="text-xs text-[#7D6540]">Memuat dashboard kelola klien...</p>
+          <p className="text-xs text-[#52607D]">Memuat dashboard kelola klien...</p>
         </div>
       );
     }
@@ -1255,20 +1262,20 @@ export default function App() {
 
     if (!targetInvitation) {
       return (
-        <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
-          <p className="text-xs text-[#7D6540] font-mono-data">/{dashSlug}/kelola</p>
-          <h1 className="font-display text-4xl font-medium">Undangan Tidak Ditemukan</h1>
-          <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
+        <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-5">
+          <p className="text-xs text-[#2352C4] font-mono-data">/{dashSlug}/kelola</p>
+          <h1 className="font-display text-4xl font-medium text-[#0F1B3D]">Undangan Tidak Ditemukan</h1>
+          <p className="text-sm text-[#52607D] max-w-md leading-relaxed">
             {kelolaMatched?.error ||
               'Dashboard klien yang Anda buka belum tersedia atau tautan undangan telah berubah.'}
           </p>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-sm font-medium cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Kembali ke YouthCreative
+            Kembali ke {siteContent.studioName}
           </button>
         </div>
       );
@@ -1283,34 +1290,34 @@ export default function App() {
 
     if (!hasValidKey) {
       return (
-        <div className="min-h-screen bg-[#F5F3EE] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
-          <div className="w-12 h-12 rounded-full bg-[#181715]/5 border border-[#E5DFD5] flex items-center justify-center">
-            <Lock className="w-5 h-5 text-[#7D6540]" />
+        <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-5">
+          <div className="w-12 h-12 rounded-full bg-[#EEF3FB] border border-[#DCE5F4] flex items-center justify-center">
+            <Lock className="w-5 h-5 text-[#2352C4]" />
           </div>
           <div className="space-y-2 max-w-md">
-            <p className="text-[11px] uppercase tracking-[0.2em] text-[#7D6540] font-medium">
+            <p className="text-[11px] font-mono-data uppercase tracking-[0.2em] text-[#2352C4] font-semibold">
               Akses Dashboard Terbatas
             </p>
-            <h1 className="font-display text-3xl sm:text-4xl font-medium">
+            <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#0F1B3D]">
               Kode Akses Diperlukan
             </h1>
-            <p className="text-sm text-[#57524A] leading-relaxed">
+            <p className="text-sm text-[#52607D] leading-relaxed">
               Halaman pengelolaan daftar hadir dan tamu bersifat privat untuk mempelai. Silakan
-              buka menggunakan link lengkap dari admin YouthCreative.
+              buka menggunakan link lengkap dari admin {siteContent.studioName}.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => navigate(`/${dashSlug}`)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-sm font-medium cursor-pointer"
             >
               Lihat Undangan Publik
             </button>
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-[#D8D1C6] bg-white text-sm font-medium hover:bg-[#EFECE5] cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[#DCE5F4] bg-white text-[#0F1B3D] text-sm font-medium hover:bg-[#EEF3FB] cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               Beranda
@@ -1364,37 +1371,40 @@ export default function App() {
 
   if (isFetchingRemoteSlug) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-3">
-        <p className="font-display text-2xl font-medium tracking-tight text-[#181715]">
+      <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <p className="font-display text-2xl font-medium tracking-tight text-[#0F1B3D]">
           {siteContent.studioName}
         </p>
-        <p className="text-xs text-[#7D6540]">Memuat undangan digital...</p>
+        <p className="text-xs text-[#52607D]">Memuat undangan digital...</p>
       </div>
     );
   }
 
+  const normalizedActiveSlug = activeSlug.trim().toLowerCase();
   const remoteInv =
     remotePublicEvent.slug === activeSlug ? remotePublicEvent.invitation : null;
   const invitation =
     remoteInv ??
     db.invitations.find((inv) => inv.slug === activeSlug) ??
-    SEED_DATABASE.invitations.find((inv) => inv.slug === activeSlug);
+    db.invitations.find((inv) => inv.slug.trim().toLowerCase() === normalizedActiveSlug) ??
+    SEED_DATABASE.invitations.find((inv) => inv.slug === activeSlug) ??
+    SEED_DATABASE.invitations.find((inv) => inv.slug.trim().toLowerCase() === normalizedActiveSlug);
 
   if (!invitation) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
-        <p className="text-xs text-[#7D6540] font-mono-data">/{activeSlug}</p>
-        <h1 className="font-display text-4xl font-medium">Undangan Tidak Ditemukan</h1>
-        <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
+      <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <p className="text-xs text-[#2352C4] font-mono-data">/{activeSlug}</p>
+        <h1 className="font-display text-4xl font-medium text-[#0F1B3D]">Undangan Tidak Ditemukan</h1>
+        <p className="text-sm text-[#52607D] max-w-md leading-relaxed">
           Tautan undangan yang Anda buka belum tersedia atau telah diubah oleh pemilik acara.
         </p>
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-sm font-medium cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          Kembali ke Katalog YouthCreative
+          Kembali ke Katalog {siteContent.studioName}
         </button>
       </div>
     );
@@ -1405,17 +1415,17 @@ export default function App() {
 
   if (!theme) {
     return (
-      <div className="min-h-screen bg-[#FAF9F6] text-[#181715] flex flex-col items-center justify-center p-6 text-center space-y-5">
-        <p className="text-xs text-[#7D6540] font-mono-data">/{activeSlug}</p>
-        <h1 className="font-display text-4xl font-medium">Tema Belum Tersedia</h1>
-        <p className="text-sm text-[#57524A] max-w-md leading-relaxed">
+      <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <p className="text-xs text-[#2352C4] font-mono-data">/{activeSlug}</p>
+        <h1 className="font-display text-4xl font-medium text-[#0F1B3D]">Tema Belum Tersedia</h1>
+        <p className="text-sm text-[#52607D] max-w-md leading-relaxed">
           Tema untuk undangan ini sedang tidak tersedia. Silakan kembali ke beranda atau pilih tema
           di panel admin.
         </p>
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-sm font-medium cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           Kembali ke Beranda

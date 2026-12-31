@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ChevronDown,
   Eye,
   Loader2,
   MessageCircle,
@@ -14,11 +13,14 @@ import { DEFAULT_PAYMENT_METHODS } from '../../data/seed';
 import type { SitePaymentMethodItem } from '../../types';
 import type { OrderItem, OrderPaymentMethod, OrderPaymentStatus } from '../../lib/supabase';
 import { getOrderCatatanDisplayText } from '../../lib/orderPayload';
+import { extractOrderDisplayCode, extractSlugFromOrderCatatan } from '../../lib/orderCodes';
+import { EditableOrderFieldSelect } from './EditableOrderFieldSelect';
 
 interface AdminOrdersTabProps {
   orders: OrderItem[];
   ordersLoading: boolean;
   ordersError: string;
+  updatingOrderIds?: Record<string, boolean>;
   paymentMethods?: SitePaymentMethodItem[];
   onRefreshOrders: () => void;
   onUpdateStatus: (id: string, status: OrderItem['status']) => void;
@@ -40,6 +42,25 @@ function formatDateShortIndo(dateStr?: string | null): string {
   });
 }
 
+function formatRupiahCompact(amount?: number | null): string {
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return '';
+  return `Rp ${Math.round(amount).toLocaleString('id-ID')}`;
+}
+
+const ORDER_STATUS_OPTIONS: Array<NonNullable<OrderItem['status']>> = [
+  'Pesanan Baru',
+  'Menunggu DP',
+  'Diproses',
+  'Selesai',
+];
+
+const PAYMENT_STATUS_OPTIONS: OrderPaymentStatus[] = [
+  'Belum Bayar',
+  'DP',
+  'Lunas',
+  'Menunggu Verifikasi',
+];
+
 function getStatusSelectClass(status?: OrderItem['status'] | string | null): string {
   switch (status) {
     case 'Pesanan Baru':
@@ -49,8 +70,27 @@ function getStatusSelectClass(status?: OrderItem['status'] | string | null): str
     case 'Diproses':
       return 'bg-sky-50 text-sky-800 border-sky-300';
     case 'Selesai':
-    default:
       return 'bg-emerald-50 text-emerald-800 border-emerald-300';
+    default:
+      return 'bg-[#EEF3FB] text-[#192D73] border-[#2352C4]/35';
+  }
+}
+
+function getPaymentStatusSelectClass(paymentStatus?: string | null): string {
+  switch (paymentStatus) {
+    case 'Lunas':
+      return 'bg-emerald-50 text-emerald-800 border-emerald-300';
+    case 'DP':
+      return 'bg-sky-50 text-sky-800 border-sky-300';
+    case 'Menunggu Verifikasi':
+      return 'bg-purple-50 text-purple-800 border-purple-300';
+    case 'Belum Bayar':
+    case '':
+    case undefined:
+    case null:
+      return 'bg-amber-50 text-amber-800 border-amber-300';
+    default:
+      return 'bg-[#EEF3FB] text-[#192D73] border-[#2352C4]/35';
   }
 }
 
@@ -58,6 +98,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   orders,
   ordersLoading,
   ordersError,
+  updatingOrderIds,
   paymentMethods,
   onRefreshOrders,
   onUpdateStatus,
@@ -88,32 +129,52 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
       .filter((o) => {
         if (!search.trim()) return true;
         const q = search.toLowerCase();
+        const code = extractOrderDisplayCode(o).toLowerCase();
+        const orderSlug = extractSlugFromOrderCatatan(o.catatan).toLowerCase();
         return (
+          code.includes(q) ||
+          orderSlug.includes(q) ||
           (o.nama_klien ?? '').toLowerCase().includes(q) ||
           (o.tema_pilihan ?? '').toLowerCase().includes(q) ||
           (o.no_wa ?? '').toLowerCase().includes(q) ||
+          (o.status ?? '').toLowerCase().includes(q) ||
+          (o.payment_status ?? '').toLowerCase().includes(q) ||
+          (o.payment_method ?? '').toLowerCase().includes(q) ||
           (o.catatan ?? '').toLowerCase().includes(q)
         );
       });
   }, [orders, statusFilter, search]);
 
-  const counts = useMemo(() => {
-    return {
+  const filterTabs = useMemo(() => {
+    const presetCounts = {
       all: orders.length,
       baru: orders.filter((o) => (o.status || 'Pesanan Baru') === 'Pesanan Baru').length,
       menungguDp: orders.filter((o) => o.status === 'Menunggu DP').length,
       diproses: orders.filter((o) => o.status === 'Diproses').length,
       selesai: orders.filter((o) => o.status === 'Selesai').length,
     };
-  }, [orders]);
 
-  const filterTabs = [
-    { id: 'all', label: 'Semua', count: counts.all },
-    { id: 'Pesanan Baru', label: 'Pesanan Baru', count: counts.baru },
-    { id: 'Menunggu DP', label: 'Menunggu DP', count: counts.menungguDp },
-    { id: 'Diproses', label: 'Diproses', count: counts.diproses },
-    { id: 'Selesai', label: 'Selesai', count: counts.selesai },
-  ];
+    const customStatusCounts = new Map<string, number>();
+    for (const o of orders) {
+      const s = (o.status || 'Pesanan Baru').trim();
+      if (s && !ORDER_STATUS_OPTIONS.includes(s)) {
+        customStatusCounts.set(s, (customStatusCounts.get(s) || 0) + 1);
+      }
+    }
+
+    return [
+      { id: 'all', label: 'Semua', count: presetCounts.all },
+      { id: 'Pesanan Baru', label: 'Pesanan Baru', count: presetCounts.baru },
+      { id: 'Menunggu DP', label: 'Menunggu DP', count: presetCounts.menungguDp },
+      { id: 'Diproses', label: 'Diproses', count: presetCounts.diproses },
+      { id: 'Selesai', label: 'Selesai', count: presetCounts.selesai },
+      ...Array.from(customStatusCounts.entries()).map(([label, count]) => ({
+        id: label,
+        label,
+        count,
+      })),
+    ];
+  }, [orders]);
 
   return (
     <div className="space-y-5 animate-fade-in text-[#0F1B3D]">
@@ -139,7 +200,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari klien, WA, atau tema..."
+                placeholder="Cari kode YC-, klien, WA, slug..."
                 className="w-full h-9 pl-9 pr-8 rounded-xl bg-white border border-[#DCE5F4] text-xs text-[#0F1B3D] placeholder:text-[#52607D]/55 focus:outline-none focus:border-[#2352C4] transition-colors"
               />
               {search && (
@@ -262,15 +323,28 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#DCE5F4] text-xs">
-                  {filteredOrders.map((ord) => (
+                  {filteredOrders.map((ord) => {
+                    const orderCode = extractOrderDisplayCode(ord);
+                    const orderSlug = extractSlugFromOrderCatatan(ord.catatan);
+                    return (
                     <tr key={ord.id} className="hover:bg-[#EEF3FB]/70 transition-colors">
-                      <td className="py-3.5 px-5">
+                      <td className="py-3.5 px-5 space-y-0.5">
+                        {orderCode && (
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-[#EEF3FB] border border-[#DCE5F4] font-mono-data text-[10px] font-semibold text-[#192D73]">
+                            {orderCode}
+                          </span>
+                        )}
                         <p className="font-medium text-[#0F1B3D] text-[13px]">
                           {ord.nama_klien || '-'}
                         </p>
-                        <p className="font-mono-data text-[11px] text-[#52607D] mt-0.5">
+                        <p className="font-mono-data text-[11px] text-[#52607D]">
                           {ord.no_wa || '-'}
                         </p>
+                        {orderSlug && (
+                          <p className="font-mono-data text-[10px] text-[#2352C4] truncate max-w-[200px]">
+                            /{orderSlug}
+                          </p>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-5">
@@ -298,87 +372,61 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                       </td>
 
                       <td className="py-3.5 px-5 whitespace-nowrap">
-                        <div className="flex flex-col gap-1.5 min-w-[125px]">
-                          <div className="relative">
-                            <select
-                              value={ord.payment_status || 'Belum Bayar'}
-                              onChange={(e) =>
-                                onUpdatePaymentStatus?.(
-                                  ord.id,
-                                  e.target.value as OrderPaymentStatus
-                                )
-                              }
-                              aria-label={`Status pembayaran ${ord.nama_klien || 'Klien'}`}
-                              className={`appearance-none w-full h-7 pl-2 pr-6 rounded-md text-[11px] font-semibold border focus:outline-none cursor-pointer transition-colors ${
-                                ord.payment_status === 'Lunas'
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                  : ord.payment_status === 'DP'
-                                  ? 'bg-sky-50 text-sky-800 border-sky-300'
-                                  : ord.payment_status === 'Menunggu Verifikasi'
-                                  ? 'bg-purple-50 text-purple-800 border-purple-300'
-                                  : 'bg-amber-50 text-amber-800 border-amber-300'
-                              }`}
-                            >
-                              <option value="Belum Bayar">Belum Bayar</option>
-                              <option value="DP">DP</option>
-                              <option value="Lunas">Lunas</option>
-                              <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-                            </select>
-                            <ChevronDown className="w-3 h-3 pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 opacity-75 text-[#0F1B3D]" />
-                          </div>
-                          <div className="relative">
-                            <select
-                              value={ord.payment_method || 'BCA'}
-                              onChange={(e) =>
-                                onUpdatePaymentMethod?.(
-                                  ord.id,
-                                  e.target.value as OrderPaymentMethod
-                                )
-                              }
-                              aria-label={`Metode pembayaran ${ord.nama_klien || 'Klien'}`}
-                              className="appearance-none w-full h-7 pl-2 pr-6 rounded-md text-[11px] font-mono-data border border-[#DCE5F4] bg-white text-[#0F1B3D] focus:outline-none cursor-pointer"
-                            >
-                              {paymentMethodOptions.map((name) => (
-                                <option key={name} value={name}>
-                                  {name}
-                                </option>
-                              ))}
-                              {ord.payment_method &&
-                                !paymentMethodOptions.includes(ord.payment_method) && (
-                                  <option value={ord.payment_method}>{ord.payment_method}</option>
-                                )}
-                            </select>
-                            <ChevronDown className="w-3 h-3 pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 opacity-75 text-[#52607D]" />
-                          </div>
+                        <div className="flex flex-col gap-1.5 min-w-[140px]">
+                          <EditableOrderFieldSelect
+                            value={ord.payment_status || 'Belum Bayar'}
+                            options={PAYMENT_STATUS_OPTIONS}
+                            onChange={(val) =>
+                              onUpdatePaymentStatus?.(ord.id, val as OrderPaymentStatus)
+                            }
+                            ariaLabel={`Status pembayaran ${ord.nama_klien || 'Klien'}`}
+                            customPlaceholder="Misal: DP 50%"
+                            customOptionLabel="✎ Status Bayar Kustom..."
+                            selectClassName={`appearance-none w-full h-7 pl-2 pr-6 rounded-md text-[11px] font-semibold border focus:outline-none cursor-pointer transition-colors ${getPaymentStatusSelectClass(
+                              ord.payment_status
+                            )}`}
+                          />
+                          <EditableOrderFieldSelect
+                            value={ord.payment_method || 'BCA'}
+                            options={paymentMethodOptions}
+                            onChange={(val) =>
+                              onUpdatePaymentMethod?.(ord.id, val as OrderPaymentMethod)
+                            }
+                            ariaLabel={`Metode pembayaran ${ord.nama_klien || 'Klien'}`}
+                            customPlaceholder="Misal: BRI / Cash"
+                            customOptionLabel="✎ Metode Kustom..."
+                            selectClassName="appearance-none w-full h-7 pl-2 pr-6 rounded-md text-[11px] font-mono-data border border-[#DCE5F4] bg-white text-[#0F1B3D] focus:outline-none cursor-pointer"
+                            chevronClassName="text-[#52607D]"
+                          />
+                          {(formatRupiahCompact(ord.paid_amount) || formatRupiahCompact(ord.total_amount)) && (
+                            <span className="text-[10px] font-mono-data text-[#52607D] px-0.5">
+                              {formatRupiahCompact(ord.paid_amount) || 'Rp 0'}
+                              {formatRupiahCompact(ord.total_amount)
+                                ? ` / ${formatRupiahCompact(ord.total_amount)}`
+                                : ''}
+                            </span>
+                          )}
                         </div>
                       </td>
 
                       <td className="py-3.5 px-5 whitespace-nowrap">
-                        <div className="relative inline-block">
-                          <select
+                        <div className="inline-flex items-center gap-1.5">
+                          <EditableOrderFieldSelect
                             value={ord.status || 'Pesanan Baru'}
-                            onChange={(e) =>
-                              onUpdateStatus(ord.id, e.target.value as OrderItem['status'])
+                            options={ORDER_STATUS_OPTIONS}
+                            onChange={(val) =>
+                              onUpdateStatus(ord.id, val as OrderItem['status'])
                             }
-                            aria-label={`Status pesanan ${ord.nama_klien || 'Klien'}`}
-                            className={`appearance-none h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer transition-colors ${getStatusSelectClass(
+                            ariaLabel={`Status pesanan ${ord.nama_klien || 'Klien'}`}
+                            customPlaceholder="Misal: Revisi Klien"
+                            customOptionLabel="✎ Status Kustom..."
+                            selectClassName={`appearance-none h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer transition-colors ${getStatusSelectClass(
                               ord.status
                             )}`}
-                          >
-                            <option value="Pesanan Baru" className="bg-white text-[#0F1B3D]">
-                              Pesanan Baru
-                            </option>
-                            <option value="Menunggu DP" className="bg-white text-[#0F1B3D]">
-                              Menunggu DP
-                            </option>
-                            <option value="Diproses" className="bg-white text-[#0F1B3D]">
-                              Diproses
-                            </option>
-                            <option value="Selesai" className="bg-white text-[#0F1B3D]">
-                              Selesai
-                            </option>
-                          </select>
-                          <ChevronDown className="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75 text-[#0F1B3D]" />
+                          />
+                          {updatingOrderIds?.[ord.id] && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2352C4] shrink-0" />
+                          )}
                         </div>
                       </td>
 
@@ -417,23 +465,37 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile Card List */}
             <div className="md:hidden divide-y divide-[#DCE5F4]">
-              {filteredOrders.map((ord) => (
+              {filteredOrders.map((ord) => {
+                const orderCode = extractOrderDisplayCode(ord);
+                const orderSlug = extractSlugFromOrderCatatan(ord.catatan);
+                return (
                 <div key={ord.id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-0.5">
+                      {orderCode && (
+                        <span className="inline-block px-1.5 py-0.5 rounded bg-[#EEF3FB] border border-[#DCE5F4] font-mono-data text-[10px] font-semibold text-[#192D73]">
+                          {orderCode}
+                        </span>
+                      )}
                       <p className="text-sm font-medium text-[#0F1B3D] truncate">
                         {ord.nama_klien || '-'}
                       </p>
-                      <p className="font-mono-data text-[11px] text-[#52607D] mt-0.5">
+                      <p className="font-mono-data text-[11px] text-[#52607D]">
                         {ord.no_wa || '-'}
                       </p>
+                      {orderSlug && (
+                        <p className="font-mono-data text-[10px] text-[#2352C4] truncate">
+                          /{orderSlug}
+                        </p>
+                      )}
                     </div>
                     <span className="font-mono-data text-[11px] text-[#52607D] shrink-0">
                       {formatDateShortIndo(ord.tanggal_acara)}
@@ -458,79 +520,51 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                   })()}
 
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="relative">
-                      <select
-                        value={ord.payment_status || 'Belum Bayar'}
-                        onChange={(e) =>
-                          onUpdatePaymentStatus?.(ord.id, e.target.value as OrderPaymentStatus)
-                        }
-                        aria-label={`Status pembayaran ${ord.nama_klien || 'Klien'}`}
-                        className={`appearance-none w-full h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer ${
-                          ord.payment_status === 'Lunas'
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                            : ord.payment_status === 'DP'
-                            ? 'bg-sky-50 text-sky-800 border-sky-300'
-                            : ord.payment_status === 'Menunggu Verifikasi'
-                            ? 'bg-purple-50 text-purple-800 border-purple-300'
-                            : 'bg-amber-50 text-amber-800 border-amber-300'
-                        }`}
-                      >
-                        <option value="Belum Bayar">Belum Bayar</option>
-                        <option value="DP">DP</option>
-                        <option value="Lunas">Lunas</option>
-                        <option value="Menunggu Verifikasi">Menunggu Verifikasi</option>
-                      </select>
-                      <ChevronDown className="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75 text-[#0F1B3D]" />
-                    </div>
-                    <div className="relative">
-                      <select
-                        value={ord.payment_method || 'BCA'}
-                        onChange={(e) =>
-                          onUpdatePaymentMethod?.(ord.id, e.target.value as OrderPaymentMethod)
-                        }
-                        aria-label={`Metode pembayaran ${ord.nama_klien || 'Klien'}`}
-                        className="appearance-none w-full h-8 pl-2.5 pr-7 rounded-lg text-xs font-mono-data border border-[#DCE5F4] bg-white text-[#0F1B3D] focus:outline-none cursor-pointer"
-                      >
-                        {paymentMethodOptions.map((name) => (
-                          <option key={name} value={name}>
-                            {name}
-                          </option>
-                        ))}
-                        {ord.payment_method &&
-                          !paymentMethodOptions.includes(ord.payment_method) && (
-                            <option value={ord.payment_method}>{ord.payment_method}</option>
-                          )}
-                      </select>
-                      <ChevronDown className="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75 text-[#52607D]" />
-                    </div>
+                    <EditableOrderFieldSelect
+                      value={ord.payment_status || 'Belum Bayar'}
+                      options={PAYMENT_STATUS_OPTIONS}
+                      onChange={(val) =>
+                        onUpdatePaymentStatus?.(ord.id, val as OrderPaymentStatus)
+                      }
+                      ariaLabel={`Status pembayaran ${ord.nama_klien || 'Klien'}`}
+                      customPlaceholder="Misal: DP 50%"
+                      customOptionLabel="✎ Status Bayar Kustom..."
+                      selectClassName={`appearance-none w-full h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer ${getPaymentStatusSelectClass(
+                        ord.payment_status
+                      )}`}
+                    />
+                    <EditableOrderFieldSelect
+                      value={ord.payment_method || 'BCA'}
+                      options={paymentMethodOptions}
+                      onChange={(val) =>
+                        onUpdatePaymentMethod?.(ord.id, val as OrderPaymentMethod)
+                      }
+                      ariaLabel={`Metode pembayaran ${ord.nama_klien || 'Klien'}`}
+                      customPlaceholder="Misal: BRI / Cash"
+                      customOptionLabel="✎ Metode Kustom..."
+                      selectClassName="appearance-none w-full h-8 pl-2.5 pr-7 rounded-lg text-xs font-mono-data border border-[#DCE5F4] bg-white text-[#0F1B3D] focus:outline-none cursor-pointer"
+                      chevronClassName="text-[#52607D]"
+                    />
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <div className="relative">
-                      <select
+                    <div className="inline-flex items-center gap-1.5">
+                      <EditableOrderFieldSelect
                         value={ord.status || 'Pesanan Baru'}
-                        onChange={(e) =>
-                          onUpdateStatus(ord.id, e.target.value as OrderItem['status'])
+                        options={ORDER_STATUS_OPTIONS}
+                        onChange={(val) =>
+                          onUpdateStatus(ord.id, val as OrderItem['status'])
                         }
-                        aria-label={`Ubah status ${ord.nama_klien || 'Klien'}`}
-                        className={`appearance-none h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer ${getStatusSelectClass(
+                        ariaLabel={`Ubah status ${ord.nama_klien || 'Klien'}`}
+                        customPlaceholder="Misal: Revisi Klien"
+                        customOptionLabel="✎ Status Kustom..."
+                        selectClassName={`appearance-none h-8 pl-2.5 pr-7 rounded-lg text-xs font-medium border focus:outline-none cursor-pointer ${getStatusSelectClass(
                           ord.status
                         )}`}
-                      >
-                        <option value="Pesanan Baru" className="bg-white text-[#0F1B3D]">
-                          Pesanan Baru
-                        </option>
-                        <option value="Menunggu DP" className="bg-white text-[#0F1B3D]">
-                          Menunggu DP
-                        </option>
-                        <option value="Diproses" className="bg-white text-[#0F1B3D]">
-                          Diproses
-                        </option>
-                        <option value="Selesai" className="bg-white text-[#0F1B3D]">
-                          Selesai
-                        </option>
-                      </select>
-                      <ChevronDown className="w-3.5 h-3.5 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-75 text-[#0F1B3D]" />
+                      />
+                      {updatingOrderIds?.[ord.id] && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2352C4] shrink-0" />
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -562,7 +596,8 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}

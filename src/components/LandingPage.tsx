@@ -12,8 +12,11 @@ import {
 import { buildWhatsAppOrderUrl, formatRupiah, normalizePhoneForWhatsApp } from '../lib/storage';
 import {
   getDefaultPackageName,
+  getPackageDisplayNameForSlot,
   resolveActivePackagesFromSiteContent,
+  resolvePackageSlot,
   resolveThemePricing,
+  type ResolvedPackageItem,
 } from '../lib/packages';
 import { BUSINESS_WHATSAPP, DEFAULT_PAYMENT_METHODS } from '../data/seed';
 import type { HeroCtaAction, Invitation, SiteContent, ThemeCategory, ThemeTemplate } from '../types';
@@ -132,7 +135,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [orderModalOpen, setOrderModalOpen] = useState(false);
   const [orderModalTheme, setOrderModalTheme] = useState(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
   const [orderModalPackage, setOrderModalPackage] = useState(defaultPackageName);
+  const [orderModalSource, setOrderModalSource] = useState<'theme' | 'pricing'>('theme');
   const [expandedPricingCards, setExpandedPricingCards] = useState<Record<string, boolean>>({});
+
+  const resolvePackageNameForTheme = (themeName: string): string => {
+    const matchedTheme = themes.find(
+      (t) => t.name.trim().toLowerCase() === themeName.trim().toLowerCase()
+    );
+    const tierKey = matchedTheme
+      ? getThemeTierKey(matchedTheme)
+      : resolvePackageSlot(themeName, siteContent.pricing);
+    const tierPkg = getPackageDisplayNameForSlot(tierKey, siteContent.pricing);
+    return tierPkg.active ? tierPkg.name : defaultPackageName;
+  };
+
+  const openOrderModalForTheme = (themeName?: string | null) => {
+    const targetThemeName = themeName ?? selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal';
+    setOrderModalTheme(targetThemeName);
+    setOrderModalPackage(resolvePackageNameForTheme(targetThemeName));
+    setOrderModalSource('theme');
+    setOrderModalOpen(true);
+  };
+
+  const openOrderModalForPackage = (pkg: ResolvedPackageItem) => {
+    const matchingThemeForSlot = themes.find((t) => getThemeTierKey(t) === pkg.slot);
+    setOrderModalTheme(
+      selectedThemeName ?? matchingThemeForSlot?.name ?? themes[0]?.name ?? 'Sora Minimal'
+    );
+    setOrderModalPackage(pkg.name);
+    setOrderModalSource('pricing');
+    setOrderModalOpen(true);
+  };
 
   useEffect(() => {
     if (initialSection) {
@@ -275,9 +308,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         onNavigateInvitation(featuredSlug);
         break;
       case 'order':
-        setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
-        setOrderModalPackage(defaultPackageName);
-        setOrderModalOpen(true);
+        openOrderModalForTheme(selectedThemeName);
         break;
       case 'katalog':
       default:
@@ -407,11 +438,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </a>
             <button
               type="button"
-              onClick={() => {
-                setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
-                setOrderModalPackage(defaultPackageName);
-                setOrderModalOpen(true);
-              }}
+              onClick={() => openOrderModalForTheme(selectedThemeName)}
               className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg yc-brand-btn text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               <MessageCircle className="w-3.5 h-3.5" />
@@ -472,6 +499,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               {siteContent.nav.portalLabel || 'Portal Klien'}
             </a>
+            <div className="pt-2.5 pb-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  openOrderModalForTheme(selectedThemeName);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl yc-brand-btn text-xs font-semibold cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                {siteContent.nav.ctaLabel}
+              </button>
+            </div>
           </div>
         )}
 
@@ -812,9 +852,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             type="button"
                             onClick={() => {
                               onSelectThemeName(theme.name);
-                              setOrderModalTheme(theme.name);
-                              setOrderModalPackage(defaultPackageName);
-                              setOrderModalOpen(true);
+                              openOrderModalForTheme(theme.name);
                             }}
                             className={`h-9 w-full inline-flex items-center justify-center rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer shadow-sm transition-all duration-200 ${tierStyle.orderBtnClasses}`}
                           >
@@ -1089,13 +1127,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <div className="pt-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          setOrderModalTheme(
-                            selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal'
-                          );
-                          setOrderModalPackage(pkg.name);
-                          setOrderModalOpen(true);
-                        }}
+                        onClick={() => openOrderModalForPackage(pkg)}
                         className={`w-full py-3 px-5 rounded-xl text-xs font-semibold tracking-wide transition-all duration-200 cursor-pointer ${
                           pkg.isDarkLuxury
                             ? 'bg-white text-[#0F1B3D] hover:bg-[#EEF3FB] shadow-[0_6px_18px_-4px_rgba(0,0,0,0.22)]'
@@ -1327,11 +1359,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {siteContent.showFloatingWa !== false && (
       <button
         type="button"
-        onClick={() => {
-          setOrderModalTheme(selectedThemeName ?? themes[0]?.name ?? 'Sora Minimal');
-          setOrderModalPackage(defaultPackageName);
-          setOrderModalOpen(true);
-        }}
+        onClick={() => openOrderModalForTheme(selectedThemeName)}
         className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-30 inline-flex items-center justify-center gap-2 w-12 h-12 sm:w-auto sm:h-auto sm:px-4 sm:py-3 rounded-full yc-brand-btn border border-white/20 backdrop-blur-md shadow-[0_10px_28px_-6px_rgba(25,45,115,0.4)] cursor-pointer hover:-translate-y-0.5"
         aria-label={
           selectedThemeName
@@ -1359,6 +1387,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         onClose={() => setOrderModalOpen(false)}
         defaultTheme={orderModalTheme}
         defaultPackage={orderModalPackage}
+        orderSource={orderModalSource}
         whatsappNumber={siteContent.whatsappNumber}
         studioName={siteContent.studioName}
         orderForm={siteContent.orderForm}

@@ -830,7 +830,7 @@ export async function resolveDynamicSeoMetadata(rawPath, guestParam = '') {
   const supabasePublic = getPublicReadSupabase();
   if (supabasePublic && slug && !slug.includes('/')) {
     try {
-      const { data: eventRow } = await runAdaptiveEventSelect(
+      let { data: eventRow } = await runAdaptiveEventSelect(
         'slug, status, couple_title, couple_names, groom_nickname, bride_nickname, venue_name, gallery_urls, invitation_data',
         null,
         (selectCsv) =>
@@ -841,6 +841,24 @@ export async function resolveDynamicSeoMetadata(rawPath, guestParam = '') {
             .eq('status', 'Live')
             .maybeSingle()
       );
+
+      if (!eventRow) {
+        const normalizedSlug = slug.trim().toLowerCase();
+        const { data: ilikeRows } = await runAdaptiveEventSelect(
+          'slug, status, couple_title, couple_names, groom_nickname, bride_nickname, venue_name, gallery_urls, invitation_data',
+          null,
+          (selectCsv) =>
+            supabasePublic
+              .from('events')
+              .select(selectCsv)
+              .ilike('slug', escapePostgresLikePattern(normalizedSlug))
+              .eq('status', 'Live')
+              .limit(2)
+        );
+        if (Array.isArray(ilikeRows) && ilikeRows.length > 0) {
+          eventRow = ilikeRows[0];
+        }
+      }
 
       if (eventRow) {
         coupleNames = extractCoupleNamesFromRow(eventRow);
@@ -1046,6 +1064,39 @@ async function resolveAuthorizedClientEvent(req, res) {
   return { supabaseAdmin, session, eventRow };
 }
 
+function getLinkedClientAccount(eventRow) {
+  const extra =
+    eventRow?.invitation_data &&
+    typeof eventRow.invitation_data === 'object' &&
+    !Array.isArray(eventRow.invitation_data)
+      ? eventRow.invitation_data
+      : {};
+  const meta =
+    extra.clientAccount &&
+    typeof extra.clientAccount === 'object' &&
+    !Array.isArray(extra.clientAccount)
+      ? extra.clientAccount
+      : {};
+  const userId = String(
+    eventRow?.owner_user_id || meta.userId || extra.ownerUserId || ''
+  ).trim();
+  const email = String(
+    eventRow?.client_email || meta.email || extra.clientEmail || ''
+  )
+    .trim()
+    .toLowerCase();
+  return { userId, email };
+}
+
+function eventMatchesAuthUser(eventRow, user) {
+  if (!eventRow || !user) return false;
+  const linked = getLinkedClientAccount(eventRow);
+  const userEmail = String(user.email || '').trim().toLowerCase();
+  if (linked.userId && user.id && linked.userId === user.id) return true;
+  if (!linked.userId && userEmail && linked.email && userEmail === linked.email) return true;
+  return false;
+}
+
 async function resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId) {
   const clientSession = verifyClientBearerToken(req.headers.authorization);
   if (clientSession) {
@@ -1089,12 +1140,9 @@ async function resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId) {
     return null;
   }
 
-  const userEmail = String(user.email || '').trim().toLowerCase();
-  const eventEmail = String(eventRow.client_email || '').trim().toLowerCase();
-  const isOwnerMatch = eventRow.owner_user_id === user.id;
-  const isEmailMatch = !eventRow.owner_user_id && Boolean(userEmail && eventEmail && userEmail === eventEmail);
+  const hasMatch = eventMatchesAuthUser(eventRow, user);
 
-  if (!isOwnerMatch && !isEmailMatch) {
+  if (!hasMatch) {
     const { data: profile } = await supabaseAdmin
       .from('profiles')
       .select('role')
@@ -1109,6 +1157,53 @@ async function resolveAuthorizedClientOrAuthEvent(req, res, requestedEventId) {
   return { supabaseAdmin, user, eventRow };
 }
 
+function escapePostgresLikePattern(raw) {
+  return String(raw ?? '').replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+async function findEventBySlugWithLegacyFallback(supabaseAdmin, rawSlug) {
+  const cleanSlug = String(rawSlug || '').trim();
+  if (!cleanSlug) return { eventRow: null, error: null };
+
+  const exactRes = await runAdaptiveEventSelect('*', null, (cols) =>
+    supabaseAdmin.from('events').select(cols).eq('slug', cleanSlug).maybeSingle()
+  );
+  if (exactRes.data) {
+    return { eventRow: exactRes.data, error: null };
+  }
+
+  const normalized = cleanSlug.toLowerCase();
+  const ilikeRes = await runAdaptiveEventSelect('*', null, (cols) =>
+    supabaseAdmin
+      .from('events')
+      .select(cols)
+      .ilike('slug', escapePostgresLikePattern(normalized))
+      .limit(2)
+  );
+  if (Array.isArray(ilikeRes.data) && ilikeRes.data.length > 0) {
+    return { eventRow: ilikeRes.data[0], error: null };
+  }
+
+  // Fallback for previously renamed slugs stored in invitation_data.previousSlug
+  const allEventsRes = await runAdaptiveEventSelect('*', null, (cols) =>
+    supabaseAdmin.from('events').select(cols).neq('slug', '_site_config_')
+  );
+  if (Array.isArray(allEventsRes.data)) {
+    const legacyMatch = allEventsRes.data.find((ev) => {
+      const slugMatch = String(ev?.slug || '').trim().toLowerCase() === normalized;
+      const prevMatch =
+        typeof ev?.invitation_data?.previousSlug === 'string' &&
+        ev.invitation_data.previousSlug.trim().toLowerCase() === normalized;
+      return slugMatch || prevMatch;
+    });
+    if (legacyMatch) {
+      return { eventRow: legacyMatch, error: null };
+    }
+  }
+
+  return { eventRow: null, error: exactRes.error || ilikeRes.error || null };
+}
+
 async function resolveKelolaAuthorizedEvent(supabaseAdmin, rawSlug, rawKey) {
   const cleanSlug = String(rawSlug || '').trim();
   const cleanKey = String(rawKey || '').trim();
@@ -1116,9 +1211,7 @@ async function resolveKelolaAuthorizedEvent(supabaseAdmin, rawSlug, rawKey) {
     return { error: 'Kode akses atau tautan undangan tidak valid.', status: 401 };
   }
 
-  const { data: eventRow, error } = await runAdaptiveEventSelect('*', null, (cols) =>
-    supabaseAdmin.from('events').select(cols).eq('slug', cleanSlug).maybeSingle()
-  );
+  const { eventRow, error } = await findEventBySlugWithLegacyFallback(supabaseAdmin, cleanSlug);
 
   if (error || !eventRow) {
     return { error: 'Undangan tidak ditemukan.', status: 404 };
@@ -1385,11 +1478,12 @@ async function resolveAuthorizedMediaEvent(req, res) {
   // Path 1: Client Magic Link Bearer session
   const clientSession = verifyClientBearerToken(req.headers.authorization);
   if (clientSession) {
-    const { data: eventRow, error } = await supabaseAdmin
-      .from('events')
-      .select('id, slug, owner_user_id, client_email, access_token, token_enabled, gallery_urls')
-      .eq('id', clientSession.eventId)
-      .maybeSingle();
+    const { data: eventRow, error } = await runAdaptiveEventSelect(
+      'id, slug, owner_user_id, client_email, access_token, token_enabled, gallery_urls, invitation_data',
+      null,
+      (cols) =>
+        supabaseAdmin.from('events').select(cols).eq('id', clientSession.eventId).maybeSingle()
+    );
     if (error || !eventRow || eventRow.token_enabled !== true || !eventRow.access_token) {
       res.status(401).json({ error: 'Tautan akses pribadi telah dinonaktifkan oleh admin.' });
       return null;
@@ -1426,12 +1520,9 @@ async function resolveAuthorizedMediaEvent(req, res) {
     res.status(404).json({ error: 'Event tidak ditemukan.' });
     return null;
   }
-  const userEmail = String(user.email || '').trim().toLowerCase();
-  const eventEmail = String(eventRow.client_email || '').trim().toLowerCase();
-  const isOwnerMatch = eventRow.owner_user_id === user.id;
-  const isEmailMatch = !eventRow.owner_user_id && Boolean(userEmail && eventEmail && userEmail === eventEmail);
+  const hasMatch = eventMatchesAuthUser(eventRow, user);
 
-  if (!isOwnerMatch && !isEmailMatch) {
+  if (!hasMatch) {
     const { data: profile } = await supabaseAdmin
       .from('profiles')
       .select('role')
@@ -1930,17 +2021,22 @@ export function createApiApp() {
       return;
     }
 
-    let query = supabaseAdmin
+    const { data: matchedRows, error } = await supabaseAdmin
       .from('events')
       .select('*')
       .eq('access_token', rawToken)
       .eq('token_enabled', true);
 
-    if (rawSlug && rawSlug.length <= 120) {
-      query = query.eq('slug', rawSlug);
-    }
+    const normalizedRawSlug = rawSlug.toLowerCase();
+    const eventRow = Array.isArray(matchedRows)
+      ? matchedRows.find((row) => {
+          if (!rawSlug || rawSlug.length > 120) return true;
+          const rowSlug = String(row?.slug || '').trim().toLowerCase();
+          const prevSlug = String(row?.invitation_data?.previousSlug || '').trim().toLowerCase();
+          return rowSlug === normalizedRawSlug || (prevSlug && prevSlug === normalizedRawSlug);
+        }) || null
+      : null;
 
-    const { data: eventRow, error } = await query.maybeSingle();
     if (error || !eventRow || !eventRow.access_token) {
       recordFailedAttempt(req);
       res.status(401).json({
@@ -2032,6 +2128,20 @@ export function createApiApp() {
       });
       if (Array.isArray(emailRes.data) && emailRes.data.length > 0) {
         eventsData = emailRes.data;
+      }
+    }
+
+    if (!Array.isArray(eventsData) || eventsData.length === 0) {
+      const allRes = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+        let q = supabaseAdmin.from('events').select(cols).neq('slug', '_site_config_');
+        if (orderCol) q = q.order(orderCol, { ascending: false });
+        return q;
+      });
+      if (Array.isArray(allRes.data)) {
+        const matched = allRes.data.filter((ev) => eventMatchesAuthUser(ev, user));
+        if (matched.length > 0) {
+          eventsData = matched;
+        }
       }
     }
 
@@ -2470,6 +2580,278 @@ export function createApiApp() {
     });
   });
 
+  async function findSupabaseAuthUserByEmail(serviceSupabase, targetEmail) {
+    const cleanTarget = String(targetEmail || '').trim().toLowerCase();
+    if (!cleanTarget) return null;
+    for (let page = 1; page <= 25; page++) {
+      const { data, error } = await serviceSupabase.auth.admin.listUsers({
+        page,
+        perPage: 200,
+      });
+      if (error) return null;
+      const users = Array.isArray(data?.users) ? data.users : [];
+      const matched = users.find(
+        (u) => String(u?.email || '').trim().toLowerCase() === cleanTarget
+      );
+      if (matched) return matched;
+      if (users.length < 200) break;
+    }
+    return null;
+  }
+
+  // Provision or update a client Email & Password account in Supabase Auth and link it to an event
+  app.post('/api/admin/client-account', async (req, res) => {
+    const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
+    if (!authCtx) return;
+
+    const serviceSupabase = getServerSupabase();
+    if (!serviceSupabase) {
+      res.status(503).json({
+        ok: false,
+        unconfigured: true,
+        error: describeServerSupabaseMissingError({ requireServiceRole: true }),
+      });
+      return;
+    }
+
+    try {
+      const rawEmail = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+      const rawEventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+      const rawSlug = typeof req.body?.slug === 'string' ? req.body.slug.trim() : '';
+      const rawFullName = typeof req.body?.fullName === 'string'
+        ? req.body.fullName.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 120)
+        : '';
+
+      if (!rawEmail || !isValidEmail(rawEmail)) {
+        res.status(400).json({ ok: false, error: 'Alamat email klien tidak valid.' });
+        return;
+      }
+      const hasPassword = rawPassword.length > 0;
+      if (hasPassword && (rawPassword.length < 6 || rawPassword.length > 128)) {
+        res.status(400).json({
+          ok: false,
+          error: 'Password klien harus terdiri dari 6 sampai 128 karakter.',
+        });
+        return;
+      }
+      if (!rawEventId && !rawSlug) {
+        res.status(400).json({
+          ok: false,
+          error: 'Target undangan (eventId atau slug) wajib disertakan.',
+        });
+        return;
+      }
+
+      // 1. Resolve target event row in Supabase
+      let eventRow = null;
+      if (isUuidLike(rawEventId)) {
+        const byIdRes = await runAdaptiveEventSelect('*', null, (cols) =>
+          serviceSupabase.from('events').select(cols).eq('id', rawEventId).maybeSingle()
+        );
+        if (byIdRes.data) {
+          eventRow = byIdRes.data;
+        }
+      }
+      if (!eventRow && rawSlug) {
+        const bySlugRes = await findEventBySlugWithLegacyFallback(serviceSupabase, rawSlug);
+        if (bySlugRes.eventRow) {
+          eventRow = bySlugRes.eventRow;
+        }
+      }
+      if (!eventRow) {
+        res.status(404).json({
+          ok: false,
+          error: 'Undangan belum tersimpan di database Supabase. Simpan undangan terlebih dahulu.',
+        });
+        return;
+      }
+
+      const coupleLabel =
+        rawFullName ||
+        String(eventRow.couple_title || eventRow.couple_names || '').trim() ||
+        rawSlug ||
+        rawEmail;
+
+      // 2. Check existing Auth user or create a new confirmed client user
+      let targetUser = await findSupabaseAuthUserByEmail(serviceSupabase, rawEmail);
+      let createdNewUser = false;
+
+      if (!targetUser) {
+        if (!hasPassword) {
+          res.status(400).json({
+            ok: false,
+            error: 'Password wajib diisi (minimal 6 karakter) untuk membuat akun klien baru.',
+          });
+          return;
+        }
+        const createRes = await serviceSupabase.auth.admin.createUser({
+          email: rawEmail,
+          password: rawPassword,
+          email_confirm: true,
+          user_metadata: {
+            role: 'client',
+            full_name: coupleLabel,
+          },
+        });
+        if (createRes.error) {
+          const msg = String(createRes.error.message || '');
+          if (/already|registered|exists/i.test(msg)) {
+            targetUser = await findSupabaseAuthUserByEmail(serviceSupabase, rawEmail);
+          } else {
+            res.status(400).json({
+              ok: false,
+              error: msg || 'Gagal membuat akun klien di Supabase Auth.',
+            });
+            return;
+          }
+        } else {
+          targetUser = createRes.data?.user || null;
+          createdNewUser = true;
+        }
+      }
+
+      if (!targetUser) {
+        res.status(500).json({
+          ok: false,
+          error: 'Akun klien tidak dapat diverifikasi di Supabase Auth.',
+        });
+        return;
+      }
+
+      // 3. Guard against modifying Admin/Owner accounts
+      const { data: existingProfile } = await serviceSupabase
+        .from('profiles')
+        .select('id, role')
+        .eq('id', targetUser.id)
+        .maybeSingle();
+
+      const existingRole = String(existingProfile?.role || '').trim().toLowerCase();
+      const envAdminEmail = getEnvAdminEmail();
+      if (
+        existingRole === 'owner' ||
+        existingRole === 'admin' ||
+        (envAdminEmail && rawEmail === envAdminEmail)
+      ) {
+        res.status(409).json({
+          ok: false,
+          error: 'Email ini terdaftar sebagai akun Admin/Owner. Gunakan email khusus milik klien.',
+        });
+        return;
+      }
+
+      // 4. If user already existed, only update password when explicitly provided
+      const updatedPassword = !createdNewUser && hasPassword;
+      if (!createdNewUser) {
+        const updatePayload = {
+          email_confirm: true,
+          user_metadata: {
+            ...(targetUser.user_metadata && typeof targetUser.user_metadata === 'object'
+              ? targetUser.user_metadata
+              : {}),
+            role: 'client',
+            full_name: coupleLabel,
+          },
+        };
+        if (hasPassword) {
+          updatePayload.password = rawPassword;
+        }
+        const updateUserRes = await serviceSupabase.auth.admin.updateUserById(
+          targetUser.id,
+          updatePayload
+        );
+        if (updateUserRes.error) {
+          res.status(400).json({
+            ok: false,
+            error:
+              updateUserRes.error.message ||
+              (hasPassword
+                ? 'Gagal memperbarui password akun klien di Supabase Auth.'
+                : 'Gagal memperbarui data akun klien di Supabase Auth.'),
+          });
+          return;
+        }
+      }
+
+      // 5. Ensure profiles row exists with role 'client'
+      const nowIso = new Date().toISOString();
+      await serviceSupabase
+        .from('profiles')
+        .upsert(
+          {
+            id: targetUser.id,
+            email: rawEmail,
+            full_name: coupleLabel,
+            role: 'client',
+            updated_at: nowIso,
+          },
+          { onConflict: 'id' }
+        )
+        .then(() => {})
+        .catch(() => {});
+
+      // 6. Link owner_user_id & client_email on the target events row, with resilient fallback in invitation_data JSONB
+      const existingInvitationData =
+        eventRow.invitation_data &&
+        typeof eventRow.invitation_data === 'object' &&
+        !Array.isArray(eventRow.invitation_data)
+          ? eventRow.invitation_data
+          : {};
+      const nextInvitationData = {
+        ...existingInvitationData,
+        clientAccount: {
+          userId: targetUser.id,
+          email: rawEmail,
+          updatedAt: nowIso,
+        },
+        clientEmail: rawEmail,
+        ownerUserId: targetUser.id,
+      };
+
+      const eventUpdateRes = await runAdaptiveEventMutation({
+        initialPayload: {
+          owner_user_id: targetUser.id,
+          client_email: rawEmail,
+          invitation_data: nextInvitationData,
+          updated_at: nowIso,
+        },
+        requiredColumns: new Set(),
+        executor: (payload) =>
+          serviceSupabase
+            .from('events')
+            .update(payload)
+            .eq('id', eventRow.id)
+            .select('id, slug')
+            .maybeSingle(),
+      });
+
+      if (eventUpdateRes.error) {
+        res.status(500).json({
+          ok: false,
+          error:
+            eventUpdateRes.error.message ||
+            'Akun Auth terbuat, tetapi gagal menautkan akun ke baris undangan di tabel events.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        createdNewUser,
+        updatedPassword,
+        userId: targetUser.id,
+        email: rawEmail,
+        eventId: eventRow.id,
+        slug: eventUpdateRes.data?.slug || eventRow.slug,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Gagal membuat akun portal klien.',
+      });
+    }
+  });
+
   // Save Cloudinary gallery_urls array to events table (and best-effort clean removed owned assets)
   app.patch('/api/client/event/gallery', async (req, res) => {
     const ctx = await resolveAuthorizedClientOrAuthEvent(req, res, req.body?.eventId);
@@ -2830,6 +3212,258 @@ export function createApiApp() {
     }
   });
 
+  const ORDER_CODE_SCAN_REGEX = /\bYC-(\d{4})-(\d{4,})\b/gi;
+  const SLUG_SUFFIX_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+  function formatServerOrderCode(year, seq) {
+    const safeYear = Number.isFinite(year) && year >= 2000 ? Math.floor(year) : new Date().getFullYear();
+    const safeSeq = Number.isFinite(seq) && seq >= 1 ? Math.floor(seq) : 1;
+    return `YC-${safeYear}-${String(safeSeq).padStart(4, '0')}`;
+  }
+
+  function getNextServerOrderCode(sources, targetYear = new Date().getFullYear()) {
+    let maxSeq = 0;
+    for (const raw of sources) {
+      const text = String(raw ?? '');
+      if (!text) continue;
+      ORDER_CODE_SCAN_REGEX.lastIndex = 0;
+      let match;
+      while ((match = ORDER_CODE_SCAN_REGEX.exec(text)) !== null) {
+        const y = Number.parseInt(match[1], 10);
+        const seq = Number.parseInt(match[2], 10);
+        if (y === targetYear && Number.isFinite(seq) && seq > maxSeq) {
+          maxSeq = seq;
+        }
+      }
+    }
+    return formatServerOrderCode(targetYear, maxSeq + 1);
+  }
+
+  function sanitizeServerSlugSegment(raw) {
+    return String(raw ?? '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .replace(/-{2,}/g, '-');
+  }
+
+  function normalizeServerSlugTier(rawPackage) {
+    const clean = String(rawPackage ?? '').trim().toLowerCase();
+    if (clean.includes('sora') || clean.includes('basic')) return 'sora';
+    if (clean.includes('kintsugi') || clean.includes('eksklusif')) return 'kintsugi';
+    return 'dalkom';
+  }
+
+  function buildServerCoupleSegment({ requestedSlug, groomNickname, brideNickname, clientName }) {
+    let base = sanitizeServerSlugSegment(requestedSlug);
+    const prefixed = base.match(/^yc-(?:sora|dalkom|kintsugi)-(.+)$/);
+    if (prefixed && prefixed[1]) {
+      base = prefixed[1].replace(/-[a-z0-9]{4,6}$/, '');
+    }
+    if (!base) {
+      const groom = sanitizeServerSlugSegment(groomNickname);
+      const bride = sanitizeServerSlugSegment(brideNickname);
+      if (groom && bride) base = `${groom}-${bride}`;
+      else base = groom || bride || sanitizeServerSlugSegment(clientName) || 'undangan';
+    }
+    if (base.length <= 28) return base;
+    return base.slice(0, 28).replace(/-+$/g, '') || 'undangan';
+  }
+
+  function generateServerSlugSuffix(length = 5) {
+    const safeLen = Math.max(4, Math.min(6, Math.floor(length)));
+    const alphabetLen = SLUG_SUFFIX_ALPHABET.length; // 36
+    const maxValidByte = Math.floor(256 / alphabetLen) * alphabetLen; // 252
+    let out = '';
+    while (out.length < safeLen) {
+      const buf = crypto.randomBytes(safeLen * 2);
+      for (let i = 0; i < buf.length && out.length < safeLen; i++) {
+        if (buf[i] < maxValidByte) {
+          out += SLUG_SUFFIX_ALPHABET[buf[i] % alphabetLen];
+        }
+      }
+    }
+    return out;
+  }
+
+  function generateUniqueServerOrderSlug({
+    packageName,
+    requestedSlug,
+    groomNickname,
+    brideNickname,
+    clientName,
+    usedSlugs,
+  }) {
+    const tier = normalizeServerSlugTier(packageName);
+    const couplePart = buildServerCoupleSegment({
+      requestedSlug,
+      groomNickname,
+      brideNickname,
+      clientName,
+    });
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const suffixLen = attempt < 10 ? 5 : 6;
+      const candidate = `yc-${tier}-${couplePart}-${generateServerSlugSuffix(suffixLen)}`;
+      if (!usedSlugs.has(candidate.toLowerCase())) {
+        return candidate;
+      }
+    }
+    return `yc-${tier}-${couplePart}-${generateServerSlugSuffix(6)}`;
+  }
+
+  const ORDER_META_MARKER = '---ORDER_META_JSON---';
+
+  function stripOrderMetaFromCatatan(rawCatatan) {
+    const raw = String(rawCatatan ?? '');
+    const metaIdx = raw.indexOf(ORDER_META_MARKER);
+    if (metaIdx === -1) return raw.trim();
+    return raw.slice(0, metaIdx).trim();
+  }
+
+  function extractOrderAdminMetaFromCatatan(rawCatatan) {
+    const raw = String(rawCatatan ?? '');
+    const metaIdx = raw.lastIndexOf(ORDER_META_MARKER);
+    if (metaIdx === -1) return null;
+    const jsonPart = raw.slice(metaIdx + ORDER_META_MARKER.length).trim();
+    if (!jsonPart) return null;
+    try {
+      const parsed = JSON.parse(jsonPart);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const meta = {};
+      if (typeof parsed.status === 'string' && parsed.status.trim()) {
+        meta.status = parsed.status.trim();
+      }
+      if (typeof parsed.payment_status === 'string' && parsed.payment_status.trim()) {
+        meta.payment_status = parsed.payment_status.trim();
+      }
+      if (typeof parsed.payment_method === 'string' && parsed.payment_method.trim()) {
+        meta.payment_method = parsed.payment_method.trim();
+      }
+      if (typeof parsed.total_amount === 'number' && Number.isFinite(parsed.total_amount) && parsed.total_amount >= 0) {
+        meta.total_amount = Math.round(parsed.total_amount);
+      }
+      if (typeof parsed.paid_amount === 'number' && Number.isFinite(parsed.paid_amount) && parsed.paid_amount >= 0) {
+        meta.paid_amount = Math.round(parsed.paid_amount);
+      }
+      if (typeof parsed.updated_at === 'string' && parsed.updated_at.trim()) {
+        meta.updated_at = parsed.updated_at.trim();
+      }
+      return Object.keys(meta).length > 0 ? meta : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function mergeOrderAdminMetaIntoCatatan(rawCatatan, patch) {
+    const body = stripOrderMetaFromCatatan(rawCatatan);
+    const existing = extractOrderAdminMetaFromCatatan(rawCatatan) || {};
+    const nextMeta = {
+      ...existing,
+      ...(typeof patch?.status === 'string' && patch.status.trim() ? { status: patch.status.trim() } : {}),
+      ...(typeof patch?.payment_status === 'string' && patch.payment_status.trim()
+        ? { payment_status: patch.payment_status.trim() }
+        : {}),
+      ...(typeof patch?.payment_method === 'string' && patch.payment_method.trim()
+        ? { payment_method: patch.payment_method.trim() }
+        : {}),
+      ...(typeof patch?.total_amount === 'number' && Number.isFinite(patch.total_amount) && patch.total_amount >= 0
+        ? { total_amount: Math.round(patch.total_amount) }
+        : {}),
+      ...(typeof patch?.paid_amount === 'number' && Number.isFinite(patch.paid_amount) && patch.paid_amount >= 0
+        ? { paid_amount: Math.round(patch.paid_amount) }
+        : {}),
+      updated_at: patch?.updated_at || new Date().toISOString(),
+    };
+    const serializedMeta = `${ORDER_META_MARKER}\n${JSON.stringify(nextMeta)}`;
+    return body ? `${body}\n\n${serializedMeta}` : serializedMeta;
+  }
+
+  function hydrateServerOrderRecord(order) {
+    if (!order || typeof order !== 'object') return order;
+    const meta = extractOrderAdminMetaFromCatatan(order.catatan);
+    if (!meta) return order;
+    return {
+      ...order,
+      status: meta.status || order.status || 'Pesanan Baru',
+      payment_status: meta.payment_status || order.payment_status || 'Belum Bayar',
+      payment_method: meta.payment_method || order.payment_method || 'BCA',
+      ...(meta.total_amount !== undefined ? { total_amount: meta.total_amount } : {}),
+      ...(meta.paid_amount !== undefined ? { paid_amount: meta.paid_amount } : {}),
+      ...(meta.updated_at && !order.updated_at ? { updated_at: meta.updated_at } : {}),
+    };
+  }
+
+  function extractOrderSlugFromCatatan(rawCatatan) {
+    const raw = stripOrderMetaFromCatatan(rawCatatan);
+    if (!raw) return '';
+    const marker = '---DATA_UNDANGAN_JSON---';
+    const markerIdx = raw.indexOf(marker);
+    if (markerIdx !== -1) {
+      try {
+        const parsed = JSON.parse(raw.slice(markerIdx + marker.length).trim());
+        if (typeof parsed?.slug === 'string' && parsed.slug.trim()) {
+          return sanitizeServerSlugSegment(parsed.slug);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const lineMatch = raw.match(/^Slug URL:\s*\/?([a-z0-9-]+)/im);
+    return lineMatch?.[1] ? sanitizeServerSlugSegment(lineMatch[1]) : '';
+  }
+
+  function parseOrderDraftSummaryAndJson(rawCatatan) {
+    const raw = stripOrderMetaFromCatatan(rawCatatan);
+    const marker = '---DATA_UNDANGAN_JSON---';
+    const markerIdx = raw.indexOf(marker);
+    if (markerIdx === -1) return { summary: raw, draft: null };
+    const summary = raw.slice(0, markerIdx).trim();
+    try {
+      const draft = JSON.parse(raw.slice(markerIdx + marker.length).trim());
+      return { summary, draft: draft && typeof draft === 'object' ? draft : null };
+    } catch {
+      return { summary, draft: null };
+    }
+  }
+
+  function injectOrderCodeAndSlugIntoCatatan(rawCatatan, orderCode, slug) {
+    const { summary, draft } = parseOrderDraftSummaryAndJson(rawCatatan);
+    const lines = summary ? summary.split('\n') : [];
+
+    // Update or insert Kode Order line
+    const kodeIdx = lines.findIndex((l) => /^Kode Order:/i.test(l.trim()));
+    if (kodeIdx >= 0) {
+      lines[kodeIdx] = `Kode Order: ${orderCode}`;
+    } else if (lines.length > 0 && /^\[PESANAN LANGSUNG/i.test(lines[0].trim())) {
+      lines.splice(1, 0, `Kode Order: ${orderCode}`);
+    } else {
+      lines.unshift(`Kode Order: ${orderCode}`);
+    }
+
+    // Update or insert Slug URL line
+    const slugIdx = lines.findIndex((l) => /^Slug URL:/i.test(l.trim()));
+    if (slugIdx >= 0) {
+      lines[slugIdx] = `Slug URL: /${slug}`;
+    } else {
+      const pemesanIdx = lines.findIndex((l) => /^Pemesan:/i.test(l.trim()));
+      if (pemesanIdx >= 0) lines.splice(pemesanIdx + 1, 0, `Slug URL: /${slug}`);
+      else lines.splice(1, 0, `Slug URL: /${slug}`);
+    }
+
+    const updatedSummary = lines.join('\n').trim();
+    if (!draft) return updatedSummary;
+
+    const updatedDraft = {
+      ...draft,
+      orderCode,
+      slug,
+    };
+    return `${updatedSummary}\n\n---DATA_UNDANGAN_JSON---\n${JSON.stringify(updatedDraft)}`;
+  }
+
   // Create order in Supabase
   app.post('/api/orders', async (req, res) => {
     const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
@@ -2843,30 +3477,112 @@ export function createApiApp() {
         res.status(400).json({ ok: false, error: 'Nama klien dan nomor WhatsApp wajib diisi.' });
         return;
       }
-      const orderRes = await runAdaptiveEventMutation({
-        initialPayload: {
-          nama_klien: String(order.nama_klien).trim(),
-          no_wa: String(order.no_wa).trim(),
-          paket_pilihan: order.paket_pilihan || 'Sora',
-          tema_pilihan: order.tema_pilihan || '',
-          tanggal_acara: order.tanggal_acara || '',
-          catatan: order.catatan || '',
-          status: 'Pesanan Baru',
-        },
-        notNullDefaults: {
-          nama_klien: String(order.nama_klien).trim(),
-          no_wa: String(order.no_wa).trim(),
-          paket_pilihan: order.paket_pilihan || 'Sora',
-          status: 'Pesanan Baru',
-        },
-        requiredColumns: new Set(['nama_klien', 'no_wa']),
-        executor: (payload) => supabaseAdmin.from('orders').insert([payload]).select(),
+
+      const [existingEventsRes, existingOrdersRes] = await Promise.all([
+        runAdaptiveEventSelect('*', null, (cols) => supabaseAdmin.from('events').select(cols)),
+        runAdaptiveEventSelect('*', null, (cols) => supabaseAdmin.from('orders').select(cols)),
+      ]);
+
+      const codeSources = [];
+      const usedSlugs = new Set();
+
+      if (Array.isArray(existingEventsRes.data)) {
+        for (const ev of existingEventsRes.data) {
+          if (ev?.slug && ev.slug !== '_site_config_') usedSlugs.add(String(ev.slug).trim().toLowerCase());
+          if (typeof ev?.invitation_data?.previousSlug === 'string' && ev.invitation_data.previousSlug.trim()) {
+            usedSlugs.add(ev.invitation_data.previousSlug.trim().toLowerCase());
+          }
+          if (ev?.order_code) codeSources.push(ev.order_code);
+          if (ev?.invitation_data?.orderCode) codeSources.push(ev.invitation_data.orderCode);
+          if (ev?.id) codeSources.push(ev.id);
+        }
+      }
+
+      if (Array.isArray(existingOrdersRes.data)) {
+        for (const row of existingOrdersRes.data) {
+          if (row?.order_code) codeSources.push(row.order_code);
+          if (row?.catatan) codeSources.push(row.catatan);
+          if (row?.id) codeSources.push(row.id);
+          const pendingSlug = extractOrderSlugFromCatatan(row?.catatan);
+          if (pendingSlug) usedSlugs.add(pendingSlug.toLowerCase());
+        }
+      }
+
+      const { draft: parsedDraft } = parseOrderDraftSummaryAndJson(order.catatan);
+      const packageForTier =
+        order.package_tier || parsedDraft?.packageTier || order.paket_pilihan || 'Dalkom';
+      const requestedSlug =
+        order.requested_slug || parsedDraft?.slug || '';
+      const groomNickname = order.groom_nickname || parsedDraft?.groom?.nickname || '';
+      const brideNickname = order.bride_nickname || parsedDraft?.bride?.nickname || '';
+
+      let finalOrderCode = getNextServerOrderCode(codeSources);
+      let finalSlug = generateUniqueServerOrderSlug({
+        packageName: packageForTier,
+        requestedSlug,
+        groomNickname,
+        brideNickname,
+        clientName: order.nama_klien,
+        usedSlugs,
       });
-      if (orderRes.error) {
+
+      let orderRes = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const enrichedCatatan = injectOrderCodeAndSlugIntoCatatan(
+          order.catatan || '',
+          finalOrderCode,
+          finalSlug
+        );
+        orderRes = await runAdaptiveEventMutation({
+          initialPayload: {
+            order_code: finalOrderCode,
+            nama_klien: String(order.nama_klien).trim(),
+            no_wa: String(order.no_wa).trim(),
+            paket_pilihan: order.paket_pilihan || 'Sora',
+            tema_pilihan: order.tema_pilihan || '',
+            tanggal_acara: order.tanggal_acara || '',
+            catatan: enrichedCatatan,
+            status: 'Pesanan Baru',
+          },
+          notNullDefaults: {
+            nama_klien: String(order.nama_klien).trim(),
+            no_wa: String(order.no_wa).trim(),
+            paket_pilihan: order.paket_pilihan || 'Sora',
+            status: 'Pesanan Baru',
+          },
+          requiredColumns: new Set(['nama_klien', 'no_wa']),
+          executor: (payload) => supabaseAdmin.from('orders').insert([payload]).select(),
+        });
+
+        const isDuplicate =
+          orderRes.error &&
+          (orderRes.error.code === '23505' || /duplicate/i.test(orderRes.error.message || ''));
+        if (!isDuplicate) break;
+
+        codeSources.push(finalOrderCode);
+        usedSlugs.add(finalSlug.toLowerCase());
+        finalOrderCode = getNextServerOrderCode(codeSources);
+        finalSlug = generateUniqueServerOrderSlug({
+          packageName: packageForTier,
+          requestedSlug,
+          groomNickname,
+          brideNickname,
+          clientName: order.nama_klien,
+          usedSlugs,
+        });
+      }
+
+      if (orderRes?.error) {
         res.status(500).json({ ok: false, error: orderRes.error.message });
         return;
       }
-      res.json({ ok: true, data: Array.isArray(orderRes.data) ? orderRes.data[0] : orderRes.data });
+      const inserted = Array.isArray(orderRes?.data) ? orderRes.data[0] : orderRes?.data;
+      res.json({
+        ok: true,
+        data: inserted,
+        order_code: finalOrderCode,
+        slug: finalSlug,
+      });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal membuat pesanan' });
     }
@@ -2888,19 +3604,70 @@ export function createApiApp() {
     return digits;
   }
 
+  function formatRupiahDigits(amount) {
+    const rounded = Math.round(amount);
+    return `Rp ${String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
+  }
+
   function formatOrderAmountLabel(raw) {
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-      return `Rp ${Math.round(raw).toLocaleString('id-ID')}`;
+      return formatRupiahDigits(raw);
     }
     const str = String(raw ?? '').trim();
     if (!str) return '-';
     if (/^\d+$/.test(str.replace(/[.,\s]/g, ''))) {
       const numeric = Number(str.replace(/[^\d]/g, ''));
       if (Number.isFinite(numeric) && numeric > 0) {
-        return `Rp ${Math.round(numeric).toLocaleString('id-ID')}`;
+        return formatRupiahDigits(numeric);
       }
     }
     return str;
+  }
+
+  function parseNumericRupiah(raw) {
+    if (typeof raw === 'number') {
+      return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+    }
+    const digits = String(raw ?? '').replace(/[^\d]/g, '');
+    if (!digits) return 0;
+    const parsed = Number(digits);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+  }
+
+  function resolveServerFallbackPackageAmount(pricing, packageName, packageSlot) {
+    if (!pricing || typeof pricing !== 'object') return '';
+    const cleanName = String(packageName ?? '').trim().toLowerCase();
+    const slots = ['sora', 'dalkom', 'kintsugi'];
+    let targetSlot = slots.includes(packageSlot) ? packageSlot : '';
+    if (!targetSlot && cleanName) {
+      targetSlot =
+        slots.find((s) => String(pricing[s]?.title ?? '').trim().toLowerCase() === cleanName) ||
+        (cleanName.includes('sora')
+          ? 'sora'
+          : cleanName.includes('kintsugi')
+            ? 'kintsugi'
+            : cleanName.includes('dalkom')
+              ? 'dalkom'
+              : '');
+    }
+    const pkg = targetSlot ? pricing[targetSlot] : null;
+    if (!pkg || typeof pkg !== 'object') return '';
+
+    const hasNormal = typeof pkg.normalPrice === 'number' && pkg.normalPrice > 0;
+    const hasPromo = typeof pkg.promoPrice === 'number' && pkg.promoPrice > 0;
+    if (pkg.promoEnabled === false && hasNormal) {
+      return Math.round(pkg.normalPrice);
+    }
+    if (hasPromo && hasNormal && pkg.promoPrice < pkg.normalPrice) {
+      return Math.round(pkg.promoPrice);
+    }
+    if (hasNormal && typeof pkg.discountPercent === 'number' && pkg.discountPercent > 0) {
+      const pct = Math.min(99, Math.round(pkg.discountPercent));
+      return Math.max(0, Math.round(pkg.normalPrice * (1 - pct / 100)));
+    }
+    if (hasNormal) return Math.round(pkg.normalPrice);
+    const parsedLabel = parseNumericRupiah(pkg.priceLabel);
+    return parsedLabel > 0 ? parsedLabel : String(pkg.priceLabel || '').trim();
   }
 
   function buildOrderTelegramMessage(payload) {
@@ -2910,13 +3677,17 @@ export function createApiApp() {
     const rawWhatsapp = String(payload?.whatsapp ?? payload?.no_wa ?? '').trim();
     const waDigits = normalizeWhatsAppDigits(rawWhatsapp);
     const waDisplay = rawWhatsapp || (waDigits ? `+${waDigits}` : '-');
-    const amountLabel = formatOrderAmountLabel(payload?.amount);
+    const amountLabel = formatOrderAmountLabel(payload?.amount ?? payload?.amount_label);
+    const orderCode = String(
+      payload?.order_code ?? payload?.orderCode ?? payload?.kode_order ?? ''
+    ).trim();
     const slug = String(payload?.slug ?? payload?.id ?? '').trim();
     const dashboardUrl = `${getConfiguredSiteUrl().replace(/\/+$/, '')}/dashboard`;
 
     const lines = [
       '<b>🔔 Order Baru YouthCreative!</b>',
       '',
+      ...(orderCode ? [`<b>Kode Order:</b> <code>${escapeTelegramHtml(orderCode)}</code>`] : []),
       `<b>Pasangan / Klien:</b> ${escapeTelegramHtml(coupleNames)}`,
       `<b>Paket:</b> ${escapeTelegramHtml(packageName)}`,
       `<b>Tema:</b> ${escapeTelegramHtml(themeName)}`,
@@ -2926,8 +3697,8 @@ export function createApiApp() {
       `<b>Nominal:</b> ${escapeTelegramHtml(amountLabel)}`,
     ];
 
-    if (slug) {
-      lines.push(`<b>Kode / Slug:</b> <code>${escapeTelegramHtml(slug)}</code>`);
+    if (slug && slug !== orderCode) {
+      lines.push(`<b>Slug URL:</b> <code>/${escapeTelegramHtml(slug.replace(/^\/+/, ''))}</code>`);
     }
 
     lines.push(
@@ -2950,7 +3721,33 @@ export function createApiApp() {
     }
 
     try {
-      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const body = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+      if (
+        (body.amount === undefined || body.amount === null || body.amount === '' || body.amount === 0) &&
+        !body.amount_label
+      ) {
+        try {
+          const supabaseAdmin = getServerSupabase() || getPublicReadSupabase();
+          if (supabaseAdmin) {
+            const { data } = await supabaseAdmin
+              .from('events')
+              .select('invitation_data')
+              .eq('slug', '_site_config_')
+              .maybeSingle();
+            const sitePricing = data?.invitation_data?.siteContent?.pricing;
+            const fallbackAmount = resolveServerFallbackPackageAmount(
+              sitePricing,
+              body.package_name ?? body.paket_pilihan,
+              body.package_slot
+            );
+            if (fallbackAmount) {
+              body.amount = fallbackAmount;
+            }
+          }
+        } catch {
+          // Non-blocking fallback
+        }
+      }
       const message = buildOrderTelegramMessage(body);
       const tgUrl = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
       const tgRes = await fetch(tgUrl, {
@@ -2992,6 +3789,9 @@ export function createApiApp() {
       const nowIso = new Date().toISOString();
       const baseFields = {
         slug: inv.slug,
+        ...(typeof inv.orderCode === 'string' && inv.orderCode.trim()
+          ? { order_code: inv.orderCode.trim() }
+          : {}),
         status: inv.isPublished ? 'Live' : 'Draft',
         package_tier: inv.packageTier,
         theme_id: inv.themeId,
@@ -3057,8 +3857,35 @@ export function createApiApp() {
       }
 
       if (existingId) {
+        const existingDataRes = await runAdaptiveEventSelect('id, invitation_data', null, (cols) =>
+          supabaseAdmin.from('events').select(cols).eq('id', existingId).maybeSingle()
+        );
+        const existingExtra =
+          existingDataRes.data?.invitation_data &&
+          typeof existingDataRes.data.invitation_data === 'object' &&
+          !Array.isArray(existingDataRes.data.invitation_data)
+            ? existingDataRes.data.invitation_data
+            : {};
+        const preservedClientMeta = {};
+        if (existingExtra.clientAccount && !inv.clientAccount) {
+          preservedClientMeta.clientAccount = existingExtra.clientAccount;
+        }
+        if (existingExtra.clientEmail && !inv.clientEmail) {
+          preservedClientMeta.clientEmail = existingExtra.clientEmail;
+        }
+        if (existingExtra.ownerUserId && !inv.ownerUserId) {
+          preservedClientMeta.ownerUserId = existingExtra.ownerUserId;
+        }
+        const updatePayload =
+          Object.keys(preservedClientMeta).length > 0
+            ? {
+                ...baseFields,
+                invitation_data: { ...inv, ...preservedClientMeta },
+              }
+            : baseFields;
+
         const updateRes = await runAdaptiveEventMutation({
-          initialPayload: baseFields,
+          initialPayload: updatePayload,
           aliasValues,
           notNullDefaults,
           executor: (payload) => supabaseAdmin.from('events').update(payload).eq('id', existingId),
@@ -3112,49 +3939,189 @@ export function createApiApp() {
     if (!authCtx) return;
     const supabaseAdmin = authCtx.supabaseAdmin;
     try {
-      const { data, error } = await supabaseAdmin
-        .from('orders')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { data, error } = await runAdaptiveEventSelect('*', 'created_at', (cols, orderCol) => {
+        let query = supabaseAdmin.from('orders').select(cols);
+        if (orderCol) {
+          query = query.order(orderCol, { ascending: false });
+        }
+        return query;
+      });
       if (error) {
         res.status(500).json({ ok: false, error: error.message });
         return;
       }
-      res.json({ ok: true, orders: data || [] });
+      const orders = Array.isArray(data) ? data.map(hydrateServerOrderRecord) : [];
+      res.json({ ok: true, orders });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal memuat pesanan' });
     }
   });
 
-  // Update order in Supabase
-  app.patch('/api/admin/orders/:id', async (req, res) => {
+  function sanitizeAdminOrderFieldText(raw, maxLen = 60) {
+    const clean = String(raw ?? '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean || clean.length > maxLen) return '';
+    if (/[<>]/.test(clean)) return '';
+    return clean;
+  }
+
+  function isOrderColumnConstraintOrTypeError(error) {
+    if (!error) return false;
+    const code = String(error.code || '');
+    const msg = String(error.message || '');
+    return (
+      code === '23514' ||
+      code === '22P02' ||
+      code === '22001' ||
+      code === '42804' ||
+      /check constraint|invalid input value|value too long|cannot cast/i.test(msg)
+    );
+  }
+
+  async function handleAdminUpdateOrderRequest(req, res) {
     const authCtx = await resolveAuthorizedAdminOrOwner(req, res);
     if (!authCtx) return;
     const supabaseAdmin = authCtx.supabaseAdmin;
     try {
       const id = String(req.params.id || '').trim();
-      const patch = {};
-      if (req.body?.status !== undefined) patch.status = req.body.status;
-      if (req.body?.payment_status !== undefined) patch.payment_status = req.body.payment_status;
-      if (req.body?.payment_method !== undefined) patch.payment_method = req.body.payment_method;
+      if (!id || id.length > 128) {
+        res.status(400).json({ ok: false, error: 'ID pesanan tidak valid.' });
+        return;
+      }
 
-      const updateRes = await runAdaptiveEventMutation({
-        initialPayload: patch,
-        requiredColumns: new Set(['status']),
-        executor: (payload) =>
-          Object.keys(payload).length === 0
-            ? Promise.resolve({ data: null, error: null })
-            : supabaseAdmin.from('orders').update(payload).eq('id', id),
+      const patch = {};
+      if (req.body?.status !== undefined) {
+        const cleanStatus = sanitizeAdminOrderFieldText(req.body.status, 60);
+        if (!cleanStatus) {
+          res.status(400).json({ ok: false, error: 'Status pesanan tidak boleh kosong atau mengandung karakter terlarang (maks. 60 karakter).' });
+          return;
+        }
+        patch.status = cleanStatus;
+      }
+      if (req.body?.payment_status !== undefined) {
+        const cleanPaymentStatus = sanitizeAdminOrderFieldText(req.body.payment_status, 60);
+        if (!cleanPaymentStatus) {
+          res.status(400).json({ ok: false, error: 'Status pembayaran tidak boleh kosong atau mengandung karakter terlarang (maks. 60 karakter).' });
+          return;
+        }
+        patch.payment_status = cleanPaymentStatus;
+      }
+      if (req.body?.payment_method !== undefined) {
+        const cleanPaymentMethod = sanitizeAdminOrderFieldText(req.body.payment_method, 60);
+        if (!cleanPaymentMethod) {
+          res.status(400).json({ ok: false, error: 'Metode pembayaran tidak boleh kosong atau mengandung karakter terlarang (maks. 60 karakter).' });
+          return;
+        }
+        patch.payment_method = cleanPaymentMethod;
+      }
+      if (req.body?.total_amount !== undefined) {
+        const parsedTotal = Number(req.body.total_amount);
+        if (!Number.isFinite(parsedTotal) || parsedTotal < 0 || parsedTotal > 1_000_000_000) {
+          res.status(400).json({ ok: false, error: 'Nominal tagihan tidak valid.' });
+          return;
+        }
+        patch.total_amount = Math.round(parsedTotal);
+      }
+      if (req.body?.paid_amount !== undefined) {
+        const parsedPaid = Number(req.body.paid_amount);
+        if (!Number.isFinite(parsedPaid) || parsedPaid < 0 || parsedPaid > 1_000_000_000) {
+          res.status(400).json({ ok: false, error: 'Nominal pembayaran masuk tidak valid.' });
+          return;
+        }
+        patch.paid_amount = Math.round(parsedPaid);
+      }
+
+      if (Object.keys(patch).length === 0) {
+        res.status(400).json({ ok: false, error: 'Tidak ada perubahan status atau pembayaran yang dikirim.' });
+        return;
+      }
+
+      const { data: existingOrder, error: fetchErr } = await supabaseAdmin
+        .from('orders')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (fetchErr) {
+        res.status(500).json({ ok: false, error: fetchErr.message });
+        return;
+      }
+      if (!existingOrder) {
+        res.status(404).json({
+          ok: false,
+          error: 'Pesanan tidak ditemukan atau akses ditolak kebijakan RLS database.',
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextCatatan = mergeOrderAdminMetaIntoCatatan(existingOrder.catatan, {
+        ...patch,
+        updated_at: nowIso,
       });
+
+      let updateRes = await runAdaptiveEventMutation({
+        initialPayload: { ...patch, catatan: nextCatatan, updated_at: nowIso },
+        requiredColumns: new Set(['catatan']),
+        executor: (payload) => supabaseAdmin.from('orders').update(payload).eq('id', id).select(),
+      });
+
+      // Fallback if DB check constraint, enum, or varchar length rejects direct column values
+      if (updateRes.error && isOrderColumnConstraintOrTypeError(updateRes.error)) {
+        updateRes = await runAdaptiveEventMutation({
+          initialPayload: { catatan: nextCatatan, updated_at: nowIso },
+          requiredColumns: new Set(['catatan']),
+          executor: (payload) => supabaseAdmin.from('orders').update(payload).eq('id', id).select(),
+        });
+      }
+
       if (updateRes.error) {
         res.status(500).json({ ok: false, error: updateRes.error.message });
         return;
       }
-      res.json({ ok: true });
+
+      let updatedRow = Array.isArray(updateRes.data) ? updateRes.data[0] : updateRes.data;
+
+      // Verify if UPDATE succeeded even when PostgREST .select() returned empty representation
+      if (!updatedRow) {
+        const plainUpdateRes = await runAdaptiveEventMutation({
+          initialPayload: { catatan: nextCatatan, updated_at: nowIso },
+          requiredColumns: new Set(['catatan']),
+          executor: (payload) => supabaseAdmin.from('orders').update(payload).eq('id', id),
+        });
+        if (!plainUpdateRes.error) {
+          const { data: reReadRow } = await supabaseAdmin
+            .from('orders')
+            .select('*')
+            .eq('id', id)
+            .maybeSingle();
+          const metaCheck = extractOrderAdminMetaFromCatatan(reReadRow?.catatan);
+          if (reReadRow && metaCheck?.updated_at === nowIso) {
+            updatedRow = reReadRow;
+          }
+        }
+      }
+
+      if (!updatedRow) {
+        res.status(403).json({
+          ok: false,
+          error:
+            'Perubahan tidak tersimpan karena kebijakan akses database (RLS) menolak UPDATE pada tabel orders. Pastikan SUPABASE_SERVICE_ROLE_KEY terpasang di server atau akun admin memiliki role owner di tabel profiles.',
+        });
+        return;
+      }
+
+      res.json({ ok: true, order: hydrateServerOrderRecord(updatedRow) });
     } catch (err) {
       res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Gagal memperbarui pesanan' });
     }
-  });
+  }
+
+  // Update order in Supabase (support both PATCH and PUT)
+  app.patch('/api/admin/orders/:id', handleAdminUpdateOrderRequest);
+  app.put('/api/admin/orders/:id', handleAdminUpdateOrderRequest);
 
   // Delete order in Supabase
   app.delete('/api/admin/orders/:id', async (req, res) => {

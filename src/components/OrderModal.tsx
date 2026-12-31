@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -23,12 +23,23 @@ import {
 } from '../lib/orderPayload';
 import {
   getDefaultPackageName,
+  getPackageDisplayNameForSlot,
   resolveActivePackagesFromSiteContent,
   resolvePackageSlot,
+  resolveSelectedPackageItem,
 } from '../lib/packages';
+import { getThemeTierKey } from './themes/themeRegistry';
 import { slugify } from '../lib/storage';
+import {
+  buildShortCoupleSlugSegment,
+  extractOrderDisplayCode,
+  extractSlugFromOrderCatatan,
+  generateUniqueOrderSlug,
+  getNextInternalOrderCode,
+  normalizeSlugTier,
+} from '../lib/orderCodes';
 import { isProductionBuild, isSupabaseConfigured, supabase, type OrderItem } from '../lib/supabase';
-import { runAdaptiveEventMutation } from '../lib/supabaseSchema';
+import { runAdaptiveEventMutation, runAdaptiveEventSelect } from '../lib/supabaseSchema';
 import type {
   BankAccount,
   LoveStoryItem,
@@ -44,6 +55,7 @@ interface OrderModalProps {
   onClose: () => void;
   defaultTheme?: string;
   defaultPackage?: string;
+  orderSource?: 'theme' | 'pricing';
   whatsappNumber: string;
   studioName?: string;
   orderForm?: SiteOrderFormContent;
@@ -65,6 +77,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   onClose,
   defaultTheme = 'Sora Minimal',
   defaultPackage = 'Dalkom',
+  orderSource = 'theme',
   whatsappNumber,
   studioName = STUDIO_NAME,
   orderForm,
@@ -75,15 +88,16 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const activePackages = resolveActivePackagesFromSiteContent(effectivePricing);
   const fallbackPkgName = getDefaultPackageName(effectivePricing);
 
+  const slotToTier = (slot: 'sora' | 'dalkom' | 'kintsugi'): PackageTier =>
+    slot === 'sora' ? 'Sora' : slot === 'kintsugi' ? 'Kintsugi' : 'Dalkom';
+
   const resolveInitialPackage = (raw?: string): { name: string; tier: PackageTier } => {
     if (activePackages.length === 0) {
-      return { name: fallbackPkgName, tier: 'Dalkom' };
+      const slot = resolvePackageSlot(raw, effectivePricing);
+      return { name: fallbackPkgName, tier: slotToTier(slot) };
     }
-    const slot = resolvePackageSlot(raw, effectivePricing);
-    const matched = activePackages.find((p) => p.slot === slot) ?? activePackages[0];
-    const tier: PackageTier =
-      matched.slot === 'sora' ? 'Sora' : matched.slot === 'kintsugi' ? 'Kintsugi' : 'Dalkom';
-    return { name: matched.name, tier };
+    const matched = resolveSelectedPackageItem(raw, effectivePricing);
+    return { name: matched.name, tier: slotToTier(matched.slot) };
   };
 
   const resolveThemeId = (themeName?: string): string => {
@@ -96,6 +110,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
   const [mode, setMode] = useState<OrderMode | null>(null);
   useBodyScrollLock(isOpen);
+
+  const wasOpenRef = useRef(false);
+  const packageManuallyPickedRef = useRef(orderSource === 'pricing');
+  const inquiryPackageManuallyPickedRef = useRef(orderSource === 'pricing');
 
   // Opsi 1: Pesan Langsung (Full Admin "Tambah Undangan Klien" Data)
   const [namaKlien, setNamaKlien] = useState('');
@@ -121,11 +139,22 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [successData, setSuccessData] = useState<{
     order: OrderItem;
+    orderCode: string;
+    slug: string;
+    priceLabel: string;
     waConfirmUrl: string;
   } | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+    packageManuallyPickedRef.current = orderSource === 'pricing';
+    inquiryPackageManuallyPickedRef.current = orderSource === 'pricing';
+
     const initialPkg = resolveInitialPackage(defaultPackage);
     const matchedThemeId = resolveThemeId(defaultTheme);
     setMode(null);
@@ -141,7 +170,12 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     setInquiryTheme(defaultTheme || themes[0]?.name || 'Sora Minimal');
     setInquiryPackage(initialPkg.name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, defaultPackage, defaultTheme, pricing]);
+  }, [isOpen, defaultPackage, defaultTheme, orderSource]);
+
+  const selectedPackageItem = useMemo(
+    () => resolveSelectedPackageItem(draft.paketPilihan, effectivePricing),
+    [draft.paketPilihan, effectivePricing]
+  );
 
   const updateDraft = (patch: Partial<OrderInvitationDraftData>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -216,20 +250,29 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       return;
     }
 
-    const serializedCatatan = serializeOrderDraftToCatatan(
+    const finalPkgItem = resolveSelectedPackageItem(draft.paketPilihan, effectivePricing);
+    const canonicalPkgName = finalPkgItem?.name || draft.paketPilihan.trim() || fallbackPkgName;
+    const canonicalTier = slotToTier(finalPkgItem?.slot ?? resolvePackageSlot(canonicalPkgName, effectivePricing));
+    let normalizedDraft: OrderInvitationDraftData = {
+      ...draft,
+      paketPilihan: canonicalPkgName,
+      packageTier: canonicalTier,
+    };
+
+    const initialCatatan = serializeOrderDraftToCatatan(
       namaKlien.trim(),
       noWa.trim(),
-      draft
+      normalizedDraft
     );
 
     const orderPayload: OrderItem = {
       id: `ord-${Date.now()}`,
       nama_klien: namaKlien.trim(),
       no_wa: noWa.trim(),
-      paket_pilihan: draft.paketPilihan,
-      tema_pilihan: draft.temaPilihan,
-      tanggal_acara: draft.akad.date,
-      catatan: serializedCatatan,
+      paket_pilihan: canonicalPkgName,
+      tema_pilihan: normalizedDraft.temaPilihan,
+      tanggal_acara: normalizedDraft.akad.date,
+      catatan: initialCatatan,
       status: 'Pesanan Baru',
       created_at: new Date().toISOString(),
     };
@@ -238,15 +281,29 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     try {
       let savedViaApi = false;
       let apiErrorMsg = '';
+      let resolvedOrderCode = '';
+      let resolvedOrderSlug = '';
+
       try {
         const apiRes = await fetch('/api/orders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(orderPayload),
+          body: JSON.stringify({
+            ...orderPayload,
+            package_tier: canonicalTier,
+            requested_slug: normalizedDraft.slug,
+            groom_nickname: normalizedDraft.groom.nickname.trim(),
+            bride_nickname: normalizedDraft.bride.nickname.trim(),
+          }),
         });
         const apiData = await apiRes.json().catch(() => null);
         if (apiRes.ok && apiData?.ok) {
           savedViaApi = true;
+          resolvedOrderCode =
+            String(apiData.order_code || '').trim() || extractOrderDisplayCode(apiData.data);
+          resolvedOrderSlug =
+            String(apiData.slug || '').trim() ||
+            extractSlugFromOrderCatatan(apiData.data?.catatan);
         } else if (apiData?.error) {
           apiErrorMsg = String(apiData.error);
         }
@@ -256,28 +313,113 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
       if (!savedViaApi && supabase) {
         const sb = supabase;
-        const { error } = await runAdaptiveEventMutation<unknown>({
-          initialPayload: {
-            nama_klien: orderPayload.nama_klien,
-            no_wa: orderPayload.no_wa,
-            paket_pilihan: orderPayload.paket_pilihan,
-            tema_pilihan: orderPayload.tema_pilihan,
-            tanggal_acara: orderPayload.tanggal_acara,
-            catatan: orderPayload.catatan,
-            status: 'Pesanan Baru',
-          },
-          notNullDefaults: {
-            nama_klien: orderPayload.nama_klien,
-            no_wa: orderPayload.no_wa,
-            paket_pilihan: orderPayload.paket_pilihan,
-            status: 'Pesanan Baru',
-          },
-          requiredColumns: new Set(['nama_klien', 'no_wa']),
-          executor: (payload) => sb.from('orders').insert([payload]),
+        const [evRes, ordRes] = await Promise.all([
+          runAdaptiveEventSelect<Array<{ id?: string; slug?: string; order_code?: string; invitation_data?: { orderCode?: string; previousSlug?: string } }>>(
+            '*',
+            null,
+            (cols) => sb.from('events').select(cols)
+          ),
+          runAdaptiveEventSelect<Array<{ id?: string; order_code?: string; catatan?: string }>>(
+            '*',
+            null,
+            (cols) => sb.from('orders').select(cols)
+          ),
+        ]);
+
+        const codeSources: Array<string | null | undefined> = [];
+        const usedSlugs = new Set<string>();
+        if (Array.isArray(evRes.data)) {
+          for (const ev of evRes.data) {
+            if (ev?.slug && ev.slug !== '_site_config_') usedSlugs.add(String(ev.slug).trim().toLowerCase());
+            if (ev?.invitation_data?.previousSlug) {
+              usedSlugs.add(String(ev.invitation_data.previousSlug).trim().toLowerCase());
+            }
+            if (ev?.order_code) codeSources.push(ev.order_code);
+            if (ev?.invitation_data?.orderCode) codeSources.push(ev.invitation_data.orderCode);
+            if (ev?.id) codeSources.push(ev.id);
+          }
+        }
+        if (Array.isArray(ordRes.data)) {
+          for (const row of ordRes.data) {
+            if (row?.order_code) codeSources.push(row.order_code);
+            if (row?.catatan) codeSources.push(row.catatan);
+            if (row?.id) codeSources.push(row.id);
+            const pendingSlug = extractSlugFromOrderCatatan(row?.catatan);
+            if (pendingSlug) usedSlugs.add(pendingSlug.toLowerCase());
+          }
+        }
+
+        let clientOrderCode = getNextInternalOrderCode(codeSources);
+        let clientSlug = generateUniqueOrderSlug({
+          packageName: canonicalTier,
+          requestedSlug: normalizedDraft.slug,
+          groomNickname: normalizedDraft.groom.nickname,
+          brideNickname: normalizedDraft.bride.nickname,
+          fallbackClientName: namaKlien.trim(),
+          usedSlugs,
         });
 
-        if (error) {
-          setErrorMsg(apiErrorMsg || error.message || 'Gagal menyimpan pesanan ke database Supabase.');
+        let lastErr: { code?: string | null; message?: string | null } | null = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const updatedDraftForAttempt: OrderInvitationDraftData = {
+            ...normalizedDraft,
+            orderCode: clientOrderCode,
+            slug: clientSlug,
+          };
+          const enrichedCatatan = serializeOrderDraftToCatatan(
+            namaKlien.trim(),
+            noWa.trim(),
+            updatedDraftForAttempt
+          );
+
+          const { error } = await runAdaptiveEventMutation<unknown>({
+            initialPayload: {
+              order_code: clientOrderCode,
+              nama_klien: orderPayload.nama_klien,
+              no_wa: orderPayload.no_wa,
+              paket_pilihan: orderPayload.paket_pilihan,
+              tema_pilihan: orderPayload.tema_pilihan,
+              tanggal_acara: orderPayload.tanggal_acara,
+              catatan: enrichedCatatan,
+              status: 'Pesanan Baru',
+            },
+            notNullDefaults: {
+              nama_klien: orderPayload.nama_klien,
+              no_wa: orderPayload.no_wa,
+              paket_pilihan: orderPayload.paket_pilihan,
+              status: 'Pesanan Baru',
+            },
+            requiredColumns: new Set(['nama_klien', 'no_wa']),
+            executor: (payload) => sb.from('orders').insert([payload]),
+          });
+
+          lastErr = error;
+          const isDuplicate =
+            error && (error.code === '23505' || /duplicate/i.test(error.message || ''));
+          if (!isDuplicate) {
+            if (!error) {
+              normalizedDraft = updatedDraftForAttempt;
+              resolvedOrderCode = clientOrderCode;
+              resolvedOrderSlug = clientSlug;
+            }
+            break;
+          }
+
+          codeSources.push(clientOrderCode);
+          usedSlugs.add(clientSlug.toLowerCase());
+          clientOrderCode = getNextInternalOrderCode(codeSources);
+          clientSlug = generateUniqueOrderSlug({
+            packageName: canonicalTier,
+            requestedSlug: normalizedDraft.slug,
+            groomNickname: normalizedDraft.groom.nickname,
+            brideNickname: normalizedDraft.bride.nickname,
+            fallbackClientName: namaKlien.trim(),
+            usedSlugs,
+          });
+        }
+
+        if (lastErr) {
+          setErrorMsg(apiErrorMsg || lastErr.message || 'Gagal menyimpan pesanan ke database Supabase.');
           return;
         }
         savedViaApi = true;
@@ -291,23 +433,50 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         return;
       }
 
+      if (!resolvedOrderCode) {
+        resolvedOrderCode = getNextInternalOrderCode([]);
+      }
+      if (!resolvedOrderSlug) {
+        resolvedOrderSlug = generateUniqueOrderSlug({
+          packageName: canonicalTier,
+          requestedSlug: normalizedDraft.slug,
+          groomNickname: normalizedDraft.groom.nickname,
+          brideNickname: normalizedDraft.bride.nickname,
+          fallbackClientName: namaKlien.trim(),
+          usedSlugs: [],
+        });
+      }
+
+      normalizedDraft = {
+        ...normalizedDraft,
+        orderCode: resolvedOrderCode,
+        slug: resolvedOrderSlug,
+      };
+      const finalOrderRecord: OrderItem = {
+        ...orderPayload,
+        order_code: resolvedOrderCode,
+        catatan: serializeOrderDraftToCatatan(namaKlien.trim(), noWa.trim(), normalizedDraft),
+      };
+
       if (savedViaApi) {
-        const matchedSlot = resolvePackageSlot(draft.paketPilihan, effectivePricing);
-        const matchedPkg = activePackages.find((p) => p.slot === matchedSlot);
         const coupleNamesLabel =
-          draft.groom.nickname.trim() && draft.bride.nickname.trim()
-            ? `${draft.groom.nickname.trim()} & ${draft.bride.nickname.trim()} (${namaKlien.trim()})`
+          normalizedDraft.groom.nickname.trim() && normalizedDraft.bride.nickname.trim()
+            ? `${normalizedDraft.groom.nickname.trim()} & ${normalizedDraft.bride.nickname.trim()} (${namaKlien.trim()})`
             : namaKlien.trim();
+        const resolvedAmount =
+          finalPkgItem?.finalPrice && finalPkgItem.finalPrice > 0
+            ? finalPkgItem.finalPrice
+            : finalPkgItem?.priceLabel || '';
         const notifyPayload = {
+          order_code: resolvedOrderCode,
           couple_names: coupleNamesLabel,
-          package_name: draft.paketPilihan,
-          theme_name: draft.temaPilihan,
+          package_name: canonicalPkgName,
+          package_slot: finalPkgItem?.slot ?? resolvePackageSlot(canonicalPkgName, effectivePricing),
+          theme_name: normalizedDraft.temaPilihan,
           whatsapp: noWa.trim(),
-          amount:
-            matchedPkg?.finalPrice && matchedPkg.finalPrice > 0
-              ? matchedPkg.finalPrice
-              : matchedPkg?.priceLabel || '',
-          slug: orderPayload.id,
+          amount: resolvedAmount,
+          amount_label: finalPkgItem?.priceLabel || '',
+          slug: resolvedOrderSlug || orderPayload.id,
         };
         void (async () => {
           try {
@@ -327,11 +496,14 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         studioName,
         namaPemesan: namaKlien.trim(),
         noWa: noWa.trim(),
-        draft,
+        draft: normalizedDraft,
       });
 
       setSuccessData({
-        order: orderPayload,
+        order: finalOrderRecord,
+        orderCode: resolvedOrderCode,
+        slug: resolvedOrderSlug,
+        priceLabel: finalPkgItem?.priceLabel || '',
         waConfirmUrl,
       });
     } catch {
@@ -382,8 +554,28 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                   {draft.groom.nickname} &amp; {draft.bride.nickname}
                 </span>{' '}
                 (tema <span className="font-medium text-[#0F1B3D]">{successData.order.tema_pilihan}</span> ·{' '}
-                {successData.order.paket_pilihan}) sudah tercatat lengkap untuk tim admin.
+                <span className="font-medium text-[#0F1B3D]">{successData.order.paket_pilihan}</span>
+                {successData.priceLabel ? (
+                  <>
+                    {' '}· <span className="font-mono-data font-semibold text-[#192D73]">{successData.priceLabel}</span>
+                  </>
+                ) : null}
+                ) sudah tercatat lengkap untuk tim admin.
               </p>
+              <div className="mt-3 mx-auto max-w-sm rounded-xl border border-[#DCE5F4] bg-[#EEF3FB]/70 px-4 py-3 text-left space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#52607D]">Kode Order</span>
+                  <span className="font-mono-data font-bold text-[#192D73]">
+                    {successData.orderCode}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#52607D]">Slug URL Publik</span>
+                  <span className="font-mono-data font-semibold text-[#0F1B3D] truncate max-w-[210px]">
+                    /{successData.slug}
+                  </span>
+                </div>
+              </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
@@ -502,10 +694,21 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                       <input
                         type="text"
                         value={draft.slug}
-                        onChange={(e) => updateDraft({ slug: slugify(e.target.value) })}
+                        onChange={(e) => updateDraft({ slug: e.target.value })}
+                        onBlur={(e) => updateDraft({ slug: slugify(e.target.value) })}
                         placeholder="cth: rian-sinta"
                         className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm font-mono-data text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       />
+                      <p className="text-[10px] font-mono-data text-[#52607D] truncate">
+                        Format akhir: /yc-{normalizeSlugTier(selectedPackageItem.name)}-
+                        {buildShortCoupleSlugSegment({
+                          requestedSlug: draft.slug,
+                          groomNickname: draft.groom.nickname,
+                          brideNickname: draft.bride.nickname,
+                          fallbackClientName: namaKlien,
+                        })}
+                        -xxxxx
+                      </p>
                     </div>
 
                     <div className="space-y-1">
@@ -516,11 +719,21 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         <select
                           value={draft.temaPilihan}
                           onChange={(e) => {
-                            const selected = themes.find((t) => t.name === e.target.value);
-                            updateDraft({
-                              temaPilihan: e.target.value,
+                            const selectedName = e.target.value;
+                            const selected = themes.find((t) => t.name === selectedName);
+                            const patch: Partial<OrderInvitationDraftData> = {
+                              temaPilihan: selectedName,
                               themeId: selected?.id ?? draft.themeId,
-                            });
+                            };
+                            if (!packageManuallyPickedRef.current && selected) {
+                              const themeSlot = getThemeTierKey(selected);
+                              const tierPkg = getPackageDisplayNameForSlot(themeSlot, effectivePricing);
+                              if (tierPkg.active) {
+                                patch.paketPilihan = tierPkg.name;
+                                patch.packageTier = slotToTier(themeSlot);
+                              }
+                            }
+                            updateDraft(patch);
                           }}
                           className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                         >
@@ -550,17 +763,19 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                       </label>
                       {activePackages.length > 0 ? (
                         <select
-                          value={draft.paketPilihan}
+                          value={
+                            activePackages.some((pkg) => pkg.name === draft.paketPilihan)
+                              ? draft.paketPilihan
+                              : selectedPackageItem.name
+                          }
                           onChange={(e) => {
+                            packageManuallyPickedRef.current = true;
                             const nextName = e.target.value;
                             const slot = resolvePackageSlot(nextName, effectivePricing);
-                            const tier: PackageTier =
-                              slot === 'sora'
-                                ? 'Sora'
-                                : slot === 'kintsugi'
-                                  ? 'Kintsugi'
-                                  : 'Dalkom';
-                            updateDraft({ paketPilihan: nextName, packageTier: tier });
+                            updateDraft({
+                              paketPilihan: nextName,
+                              packageTier: slotToTier(slot),
+                            });
                           }}
                           className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                         >
@@ -575,9 +790,40 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         <input
                           type="text"
                           value={draft.paketPilihan}
-                          onChange={(e) => updateDraft({ paketPilihan: e.target.value })}
+                          onChange={(e) => {
+                            packageManuallyPickedRef.current = true;
+                            updateDraft({ paketPilihan: e.target.value });
+                          }}
                           className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D]"
                         />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Ringkasan Pilihan Paket & Nominal Harga */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB]/65 px-3.5 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[#52607D]">
+                      <span>Paket dipilih:</span>
+                      <strong className="text-[#0F1B3D] font-semibold">
+                        {selectedPackageItem.name || draft.paketPilihan}
+                      </strong>
+                      <span>·</span>
+                      <span>Tema:</span>
+                      <strong className="text-[#0F1B3D] font-medium">{draft.temaPilihan}</strong>
+                    </div>
+                    <div className="flex items-center gap-2 tabular-nums">
+                      {selectedPackageItem.hasPromo && selectedPackageItem.normalPriceLabel && (
+                        <span className="line-through text-[#52607D]/70 font-mono-data text-[11px]">
+                          {selectedPackageItem.normalPriceLabel}
+                        </span>
+                      )}
+                      <span className="font-mono-data text-sm font-bold text-[#192D73]">
+                        {selectedPackageItem.priceLabel || '-'}
+                      </span>
+                      {selectedPackageItem.hasPromo && selectedPackageItem.discountPercent > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#192D73] text-white text-[10px] font-semibold">
+                          -{selectedPackageItem.discountPercent}%
+                        </span>
                       )}
                     </div>
                   </div>
@@ -797,11 +1043,11 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                         className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-mono-data"
                       />
                       <select
-                        value=""
+                        value={IMAGE_PRESET_OPTIONS.some((o) => o.url === draft.heroPhoto) ? draft.heroPhoto : ''}
                         onChange={(e) => {
                           if (e.target.value) updateDraft({ heroPhoto: e.target.value });
                         }}
-                        className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs text-[#52607D] bg-white"
+                        className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs text-[#52607D] bg-white cursor-pointer"
                       >
                         <option value="">Atau pilih preset foto studio...</option>
                         {IMAGE_PRESET_OPTIONS.map((opt) => (
@@ -1140,7 +1386,22 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     {themes.length > 0 ? (
                       <select
                         value={inquiryTheme}
-                        onChange={(e) => setInquiryTheme(e.target.value)}
+                        onChange={(e) => {
+                          const nextTheme = e.target.value;
+                          setInquiryTheme(nextTheme);
+                          if (!inquiryPackageManuallyPickedRef.current) {
+                            const selected = themes.find((t) => t.name === nextTheme);
+                            if (selected) {
+                              const tierPkg = getPackageDisplayNameForSlot(
+                                getThemeTierKey(selected),
+                                effectivePricing
+                              );
+                              if (tierPkg.active) {
+                                setInquiryPackage(tierPkg.name);
+                              }
+                            }
+                          }
+                        }}
                         className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       >
                         {themes.map((t) => (
@@ -1168,8 +1429,15 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                     </label>
                     {activePackages.length > 0 ? (
                       <select
-                        value={inquiryPackage}
-                        onChange={(e) => setInquiryPackage(e.target.value)}
+                        value={
+                          activePackages.some((pkg) => pkg.name === inquiryPackage)
+                            ? inquiryPackage
+                            : resolveSelectedPackageItem(inquiryPackage, effectivePricing).name
+                        }
+                        onChange={(e) => {
+                          inquiryPackageManuallyPickedRef.current = true;
+                          setInquiryPackage(e.target.value);
+                        }}
                         className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D] focus:outline-none focus:border-[#2352C4]"
                       >
                         {activePackages.map((pkg) => (
@@ -1183,7 +1451,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                       <input
                         type="text"
                         value={inquiryPackage}
-                        onChange={(e) => setInquiryPackage(e.target.value)}
+                        onChange={(e) => {
+                          inquiryPackageManuallyPickedRef.current = true;
+                          setInquiryPackage(e.target.value);
+                        }}
                         className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-sm text-[#0F1B3D]"
                       />
                     )}

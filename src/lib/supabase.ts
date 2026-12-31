@@ -241,7 +241,12 @@ export async function ensureSupabaseClient(): Promise<TypedSupabaseClient | null
   return runtimeHydrationPromise;
 }
 
-export type OrderPaymentStatus = 'Belum Bayar' | 'DP' | 'Lunas' | 'Menunggu Verifikasi';
+export type OrderPaymentStatus =
+  | 'Belum Bayar'
+  | 'DP'
+  | 'Lunas'
+  | 'Menunggu Verifikasi'
+  | (string & {});
 export type OrderPaymentMethod =
   | 'QRIS'
   | 'BCA'
@@ -254,13 +259,14 @@ export type OrderPaymentMethod =
 
 export interface OrderItem {
   id: string;
+  order_code?: string | null;
   nama_klien: string;
   no_wa: string;
   paket_pilihan: string;
   tema_pilihan: string;
   tanggal_acara: string;
   catatan: string;
-  status: 'Pesanan Baru' | 'Menunggu DP' | 'Diproses' | 'Selesai';
+  status: 'Pesanan Baru' | 'Menunggu DP' | 'Diproses' | 'Selesai' | (string & {});
   created_at: string;
   payment_status?: OrderPaymentStatus;
   payment_method?: OrderPaymentMethod;

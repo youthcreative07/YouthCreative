@@ -519,11 +519,19 @@ export interface InvitationFeaturesConfig {
 
 export interface Invitation {
   id: string;
+  orderCode?: string;
   slug: string;
   themeId: string;
   packageTier: PackageTier;
   isPublished: boolean;
   clientAccessKey?: string;
+  clientEmail?: string;
+  ownerUserId?: string;
+  clientAccount?: {
+    userId?: string;
+    email?: string;
+    updatedAt?: string;
+  };
   guestList?: GuestItem[];
   waTemplate?: string;
   features?: InvitationFeaturesConfig;

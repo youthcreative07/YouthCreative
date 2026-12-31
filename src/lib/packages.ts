@@ -391,7 +391,8 @@ export function resolvePackagesFromSiteContent(
   return slots.map((slot) => {
     const pkg = pricing?.[slot];
     const enabled = isPackageSlotActive(pkg);
-    const title = pkg?.title !== undefined ? pkg.title : DEFAULT_SLOT_NAMES[slot];
+    const rawTitle = pkg?.title !== undefined ? pkg.title : DEFAULT_SLOT_NAMES[slot];
+    const title = rawTitle.trim();
     const computed = resolvePackagePricing(pkg);
     return {
       slot,
@@ -476,3 +477,83 @@ export function updatePricingSlotTitle(
     },
   };
 }
+
+export function updatePricingSlotPriceLabel(
+  pkg: PricingPackageContent,
+  nextPriceLabel: string
+): PricingPackageContent {
+  const numeric = parseRupiahAmount(nextPriceLabel);
+  if (numeric <= 0) {
+    return {
+      ...pkg,
+      priceLabel: nextPriceLabel,
+      normalPrice: undefined,
+      promoPrice: undefined,
+      discountPercent: undefined,
+      promoEnabled: undefined,
+    };
+  }
+
+  if (pkg.promoEnabled === false) {
+    return {
+      ...pkg,
+      priceLabel: nextPriceLabel,
+      normalPrice: numeric,
+      promoPrice: undefined,
+      discountPercent: 0,
+      normalPriceLabel: '',
+    };
+  }
+
+  const baseNormal =
+    typeof pkg.normalPrice === 'number' && pkg.normalPrice > 0
+      ? Math.round(pkg.normalPrice)
+      : parseRupiahAmount(pkg.normalPriceLabel);
+
+  if (baseNormal > numeric) {
+    const pct = clampDiscountPercent(((baseNormal - numeric) / baseNormal) * 100);
+    return {
+      ...pkg,
+      priceLabel: nextPriceLabel,
+      normalPrice: baseNormal,
+      promoPrice: numeric,
+      discountPercent: pct,
+      promoEnabled: true,
+      normalPriceLabel: formatRupiahPlain(baseNormal),
+    };
+  }
+
+  return {
+    ...pkg,
+    priceLabel: nextPriceLabel,
+    normalPrice: numeric,
+    promoPrice: undefined,
+    discountPercent: 0,
+    promoEnabled: undefined,
+    normalPriceLabel: '',
+  };
+}
+
+export function resolveSelectedPackageItem(
+  rawPackage?: string | null,
+  pricing?: SiteContent['pricing']
+): ResolvedPackageItem {
+  const allPackages = resolvePackagesFromSiteContent(pricing);
+  const activePackages = allPackages.filter((p) => p.enabled);
+  const pool = activePackages.length > 0 ? activePackages : allPackages;
+  const clean = String(rawPackage ?? '').trim().toLowerCase();
+
+  if (clean) {
+    const exactMatch = pool.find((p) => p.name.trim().toLowerCase() === clean);
+    if (exactMatch) return exactMatch;
+  }
+
+  const slot = resolvePackageSlot(rawPackage, pricing);
+  return (
+    pool.find((p) => p.slot === slot) ??
+    allPackages.find((p) => p.slot === slot) ??
+    pool[0] ??
+    allPackages[0]
+  );
+}
+

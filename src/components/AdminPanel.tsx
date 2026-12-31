@@ -26,15 +26,21 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, STUDIO_NAME } from '../data/seed';
 import { MUSIC_PRESETS } from '../lib/audio';
 import {
+  deriveOrderStatusFromPaymentStatus,
   getOrderCatatanDisplayText,
+  hydrateOrderRecord,
   type OrderInvitationDraftData,
 } from '../lib/orderPayload';
+import { extractOrderDisplayCode, extractSlugFromOrderCatatan } from '../lib/orderCodes';
 import { supabase, type OrderItem, type OrderPaymentMethod, type OrderPaymentStatus } from '../lib/supabase';
+import { adaptiveClientUpdateOrderRow } from '../lib/supabaseEvents';
+import { runAdaptiveEventSelect } from '../lib/supabaseSchema';
 import {
   buildClientDashboardUrl,
   buildGuestWhatsAppUrl,
@@ -64,6 +70,7 @@ import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminOrdersTab } from './admin/AdminOrdersTab';
 import { OrderDetailModal } from './admin/OrderDetailModal';
 import { OrderDeleteModal } from './admin/OrderDeleteModal';
+import { ClientAccountModal, type ClientAccountModalTarget } from './admin/ClientAccountModal';
 
 export const DEMO_PREVIEW_ORDERS: OrderItem[] = [
   {
@@ -265,11 +272,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   onNavigateOwnerDashboard,
   onNavigateDesignStudio,
   adminSession,
+  onUpdateSession,
   onLogout,
 }) => {
   const siteContent = useMemo(() => mergeSiteContent(db.siteContent), [db.siteContent]);
   const [activeSection, setActiveSection] = useState<AdminSection>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [logoImgFailed, setLogoImgFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoImgFailed(false);
+  }, [siteContent.studioLogoUrl]);
 
   const navigateToSection = (section: AdminSection) => {
     if (section === 'designer' && onNavigateDesignStudio) {
@@ -286,6 +299,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<OrderItem | null>(null);
   const [orderToDelete, setOrderToDelete] = useState<OrderItem | null>(null);
   const [deletingOrder, setDeletingOrder] = useState(false);
+  const [clientAccountTarget, setClientAccountTarget] = useState<ClientAccountModalTarget | null>(
+    null
+  );
+  const [linkedAccountsBySlug, setLinkedAccountsBySlug] = useState<
+    Record<string, { email: string; userId: string }>
+  >({});
 
   const [editing, setEditing] = useState<Invitation | null>(null);
   const [originalSlug, setOriginalSlug] = useState<string | null>(null);
@@ -319,12 +338,46 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string>('');
+  const [updatingOrderIds, setUpdatingOrderIds] = useState<Record<string, boolean>>({});
+  const ordersRef = useRef<OrderItem[]>([]);
+  ordersRef.current = orders;
+  const orderPatchQueueRef = useRef<Map<string, Promise<void>>>(new Map());
 
-  const buildAdminHeaders = (withJson = true): Record<string, string> => {
+  const buildFreshAdminHeaders = async (withJson = true): Promise<Record<string, string>> => {
     const headers: Record<string, string> = {};
     if (withJson) headers['Content-Type'] = 'application/json';
-    if (adminSession.token && adminSession.token.split('.').length === 3) {
-      headers.Authorization = `Bearer ${adminSession.token}`;
+    let token = '';
+    if (supabase) {
+      try {
+        const { data } = await supabase.auth.getSession();
+        let activeSession = data?.session ?? null;
+        const expiresAtMs = activeSession?.expires_at ? activeSession.expires_at * 1000 : 0;
+        if (!activeSession?.access_token || (expiresAtMs > 0 && expiresAtMs <= Date.now() + 60_000)) {
+          const { data: refreshed } = await supabase.auth.refreshSession().catch(() => ({ data: null }));
+          if (refreshed?.session?.access_token) {
+            activeSession = refreshed.session;
+            onUpdateSession({
+              token: refreshed.session.access_token,
+              email: refreshed.session.user?.email || adminSession.email,
+              expiresAt: refreshed.session.expires_at
+                ? refreshed.session.expires_at * 1000
+                : Date.now() + 24 * 3600 * 1000,
+              configuredViaEnv: true,
+            });
+          }
+        }
+        if (activeSession?.access_token) {
+          token = activeSession.access_token;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!token && adminSession.token && adminSession.token.trim()) {
+      token = adminSession.token.trim();
+    }
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
     return headers;
   };
@@ -335,10 +388,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       let apiErrorMsg = '';
       try {
-        const res = await fetch('/api/admin/orders', { headers: buildAdminHeaders(false) });
+        const res = await fetch('/api/admin/orders', { headers: await buildFreshAdminHeaders(false) });
         const resData = await res.json().catch(() => null);
         if (res.ok && resData?.ok && Array.isArray(resData.orders)) {
-          setOrders(resData.orders as OrderItem[]);
+          setOrders((resData.orders as OrderItem[]).map((row) => hydrateOrderRecord(row)));
           return;
         }
         if (resData?.error) {
@@ -360,16 +413,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         );
         return;
       }
-      const { data, error } = await supabase
-        .from('orders')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const sb = supabase;
+      const { data, error } = await runAdaptiveEventSelect<OrderItem[]>('*', 'created_at', (cols, orderCol) => {
+        let query = sb.from('orders').select(cols);
+        if (orderCol) {
+          query = query.order(orderCol, { ascending: false });
+        }
+        return query as unknown as PromiseLike<{ data: OrderItem[] | null; error: { message?: string } | null }>;
+      });
 
       if (error) {
         setOrdersError(apiErrorMsg || error.message || 'Gagal memuat daftar pesanan dari tabel Supabase.');
         setOrders([]);
-      } else if (data) {
-        setOrders(data as OrderItem[]);
+      } else if (Array.isArray(data)) {
+        setOrders(data.map((row) => hydrateOrderRecord(row)));
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Terjadi gangguan saat mengambil data pesanan.';
@@ -384,178 +441,157 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     void fetchOrders();
   }, [adminSession.configuredViaEnv, adminSession.token]);
 
-  const handleUpdateOrderStatus = async (id: string, newStatus: OrderItem['status']) => {
-    const previousStatus = orders.find((o) => o.id === id)?.status;
-    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o)));
-    if (selectedOrderDetail?.id === id) {
-      setSelectedOrderDetail((prev) => (prev ? { ...prev, status: newStatus } : null));
+  type OrderAdminPatch = Partial<
+    Pick<OrderItem, 'status' | 'payment_status' | 'payment_method' | 'total_amount' | 'paid_amount'>
+  >;
+
+  const persistOrderAdminPatch = async (
+    id: string,
+    patch: OrderAdminPatch,
+    successMessage: string,
+    errorPrefix: string
+  ) => {
+    const preOptimisticOrder = ordersRef.current.find((o) => o.id === id) || null;
+    const revertFields: OrderAdminPatch = {};
+    if (preOptimisticOrder) {
+      if ('status' in patch) revertFields.status = preOptimisticOrder.status;
+      if ('payment_status' in patch) revertFields.payment_status = preOptimisticOrder.payment_status;
+      if ('payment_method' in patch) revertFields.payment_method = preOptimisticOrder.payment_method;
+      if ('total_amount' in patch) revertFields.total_amount = preOptimisticOrder.total_amount;
+      if ('paid_amount' in patch) revertFields.paid_amount = preOptimisticOrder.paid_amount;
     }
 
-    let apiOk = false;
-    let errMsg = '';
-    try {
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: buildAdminHeaders(true),
-        body: JSON.stringify({ status: newStatus }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        apiOk = true;
-      } else if (data?.error) {
-        errMsg = String(data.error);
-      }
-    } catch (err) {
-      errMsg = err instanceof Error ? err.message : '';
-    }
+    // Optimistically update UI immediately
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+    setSelectedOrderDetail((prev) => (prev && prev.id === id ? { ...prev, ...patch } : prev));
 
-    if (!apiOk && supabase) {
-      const { error } = await supabase
-        .from('orders')
-        .update({ status: newStatus })
-        .eq('id', id);
-      if (!error) {
-        apiOk = true;
-      } else {
-        errMsg = error.message;
-      }
-    }
+    // Serialize network writes per order ID so consecutive changes never race or overwrite ORDER_META_JSON
+    const priorTask = orderPatchQueueRef.current.get(id) ?? Promise.resolve();
+    const nextTask = priorTask
+      .catch(() => {})
+      .then(async () => {
+        setUpdatingOrderIds((prev) => ({ ...prev, [id]: true }));
+        try {
+          let apiOk = false;
+          let persistedOrder: OrderItem | undefined;
+          let errMsg = '';
+          try {
+            const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
+              method: 'PATCH',
+              headers: await buildFreshAdminHeaders(true),
+              body: JSON.stringify(patch),
+            });
+            const data = await res.json().catch(() => null);
+            if (res.ok && data?.ok) {
+              apiOk = true;
+              if (data.order) {
+                persistedOrder = hydrateOrderRecord(data.order as OrderItem);
+              }
+            } else if (data?.error) {
+              errMsg = String(data.error);
+            }
+          } catch (err) {
+            errMsg = err instanceof Error ? err.message : '';
+          }
 
-    if (!apiOk && adminSession.configuredViaEnv) {
-      if (previousStatus) {
-        setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: previousStatus } : o)));
-        if (selectedOrderDetail?.id === id) {
-          setSelectedOrderDetail((prev) => (prev ? { ...prev, status: previousStatus } : null));
+          if (!apiOk && supabase) {
+            const fallbackRes = await adaptiveClientUpdateOrderRow(id, patch);
+            if (fallbackRes.ok) {
+              apiOk = true;
+              persistedOrder = fallbackRes.order;
+            } else if (fallbackRes.error) {
+              errMsg = fallbackRes.error;
+            }
+          }
+
+          if (!apiOk && adminSession.configuredViaEnv) {
+            if (Object.keys(revertFields).length > 0) {
+              setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...revertFields } : o)));
+              setSelectedOrderDetail((prev) =>
+                prev && prev.id === id ? { ...prev, ...revertFields } : prev
+              );
+            }
+            showToast(`${errorPrefix}: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
+            return;
+          }
+
+          if (persistedOrder) {
+            const merged = { ...persistedOrder, ...patch };
+            setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...merged } : o)));
+            setSelectedOrderDetail((prev) => (prev && prev.id === id ? { ...prev, ...merged } : prev));
+          }
+          showToast(successMessage, 'success');
+        } finally {
+          setUpdatingOrderIds((prev) => {
+            const copy = { ...prev };
+            delete copy[id];
+            return copy;
+          });
         }
-      }
-      showToast(`Gagal memperbarui status pesanan: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
-      return;
-    }
-    showToast(`Status pesanan berhasil diubah menjadi "${newStatus}".`, 'success');
+      });
+
+    orderPatchQueueRef.current.set(id, nextTask);
+    await nextTask;
+  };
+
+  const handleUpdateOrderStatus = async (id: string, newStatus: OrderItem['status']) => {
+    const clean = String(newStatus || '').trim();
+    if (!clean) return;
+    await persistOrderAdminPatch(
+      id,
+      { status: clean },
+      `Status pesanan berhasil diubah menjadi "${clean}".`,
+      'Gagal memperbarui status pesanan'
+    );
   };
 
   const handleUpdateOrderPaymentStatus = async (
     id: string,
     newPaymentStatus: OrderPaymentStatus
   ) => {
-    const previousPaymentStatus = orders.find((o) => o.id === id)?.payment_status;
-    setOrders((prev) =>
-      prev.map((o) => (o.id === id ? { ...o, payment_status: newPaymentStatus } : o))
+    const clean = String(newPaymentStatus || '').trim();
+    if (!clean) return;
+    const currentOrder = ordersRef.current.find((o) => o.id === id);
+    const derivedStatus = deriveOrderStatusFromPaymentStatus(clean);
+    const shouldSyncStatus = Boolean(derivedStatus && derivedStatus !== currentOrder?.status);
+    const patch: OrderAdminPatch = shouldSyncStatus
+      ? { payment_status: clean, status: derivedStatus }
+      : { payment_status: clean };
+    const successMsg = shouldSyncStatus
+      ? `Status pembayaran diubah menjadi "${clean}" & status pesanan otomatis disesuaikan menjadi "${derivedStatus}".`
+      : `Status pembayaran diperbarui menjadi "${clean}".`;
+    await persistOrderAdminPatch(
+      id,
+      patch,
+      successMsg,
+      'Gagal memperbarui status pembayaran'
     );
-    if (selectedOrderDetail?.id === id) {
-      setSelectedOrderDetail((prev) =>
-        prev ? { ...prev, payment_status: newPaymentStatus } : null
-      );
-    }
-
-    let apiOk = false;
-    let errMsg = '';
-    try {
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: buildAdminHeaders(true),
-        body: JSON.stringify({ payment_status: newPaymentStatus }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        apiOk = true;
-      } else if (data?.error) {
-        errMsg = String(data.error);
-      }
-    } catch (err) {
-      errMsg = err instanceof Error ? err.message : '';
-    }
-
-    if (!apiOk && supabase) {
-      const { error } = await supabase
-        .from('orders')
-        .update({ payment_status: newPaymentStatus })
-        .eq('id', id);
-
-      if (!error) {
-        apiOk = true;
-      } else {
-        errMsg = error.message;
-      }
-    }
-
-    if (!apiOk && adminSession.configuredViaEnv) {
-      if (previousPaymentStatus) {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === id ? { ...o, payment_status: previousPaymentStatus } : o))
-        );
-        if (selectedOrderDetail?.id === id) {
-          setSelectedOrderDetail((prev) =>
-            prev ? { ...prev, payment_status: previousPaymentStatus } : null
-          );
-        }
-      }
-      showToast(`Gagal memperbarui status pembayaran: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
-      return;
-    }
-    showToast(`Status pembayaran diperbarui menjadi "${newPaymentStatus}".`, 'success');
   };
 
   const handleUpdateOrderPaymentMethod = async (
     id: string,
     newPaymentMethod: OrderPaymentMethod
   ) => {
-    const previousPaymentMethod = orders.find((o) => o.id === id)?.payment_method;
-    setOrders((prev) =>
-      prev.map((o) => (o.id === id ? { ...o, payment_method: newPaymentMethod } : o))
+    const clean = String(newPaymentMethod || '').trim();
+    if (!clean) return;
+    await persistOrderAdminPatch(
+      id,
+      { payment_method: clean },
+      `Metode pembayaran diperbarui menjadi "${clean}".`,
+      'Gagal memperbarui metode pembayaran'
     );
-    if (selectedOrderDetail?.id === id) {
-      setSelectedOrderDetail((prev) =>
-        prev ? { ...prev, payment_method: newPaymentMethod } : null
-      );
-    }
+  };
 
-    let apiOk = false;
-    let errMsg = '';
-    try {
-      const res = await fetch(`/api/admin/orders/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: buildAdminHeaders(true),
-        body: JSON.stringify({ payment_method: newPaymentMethod }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        apiOk = true;
-      } else if (data?.error) {
-        errMsg = String(data.error);
-      }
-    } catch (err) {
-      errMsg = err instanceof Error ? err.message : '';
-    }
-
-    if (!apiOk && supabase) {
-      const { error } = await supabase
-        .from('orders')
-        .update({ payment_method: newPaymentMethod })
-        .eq('id', id);
-
-      if (!error) {
-        apiOk = true;
-      } else {
-        errMsg = error.message;
-      }
-    }
-
-    if (!apiOk && adminSession.configuredViaEnv) {
-      if (previousPaymentMethod) {
-        setOrders((prev) =>
-          prev.map((o) => (o.id === id ? { ...o, payment_method: previousPaymentMethod } : o))
-        );
-        if (selectedOrderDetail?.id === id) {
-          setSelectedOrderDetail((prev) =>
-            prev ? { ...prev, payment_method: previousPaymentMethod } : null
-          );
-        }
-      }
-      showToast(`Gagal memperbarui metode pembayaran: ${errMsg || 'Koneksi Supabase gagal'}`, 'error');
-      return;
-    }
-    showToast(`Metode pembayaran diperbarui menjadi "${newPaymentMethod}".`, 'success');
+  const handleUpdateOrderPaymentAmounts = async (
+    id: string,
+    amounts: { total_amount?: number; paid_amount?: number }
+  ) => {
+    await persistOrderAdminPatch(
+      id,
+      amounts,
+      'Nominal pembayaran pesanan berhasil diperbarui.',
+      'Gagal memperbarui nominal pembayaran'
+    );
   };
 
   const handleConfirmDeleteOrder = async () => {
@@ -569,7 +605,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const res = await fetch(`/api/admin/orders/${encodeURIComponent(targetId)}`, {
         method: 'DELETE',
-        headers: buildAdminHeaders(false),
+        headers: await buildFreshAdminHeaders(false),
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {
@@ -656,9 +692,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const resolvedSlug = slugify(
       draft.slug || `${draft.groom.nickname}-${draft.bride.nickname}`
     );
+    const resolvedOrderCode =
+      draft.orderCode?.trim() || extractOrderDisplayCode(order) || undefined;
 
     const prefilled: Invitation = {
       ...blank,
+      orderCode: resolvedOrderCode,
       slug: resolvedSlug,
       themeId: matchedTheme?.id ?? blank.themeId,
       packageTier: draft.packageTier || blank.packageTier,
@@ -758,8 +797,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setFormError('Nama panggilan mempelai pria dan wanita wajib diisi.');
       return;
     }
-    if (cleanSlug === 'admin') {
-      setFormError('Slug "admin" digunakan oleh sistem. Silakan pilih slug lain.');
+    const RESERVED_SLUGS = new Set([
+      'admin',
+      'dashboard',
+      'client-admin',
+      'manage',
+      'api',
+      'katalog',
+      'harga',
+      '_site_config_',
+    ]);
+    if (RESERVED_SLUGS.has(cleanSlug)) {
+      setFormError(`Slug "${cleanSlug}" digunakan oleh sistem. Silakan pilih slug lain.`);
       return;
     }
     const duplicate = db.invitations.find(
@@ -858,7 +907,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <div
           className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl border shadow-2xl text-xs flex items-center gap-2.5 animate-fade-in backdrop-blur-md ${
             toast.type === 'error'
-              ? 'bg-rose-950/95 border-rose-500/40 text-rose-100'
+              ? 'bg-rose-50/95 border-rose-500/40 text-rose-900'
               : toast.type === 'info'
                 ? 'bg-white/95 border-[#2352C4]/40 text-[#2352C4]'
                 : 'bg-emerald-50/95 border-emerald-500/40 text-emerald-900'
@@ -866,7 +915,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           role="status"
         >
           {toast.type === 'error' ? (
-            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
           ) : (
             <Check className={`w-4 h-4 shrink-0 ${toast.type === 'info' ? 'text-[#2352C4]' : 'text-emerald-600'}`} />
           )}
@@ -887,11 +936,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <div className="space-y-6">
           {/* Brand Header */}
           <div className="flex items-center gap-3 px-2 py-1.5">
-            {siteContent.studioLogoUrl?.trim() ? (
+            {siteContent.studioLogoUrl?.trim() && !logoImgFailed ? (
               <img
                 src={siteContent.studioLogoUrl.trim()}
                 alt={`Logo ${siteContent.studioName || STUDIO_NAME}`}
                 referrerPolicy="no-referrer"
+                onError={() => setLogoImgFailed(true)}
                 className="h-8 w-auto max-w-[44px] object-contain rounded-md"
               />
             ) : (
@@ -978,8 +1028,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <span
                           className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none ${
                             active
-                              ? 'bg-[#0D0C0B] text-[#2352C4]'
-                              : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
                           }`}
                         >
                           {item.badge}
@@ -1024,7 +1074,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-rose-500/20 bg-rose-500/5 text-rose-300 text-xs font-medium hover:bg-rose-500/10 hover:border-rose-500/30 transition-colors cursor-pointer"
+            className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 hover:border-rose-300 transition-colors cursor-pointer"
             title="Keluar dari Panel Admin"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -1045,11 +1095,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </button>
 
         <div className="flex items-center gap-2 min-w-0">
-          {siteContent.studioLogoUrl?.trim() && (
+          {siteContent.studioLogoUrl?.trim() && !logoImgFailed && (
             <img
               src={siteContent.studioLogoUrl.trim()}
               alt={`Logo ${siteContent.studioName || STUDIO_NAME}`}
               referrerPolicy="no-referrer"
+              onError={() => setLogoImgFailed(true)}
               className="h-6 w-auto max-w-[32px] object-contain rounded shrink-0"
             />
           )}
@@ -1061,7 +1112,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         <button
           type="button"
           onClick={onLogout}
-          className="p-2 rounded-lg text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+          className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
           title="Keluar"
           aria-label="Logout"
         >
@@ -1082,11 +1133,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             <div className="space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-[#DCE5F4]">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {siteContent.studioLogoUrl?.trim() && (
+                  {siteContent.studioLogoUrl?.trim() && !logoImgFailed && (
                     <img
                       src={siteContent.studioLogoUrl.trim()}
                       alt={`Logo ${siteContent.studioName || STUDIO_NAME}`}
                       referrerPolicy="no-referrer"
+                      onError={() => setLogoImgFailed(true)}
                       className="h-7 w-auto max-w-[36px] object-contain rounded-md shrink-0"
                     />
                   )}
@@ -1144,7 +1196,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <span>{item.label}</span>
                       </div>
                       {item.badge && item.badge > 0 ? (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 leading-none">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold leading-none ${active ? 'bg-white/20 text-white' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
                           {item.badge}
                         </span>
                       ) : typeof item.count === 'number' ? (
@@ -1183,7 +1235,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-rose-500/20 bg-rose-500/5 text-rose-300 text-xs font-medium cursor-pointer"
+                className="w-full h-9 flex items-center justify-center gap-2 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Logout</span>
@@ -1207,7 +1259,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     ? 'Klien & Undangan'
                     : 'Sistem & Akun'}
             </span>
-            <span className="text-[#4A453E]">/</span>
+            <span className="text-[#52607D]/45">/</span>
             <span className="text-[#0F1B3D] font-medium">
               {activeSection === 'overview'
                 ? 'Ringkasan Studio'
@@ -1229,7 +1281,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           <div className="flex items-center gap-2.5">
             {!adminSession.configuredViaEnv && (
-              <span className="h-7 inline-flex items-center px-2.5 rounded-lg yc-brand-btn/12 border border-[#2352C4]/30 text-[11px] font-medium text-[#2352C4]">
+              <span className="h-7 inline-flex items-center px-2.5 rounded-lg bg-[#EEF3FB] border border-[#2352C4]/30 text-[11px] font-medium text-[#192D73]">
                 Demo Preview
               </span>
             )}
@@ -1308,6 +1360,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               orders={orders}
               ordersLoading={ordersLoading}
               ordersError={ordersError}
+              updatingOrderIds={updatingOrderIds}
               paymentMethods={siteContent.paymentMethods}
               onRefreshOrders={() => void fetchOrders()}
               onUpdateStatus={handleUpdateOrderStatus}
@@ -1321,7 +1374,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {/* 3. WEBSITE EDITOR (STAND-ALONE) */}
           {activeSection === 'website' && (
-            <div className="bg-[#FAF9F6] text-[#181715] rounded-2xl p-4 sm:p-6 border border-[#DCE5F4] animate-fade-in">
+            <div className="bg-white text-[#0F1B3D] rounded-2xl p-4 sm:p-6 border border-[#DCE5F4] animate-fade-in">
               <SiteContentEditor
                 mode="website-only"
                 siteContent={siteContent}
@@ -1451,7 +1504,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             <th className="py-3 px-5 text-right">Kirim Link &amp; Aksi</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#1E1C18] text-sm">
+                        <tbody className="divide-y divide-[#DCE5F4] text-sm">
                           {db.invitations.map((inv) => {
                             const theme = themeMap.get(inv.themeId);
                             const fullLink = buildInvitationUrl(inv.slug);
@@ -1532,6 +1585,61 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                       </button>
                                     )}
 
+                                    {(() => {
+                                      const localLinked = linkedAccountsBySlug[inv.slug];
+                                      const existingEmail =
+                                        localLinked?.email ||
+                                        inv.clientAccount?.email ||
+                                        inv.clientEmail ||
+                                        '';
+                                      const hasLinkedUser = Boolean(
+                                        localLinked?.userId ||
+                                          inv.ownerUserId ||
+                                          inv.clientAccount?.userId ||
+                                          existingEmail
+                                      );
+                                      const matchedOrder = orders.find((o) => {
+                                        const ordSlug = extractSlugFromOrderCatatan(o.catatan);
+                                        const ordCode = extractOrderDisplayCode(o);
+                                        return (
+                                          (ordSlug && ordSlug.toLowerCase() === inv.slug.toLowerCase()) ||
+                                          (inv.orderCode && ordCode === inv.orderCode)
+                                        );
+                                      });
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setClientAccountTarget({
+                                              eventId: inv.id,
+                                              slug: inv.slug,
+                                              coupleName: `${inv.groom.nickname} & ${inv.bride.nickname}`,
+                                              existingEmail: existingEmail || undefined,
+                                              phone: matchedOrder?.no_wa || undefined,
+                                              hasLinkedUser,
+                                            })
+                                          }
+                                          className={`h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                            hasLinkedUser
+                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                              : 'border-[#2352C4]/35 bg-white text-[#192D73] hover:bg-[#EEF3FB]'
+                                          }`}
+                                          title={
+                                            hasLinkedUser
+                                              ? `Akun terhubung: ${existingEmail || 'Aktif'} (klik untuk ubah/reset password)`
+                                              : 'Buat akun Email & Password Portal Klien'
+                                          }
+                                        >
+                                          <UserPlus
+                                            className={`w-3.5 h-3.5 ${
+                                              hasLinkedUser ? 'text-emerald-700' : 'text-[#2352C4]'
+                                            }`}
+                                          />
+                                          {hasLinkedUser ? 'Kelola Akun' : 'Buat Akun'}
+                                        </button>
+                                      );
+                                    })()}
+
                                     {accessKey && (
                                       <>
                                         <button
@@ -1584,7 +1692,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                           href={waShareToClient}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 text-xs font-medium hover:bg-emerald-500/20 whitespace-nowrap"
+                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 whitespace-nowrap"
                                           title="Kirim Link Undangan & Link Dashboard Klien ke WhatsApp"
                                         >
                                           <MessageCircle className="w-3.5 h-3.5" />
@@ -1617,7 +1725,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                           );
                                         }
                                       }}
-                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCE5F4] bg-white text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30 cursor-pointer"
+                                      className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[#DCE5F4] bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-200 cursor-pointer"
                                       title="Hapus undangan"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -1638,21 +1746,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         {activeSection === 'invitations' && editing && (
           <form
             onSubmit={handleSaveEditor}
-            className="bg-[#FAF9F6] text-[#181715] rounded-2xl border border-[#DCE5F4] p-6 sm:p-8 space-y-8 animate-fade-in"
+            className="bg-white text-[#0F1B3D] rounded-2xl border border-[#DCE5F4] p-6 sm:p-8 space-y-8 animate-fade-in shadow-xs"
           >
-            <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#EFECE5]">
+            <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#DCE5F4]">
               <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-medium">
+                <h2 className="font-display text-2xl sm:text-3xl font-medium text-[#0F1B3D]">
                   {originalSlug ? `Edit Undangan /${originalSlug}` : 'Tambah Undangan Klien'}
                 </h2>
-                <p className="text-xs text-[#665F55]">
+                <p className="text-xs text-[#52607D]">
                   Semua perubahan langsung tersimpan permanen ke database Supabase.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-medium hover:bg-[#F5F3EE] cursor-pointer"
+                className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer"
               >
                 Batal
               </button>
@@ -1667,22 +1775,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {/* Slug, Tema, Paket */}
             <div className="grid sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">Slug URL</label>
+                <label className="block text-xs font-medium text-[#52607D]">Slug URL</label>
                 <input
                   type="text"
                   value={editing.slug}
                   onChange={(e) => updateEditing({ slug: slugify(e.target.value) })}
                   placeholder="cth: rian-sinta"
-                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE5F4] text-sm font-mono-data"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">Pilihan Tema</label>
+                <label className="block text-xs font-medium text-[#52607D]">Pilihan Tema</label>
                 <select
                   value={editing.themeId}
                   onChange={(e) => updateEditing({ themeId: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                 >
                   {db.themes.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -1693,11 +1801,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">Paket</label>
+                <label className="block text-xs font-medium text-[#52607D]">Paket</label>
                 <select
                   value={editing.packageTier}
                   onChange={(e) => updateEditing({ packageTier: e.target.value as PackageTier })}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                  className="w-full px-3 py-2.5 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                 >
                   <option value="Sora">Sora</option>
                   <option value="Dalkom">Dalkom</option>
@@ -1707,7 +1815,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             {/* Mempelai */}
-            <div className="grid md:grid-cols-2 gap-6 pt-5 border-t border-[#EFECE5]">
+            <div className="grid md:grid-cols-2 gap-6 pt-5 border-t border-[#DCE5F4]">
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold">Mempelai Pria</h3>
                 <input
@@ -1717,7 +1825,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ groom: { ...editing.groom, nickname: e.target.value } })
                   }
                   placeholder="Nama panggilan (cth: Dimas)"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -1726,7 +1834,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ groom: { ...editing.groom, fullName: e.target.value } })
                   }
                   placeholder="Nama lengkap & gelar"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -1735,7 +1843,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ groom: { ...editing.groom, parentsLabel: e.target.value } })
                   }
                   placeholder="Putra dari Bapak ... & Ibu ..."
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -1744,7 +1852,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ groom: { ...editing.groom, instagram: e.target.value } })
                   }
                   placeholder="@instagram"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
 
@@ -1757,7 +1865,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ bride: { ...editing.bride, nickname: e.target.value } })
                   }
                   placeholder="Nama panggilan (cth: Nadia)"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -1766,7 +1874,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ bride: { ...editing.bride, fullName: e.target.value } })
                   }
                   placeholder="Nama lengkap & gelar"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -1775,7 +1883,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ bride: { ...editing.bride, parentsLabel: e.target.value } })
                   }
                   placeholder="Putri dari Bapak ... & Ibu ..."
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -1784,13 +1892,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ bride: { ...editing.bride, instagram: e.target.value } })
                   }
                   placeholder="@instagram"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
 
             {/* Acara */}
-            <div className="grid md:grid-cols-2 gap-6 pt-5 border-t border-[#EFECE5]">
+            <div className="grid md:grid-cols-2 gap-6 pt-5 border-t border-[#DCE5F4]">
               {(['akad', 'resepsi'] as const).map((key) => {
                 const ev = editing[key];
                 return (
@@ -1805,7 +1913,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ [key]: { ...ev, label: e.target.value } })
                       }
                       placeholder="Judul sesi acara"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                     />
                     <div className="grid grid-cols-3 gap-2">
                       <input
@@ -1814,7 +1922,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         onChange={(e) =>
                           updateEditing({ [key]: { ...ev, date: e.target.value } })
                         }
-                        className="w-full px-2.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                        className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                       />
                       <input
                         type="time"
@@ -1822,7 +1930,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         onChange={(e) =>
                           updateEditing({ [key]: { ...ev, startTime: e.target.value } })
                         }
-                        className="w-full px-2.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                        className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                       />
                       <input
                         type="text"
@@ -1831,7 +1939,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           updateEditing({ [key]: { ...ev, endTime: e.target.value } })
                         }
                         placeholder="Selesai"
-                        className="w-full px-2.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                        className="w-full px-2.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                       />
                     </div>
                     <input
@@ -1841,7 +1949,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ [key]: { ...ev, venue: e.target.value } })
                       }
                       placeholder="Nama gedung / venue"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                     />
                     <textarea
                       rows={2}
@@ -1850,7 +1958,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ [key]: { ...ev, address: e.target.value } })
                       }
                       placeholder="Alamat lengkap"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm resize-none"
                     />
                     <input
                       type="url"
@@ -1859,7 +1967,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ [key]: { ...ev, mapsUrl: e.target.value } })
                       }
                       placeholder="Link Google Maps"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                      className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                     />
                   </div>
                 );
@@ -1867,7 +1975,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             {/* Kutipan, Foto & Musik */}
-            <div className="space-y-4 pt-5 border-t border-[#EFECE5]">
+            <div className="space-y-4 pt-5 border-t border-[#DCE5F4]">
               <h3 className="text-sm font-semibold">Kutipan, Media &amp; Musik Latar</h3>
               <div className="grid sm:grid-cols-3 gap-4">
                 <textarea
@@ -1877,7 +1985,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ quote: { ...editing.quote, text: e.target.value } })
                   }
                   placeholder="Kutipan atau ayat"
-                  className="sm:col-span-2 w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm resize-none"
+                  className="sm:col-span-2 w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm resize-none"
                 />
                 <input
                   type="text"
@@ -1886,27 +1994,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     updateEditing({ quote: { ...editing.quote, source: e.target.value } })
                   }
                   placeholder="Sumber (cth: QS. Ar-Rum: 21)"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Foto Sampul / Hero URL
                   </label>
                   <input
                     type="text"
                     value={editing.heroPhoto}
                     onChange={(e) => updateEditing({ heroPhoto: e.target.value })}
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
                   <select
                     value=""
                     onChange={(e) => {
                       if (e.target.value) updateEditing({ heroPhoto: e.target.value });
                     }}
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E5DFD5] text-xs text-[#57524A] bg-[#FAF9F6]"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs text-[#52607D] bg-[#EEF3FB]"
                   >
                     <option value="">Atau pilih preset foto studio...</option>
                     {IMAGE_PRESET_OPTIONS.map((opt) => (
@@ -1918,7 +2026,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Link Live Streaming (Opsional)
                   </label>
                   <input
@@ -1926,13 +2034,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     value={editing.liveStreamUrl}
                     onChange={(e) => updateEditing({ liveStreamUrl: e.target.value })}
                     placeholder="https://youtube.com/..."
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[#4A463F]">
+                <label className="block text-xs font-medium text-[#52607D]">
                   Link Foto Galeri (satu URL per baris)
                 </label>
                 <textarea
@@ -1941,13 +2049,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   onChange={(e) =>
                     updateEditing({ galleryPhotos: e.target.value.split('\n') })
                   }
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                  className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                 />
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     Preset Musik Latar
                   </label>
                   <select
@@ -1963,7 +2071,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         },
                       });
                     }}
-                    className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm bg-white"
                   >
                     {MUSIC_PRESETS.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -1974,7 +2082,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-[#4A463F]">
+                  <label className="block text-xs font-medium text-[#52607D]">
                     URL Audio MP3 Kustom (Opsional)
                   </label>
                   <input
@@ -1986,20 +2094,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       })
                     }
                     placeholder="Kosongkan untuk memakai musik bawaan"
-                    className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
                 </div>
               </div>
             </div>
 
             {/* Love Story */}
-            <div className="space-y-3 pt-5 border-t border-[#EFECE5]">
+            <div className="space-y-3 pt-5 border-t border-[#DCE5F4]">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold">Love Story</h3>
                 <button
                   type="button"
                   onClick={addLoveStory}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#7D6540] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#2352C4] hover:underline cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tambah Cerita
@@ -2016,7 +2124,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       updateEditing({ loveStory: next });
                     }}
                     placeholder="Tahun"
-                    className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs font-mono-data"
+                    className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs font-mono-data"
                   />
                   <div className="space-y-2">
                     <input
@@ -2028,7 +2136,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ loveStory: next });
                       }}
                       placeholder="Judul momen"
-                      className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                     />
                     <textarea
                       rows={2}
@@ -2039,7 +2147,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ loveStory: next });
                       }}
                       placeholder="Kisah singkat"
-                      className="w-full px-3 py-2 rounded-lg border border-[#D8D1C6] text-xs resize-none"
+                      className="w-full px-3 py-2 rounded-lg border border-[#DCE5F4] text-xs resize-none"
                     />
                   </div>
                   <button
@@ -2049,7 +2157,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         loveStory: editing.loveStory.filter((s) => s.id !== story.id),
                       })
                     }
-                    className="p-2 rounded-lg border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    className="p-2 rounded-lg border border-[#DCE5F4] text-rose-700 hover:bg-rose-50 cursor-pointer"
                     aria-label="Hapus cerita"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -2059,13 +2167,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
 
             {/* Rekening & Alamat Kado */}
-            <div className="space-y-4 pt-5 border-t border-[#EFECE5]">
+            <div className="space-y-4 pt-5 border-t border-[#DCE5F4]">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold">Rekening Bank &amp; Kado Fisik</h3>
                 <button
                   type="button"
                   onClick={addBankAccount}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#7D6540] hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#2352C4] hover:underline cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Tambah Rekening
@@ -2087,7 +2195,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ bankAccounts: next });
                       }}
                       placeholder="Bank"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                      className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                     />
                     <input
                       type="text"
@@ -2098,7 +2206,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ bankAccounts: next });
                       }}
                       placeholder="Nomor Rekening"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm font-mono-data"
+                      className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm font-mono-data"
                     />
                     <input
                       type="text"
@@ -2109,7 +2217,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ bankAccounts: next });
                       }}
                       placeholder="Atas Nama"
-                      className="px-3 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                      className="px-3 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                     />
                     <button
                       type="button"
@@ -2118,7 +2226,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           bankAccounts: editing.bankAccounts.filter((b) => b.id !== bank.id),
                         })
                       }
-                      className="p-2 rounded-lg border border-[#E5DFD5] text-rose-700 hover:bg-rose-50 cursor-pointer"
+                      className="p-2 rounded-lg border border-[#DCE5F4] text-rose-700 hover:bg-rose-50 cursor-pointer"
                       aria-label="Hapus rekening"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -2137,7 +2245,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     })
                   }
                   placeholder="Nama penerima kado"
-                  className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -2148,7 +2256,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     })
                   }
                   placeholder="No. telepon penerima"
-                  className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
                 <input
                   type="text"
@@ -2159,7 +2267,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     })
                   }
                   placeholder="Alamat kirim kado fisik"
-                  className="px-3.5 py-2 rounded-lg border border-[#D8D1C6] text-sm"
+                  className="px-3.5 py-2 rounded-lg border border-[#DCE5F4] text-sm"
                 />
               </div>
             </div>
@@ -2186,10 +2294,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               const waUrl = buildGuestWhatsAppUrl(bundleMessage);
 
               return (
-                <div className="space-y-4 pt-5 border-t border-[#EFECE5]">
+                <div className="space-y-4 pt-5 border-t border-[#DCE5F4]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-[#7D6540]" />
+                      <ShieldCheck className="w-4 h-4 text-[#2352C4]" />
                       <h3 className="text-sm font-semibold">
                         Link Undangan &amp; Link Dashboard Klien (Siap Kirim)
                       </h3>
@@ -2200,20 +2308,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         updateEditing({ clientAccessKey: generateClientAccessKey() });
                         showToast('Kode akses baru dibuat. Simpan undangan agar berlaku.');
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D1C6] text-xs font-medium text-[#4A463F] hover:bg-[#F5F3EE] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE5F4] text-xs font-medium text-[#52607D] hover:bg-[#EEF3FB] cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Reset Kode Akses
                     </button>
                   </div>
-                  <p className="text-xs text-[#665F55]">
+                  <p className="text-xs text-[#52607D]">
                     Setelah undangan selesai dibuat, kirimkan kedua link di bawah ke klien agar
                     mempelai bisa mengecek undangan sekaligus mengatur tamu &amp; RSVP secara mandiri.
                   </p>
 
                   <div className="space-y-2.5">
                     <div className="space-y-1">
-                      <label className="block text-[11px] font-medium text-[#4A463F]">
+                      <label className="block text-[11px] font-medium text-[#52607D]">
                         1. Link Undangan Klien (Publik)
                       </label>
                       <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-center">
@@ -2221,14 +2329,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           type="text"
                           readOnly
                           value={invPublicUrl}
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-mono-data text-[#4A463F]"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-xs font-mono-data text-[#52607D]"
                         />
                         <button
                           type="button"
                           onClick={() =>
                             void handleCopy('editor-inv-url', invPublicUrl, 'Link Undangan tersalin.')
                           }
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#D8D1C6] bg-white text-[#4A463F] text-xs font-medium hover:bg-[#F5F3EE] cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#DCE5F4] bg-white text-[#52607D] text-xs font-medium hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
                         >
                           {copiedKey === 'editor-inv-url' ? (
                             <Check className="w-3.5 h-3.5" />
@@ -2241,7 +2349,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="block text-[11px] font-medium text-[#4A463F]">
+                      <label className="block text-[11px] font-medium text-[#52607D]">
                         2. Link Dashboard Klien (Privat)
                       </label>
                       <div className="grid sm:grid-cols-[1fr_auto] gap-2.5 items-center">
@@ -2249,14 +2357,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           type="text"
                           readOnly
                           value={dashUrl}
-                          className="w-full px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-[#FAF9F6] text-xs font-mono-data text-[#4A463F]"
+                          className="w-full px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-[#EEF3FB] text-xs font-mono-data text-[#52607D]"
                         />
                         <button
                           type="button"
                           onClick={() =>
                             void handleCopy('editor-dash-url', dashUrl, 'Link Dashboard Klien tersalin.')
                           }
-                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#7D6540]/40 bg-[#7D6540]/10 text-[#5E4A2C] text-xs font-medium hover:bg-[#7D6540]/20 cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-[#192D73] text-xs font-medium hover:bg-[#DCE5F4] cursor-pointer whitespace-nowrap"
                         >
                           {copiedKey === 'editor-dash-url' ? (
                             <Check className="w-3.5 h-3.5" />
@@ -2279,12 +2387,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           'Format pesan 2 link (Undangan + Dashboard) tersalin.'
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D1C6] bg-white text-xs font-medium text-[#181715] hover:bg-[#F5F3EE] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DCE5F4] bg-white text-xs font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer"
                     >
                       {copiedKey === 'editor-bundle-wa' ? (
                         <Check className="w-3.5 h-3.5 text-emerald-700" />
                       ) : (
-                        <Copy className="w-3.5 h-3.5 text-[#7D6540]" />
+                        <Copy className="w-3.5 h-3.5 text-[#2352C4]" />
                       )}
                       Salin Format 2 Link
                     </button>
@@ -2302,17 +2410,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               );
             })()}
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-5 border-t border-[#EFECE5]">
+            <div className="flex flex-wrap items-center justify-end gap-3 pt-5 border-t border-[#DCE5F4]">
               <button
                 type="button"
                 onClick={() => setEditing(null)}
-                className="px-5 py-2.5 rounded-lg border border-[#D8D1C6] text-sm font-medium hover:bg-[#F5F3EE] cursor-pointer"
+                className="px-5 py-2.5 rounded-xl border border-[#DCE5F4] text-sm font-medium text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#181715] text-[#FAF9F6] text-sm font-medium hover:bg-[#2F2D29] cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl yc-brand-btn text-sm font-semibold cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 Simpan Undangan
@@ -2351,7 +2459,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#2F2B25] bg-[#EEF3FB] text-[#0F1B3D] text-xs font-medium hover:bg-[#25221D] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#DCE5F4] bg-[#EEF3FB] text-[#0F1B3D] text-xs font-medium hover:bg-[#DCE5F4] transition-colors cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />
                   Import JSON
@@ -2366,7 +2474,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
 
               {importError && (
-                <p className="text-xs text-rose-300 bg-rose-950/40 border border-rose-500/30 rounded-xl p-3">
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
                   {importError}
                 </p>
               )}
@@ -2381,7 +2489,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onResetDatabase();
                     showToast('Data dikembalikan ke contoh awal.', 'info');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#2F2B25] text-xs font-medium text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DCE5F4] text-xs font-medium text-[#52607D] hover:text-[#0F1B3D] hover:bg-[#EEF3FB] cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Reset Demo
@@ -2442,7 +2550,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs font-medium hover:bg-rose-500/20 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-medium hover:bg-rose-100 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   Logout Sekarang
@@ -2501,16 +2609,60 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       </div>
 
       {/* Order Detail Modal */}
-      <OrderDetailModal
-        order={selectedOrderDetail}
-        paymentMethods={siteContent.paymentMethods}
-        onClose={() => setSelectedOrderDetail(null)}
-        onUpdateStatus={handleUpdateOrderStatus}
-        onUpdatePaymentStatus={handleUpdateOrderPaymentStatus}
-        onUpdatePaymentMethod={handleUpdateOrderPaymentMethod}
-        getWhatsAppUrl={getWhatsAppUrl}
-        onUseForNewInvitation={handleCreateInvitationFromOrder}
-      />
+      {(() => {
+        const findMatchedInvitationForOrder = (ord: OrderItem | null) => {
+          if (!ord) return null;
+          const ordSlug = extractSlugFromOrderCatatan(ord.catatan).toLowerCase();
+          const ordCode = extractOrderDisplayCode(ord);
+          return (
+            db.invitations.find(
+              (inv) =>
+                (ordSlug && inv.slug.toLowerCase() === ordSlug) ||
+                (ordCode && inv.orderCode === ordCode)
+            ) || null
+          );
+        };
+        const matchedDetailInv = findMatchedInvitationForOrder(selectedOrderDetail);
+        return (
+          <OrderDetailModal
+            order={selectedOrderDetail}
+            updating={Boolean(selectedOrderDetail && updatingOrderIds[selectedOrderDetail.id])}
+            paymentMethods={siteContent.paymentMethods}
+            onClose={() => setSelectedOrderDetail(null)}
+            onUpdateStatus={handleUpdateOrderStatus}
+            onUpdatePaymentStatus={handleUpdateOrderPaymentStatus}
+            onUpdatePaymentMethod={handleUpdateOrderPaymentMethod}
+            onUpdatePaymentAmounts={handleUpdateOrderPaymentAmounts}
+            getWhatsAppUrl={getWhatsAppUrl}
+            onUseForNewInvitation={handleCreateInvitationFromOrder}
+            hasMatchedInvitation={Boolean(matchedDetailInv)}
+            onOpenClientAccount={(ord) => {
+              const targetInv = findMatchedInvitationForOrder(ord);
+              if (!targetInv) return;
+              const localLinked = linkedAccountsBySlug[targetInv.slug];
+              const existingEmail =
+                localLinked?.email ||
+                targetInv.clientAccount?.email ||
+                targetInv.clientEmail ||
+                '';
+              setSelectedOrderDetail(null);
+              setClientAccountTarget({
+                eventId: targetInv.id,
+                slug: targetInv.slug,
+                coupleName: ord.nama_klien || `${targetInv.groom.nickname} & ${targetInv.bride.nickname}`,
+                existingEmail: existingEmail || undefined,
+                phone: ord.no_wa || undefined,
+                hasLinkedUser: Boolean(
+                  localLinked?.userId ||
+                    targetInv.ownerUserId ||
+                    targetInv.clientAccount?.userId ||
+                    existingEmail
+                ),
+              });
+            }}
+          />
+        );
+      })()}
 
       {/* Order Delete Confirmation Modal */}
       <OrderDeleteModal
@@ -2518,6 +2670,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         onClose={() => setOrderToDelete(null)}
         onConfirm={() => void handleConfirmDeleteOrder()}
         deleting={deletingOrder}
+      />
+
+      {/* Client Portal Account Provisioning Modal */}
+      <ClientAccountModal
+        open={Boolean(clientAccountTarget)}
+        target={clientAccountTarget}
+        studioName={siteContent.studioName || STUDIO_NAME}
+        getAuthHeaders={() => buildFreshAdminHeaders(true)}
+        onClose={() => setClientAccountTarget(null)}
+        onSuccess={({ userId, email, slug }) => {
+          setLinkedAccountsBySlug((prev) => ({
+            ...prev,
+            [slug]: { email, userId },
+          }));
+          showToast(`Akun Portal Klien (${email}) berhasil dibuat & dihubungkan!`);
+        }}
       />
     </div>
   );

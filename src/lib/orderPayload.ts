@@ -1,9 +1,19 @@
 import { ASSET_IMAGES, STUDIO_NAME } from '../data/seed';
 import { MUSIC_PRESETS } from './audio';
 import { normalizePhoneForWhatsApp, slugify } from './storage';
+import {
+  deriveOrderStatusFromPaymentStatus,
+  extractOrderAdminMetaFromCatatan,
+  hydrateOrderRecord,
+  mergeOrderAdminMetaIntoCatatan,
+  ORDER_META_MARKER,
+  stripOrderMetaFromCatatan,
+  type OrderAdminMeta,
+} from './orderMeta';
 import type { BankAccount, LoveStoryItem, MusicPresetId, PackageTier } from '../types';
 
 export interface OrderInvitationDraftData {
+  orderCode?: string;
   slug: string;
   themeId: string;
   temaPilihan: string;
@@ -64,13 +74,25 @@ export interface OrderInvitationDraftData {
 const JSON_MARKER = '---DATA_UNDANGAN_JSON---';
 export const DEMO_ORDERS_STORAGE_KEY = 'youthcreative_demo_orders_v1';
 
+export {
+  ORDER_META_MARKER,
+  stripOrderMetaFromCatatan,
+  extractOrderAdminMetaFromCatatan,
+  mergeOrderAdminMetaIntoCatatan,
+  hydrateOrderRecord,
+  deriveOrderStatusFromPaymentStatus,
+  type OrderAdminMeta,
+};
+
 export function createBlankOrderInvitationDraft(params: {
+  orderCode?: string;
   themeId?: string;
   temaPilihan?: string;
   packageTier?: PackageTier;
   paketPilihan?: string;
 }): OrderInvitationDraftData {
   return {
+    orderCode: params.orderCode,
     slug: '',
     themeId: params.themeId || 'sora-minimal',
     temaPilihan: params.temaPilihan || 'Sora Minimal',
@@ -148,6 +170,7 @@ export function buildReadableOrderSummary(
 
   const lines: string[] = [
     `[PESANAN LANGSUNG — DATA UNDANGAN LENGKAP]`,
+    draft.orderCode?.trim() ? `Kode Order: ${draft.orderCode.trim()}` : '',
     `Pemesan: ${namaPemesan} (${noWa})`,
     `Slug URL: /${cleanSlug}`,
     `Paket: ${draft.paketPilihan} | Tema: ${draft.temaPilihan}`,
@@ -238,7 +261,7 @@ export function parseOrderDraftFromCatatan(rawCatatan?: string | null): {
   summaryText: string;
   draft: OrderInvitationDraftData | null;
 } {
-  const raw = String(rawCatatan ?? '').trim();
+  const raw = stripOrderMetaFromCatatan(rawCatatan);
   if (!raw) return { summaryText: '', draft: null };
 
   const markerIdx = raw.indexOf(JSON_MARKER);

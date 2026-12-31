@@ -1,9 +1,9 @@
 import type { MockClientEvent, MockClientGuest, MockOrderPipelineItem } from '../data/mockData';
 import { INITIAL_CLIENT_EVENT } from '../data/mockData';
 import { SEED_DATABASE } from '../data/seed';
-import type { AttendanceStatus, Invitation, RsvpEntry } from '../types';
+import type { AttendanceStatus, Invitation, RsvpEntry, SiteContent } from '../types';
 import { resolveCatalogTheme } from '../components/themes/themeRegistry';
-import { normalizePackageTierToCanonical } from './packages';
+import { normalizePackageTierToCanonical, resolveSelectedPackageItem } from './packages';
 import { formatRupiah } from './storage';
 import {
   isProductionBuild,
@@ -16,6 +16,8 @@ import {
 
 import { runAdaptiveEventMutation, runAdaptiveEventSelect } from './supabaseSchema';
 import type { ClientThemePrefs } from './clientThemePrefs';
+import { escapePostgresLikePattern, extractOrderDisplayCode } from './orderCodes';
+import { hydrateOrderRecord, mergeOrderAdminMetaIntoCatatan } from './orderPayload';
 
 const PUBLIC_EVENT_COLUMNS =
   'id, slug, status, package_tier, package_name, theme_id, theme_name, couple_title, couple_names, groom_name, groom_nickname, bride_name, bride_nickname, wedding_date, event_date, wedding_time, venue_name, venue_address, maps_url, gallery_urls, qr_checkin_active, invitation_data, updated_at';
@@ -59,9 +61,26 @@ export interface SupabaseEventRow {
   payment_status?: string | null;
   payment_method?: string | null;
   order_code?: string | null;
-  invitation_data?: Partial<Invitation> | null;
+  invitation_data?: (Partial<Invitation> & {
+    previousSlug?: string;
+    clientEmail?: string;
+    ownerUserId?: string;
+    clientAccount?: { userId?: string; email?: string; updatedAt?: string };
+  }) | null;
   created_at?: string | null;
   updated_at?: string | null;
+}
+
+function getEventLinkedClientMeta(row: SupabaseEventRow): { userId: string; email: string } {
+  const extra =
+    row.invitation_data && typeof row.invitation_data === 'object' ? row.invitation_data : {};
+  const meta =
+    extra.clientAccount && typeof extra.clientAccount === 'object' ? extra.clientAccount : {};
+  const userId = String(row.owner_user_id || meta.userId || extra.ownerUserId || '').trim();
+  const email = String(row.client_email || meta.email || extra.clientEmail || '')
+    .trim()
+    .toLowerCase();
+  return { userId, email };
 }
 
 export interface SupabaseGuestRow {
@@ -92,7 +111,13 @@ export interface SupabaseProfileRow {
   email?: string | null;
 }
 
-function getPackagePriceByTier(pkg: string): number {
+function getPackagePriceByTier(pkg: string, sitePricing?: SiteContent['pricing']): number {
+  if (sitePricing) {
+    const resolved = resolveSelectedPackageItem(pkg, sitePricing);
+    if (resolved && resolved.finalPrice > 0) {
+      return resolved.finalPrice;
+    }
+  }
   const canonical = normalizePackageTierToCanonical(pkg);
   if (canonical === 'Sora') return 59000;
   if (canonical === 'Kintsugi') return 229000;
@@ -189,7 +214,7 @@ export function mapEventRowToClientEvent(row: SupabaseEventRow): MockClientEvent
     mapsUrl: row.maps_url || INITIAL_CLIENT_EVENT.mapsUrl,
     packageTier: pkg,
     themeName: row.theme_name || row.theme_id || INITIAL_CLIENT_EVENT.themeName,
-    clientEmail: row.client_email || '',
+    clientEmail: getEventLinkedClientMeta(row).email,
     clientPhone: row.client_phone || '',
     magicToken: row.access_token || '',
     tokenActive: Boolean(row.token_enabled),
@@ -236,6 +261,7 @@ export function mapEventRowToInvitation(
       ? extra.galleryPhotos
       : base.galleryPhotos;
 
+  const linkedClient = getEventLinkedClientMeta(row);
   return {
     ...base,
     ...extra,
@@ -244,6 +270,8 @@ export function mapEventRowToInvitation(
     themeId: matchedTheme.id,
     packageTier: pkg,
     isPublished: normalizePipelineStatus(row.status) === 'Live',
+    ...(linkedClient.email ? { clientEmail: linkedClient.email } : {}),
+    ...(linkedClient.userId ? { ownerUserId: linkedClient.userId } : {}),
     heroPhoto: extra.heroPhoto || photos[0] || base.heroPhoto,
     galleryPhotos: photos,
     groom: {
@@ -280,7 +308,8 @@ export function mapEventRowToInvitation(
 
 export function mapEventRowToPipelineOrder(
   row: SupabaseEventRow,
-  linkedOrder?: OrderItem | null
+  linkedOrder?: OrderItem | null,
+  sitePricing?: SiteContent['pricing']
 ): MockOrderPipelineItem {
   const pkg = normalizePackageTierToCanonical(
     row.package_tier ?? row.package_name ?? linkedOrder?.paket_pilihan
@@ -288,7 +317,7 @@ export function mapEventRowToPipelineOrder(
   const amount =
     typeof row.amount === 'number' && row.amount > 0
       ? row.amount
-      : getPackagePriceByTier(pkg);
+      : getPackagePriceByTier(linkedOrder?.paket_pilihan || pkg, sitePricing);
   const names = splitCoupleNames(row);
 
   const resolvedPaymentStatus = (() => {
@@ -302,14 +331,19 @@ export function mapEventRowToPipelineOrder(
     return 'Belum Bayar';
   })() as MockOrderPipelineItem['paymentStatus'];
 
+  const linkedClient = getEventLinkedClientMeta(row);
   return {
-    id: row.order_code || row.id,
+    id:
+      row.order_code ||
+      extractOrderDisplayCode(linkedOrder) ||
+      (typeof row.invitation_data?.orderCode === 'string' && row.invitation_data.orderCode) ||
+      row.id,
     eventId: row.id,
-    ownerUserId: row.owner_user_id || undefined,
+    ownerUserId: linkedClient.userId || undefined,
     clientName: linkedOrder?.nama_klien || names.coupleTitle,
     slug: row.slug,
     phone: row.client_phone || linkedOrder?.no_wa || '-',
-    email: row.client_email || '-',
+    email: linkedClient.email || '-',
     packageName: pkg,
     themeName: resolveCatalogTheme(
       row.theme_name || row.theme_id || linkedOrder?.tema_pilihan,
@@ -335,7 +369,7 @@ export function mapEventRowToPipelineOrder(
       : 'Baru saja',
     magicToken: row.access_token || '',
     tokenActive: Boolean(row.token_enabled),
-    clientAccountMode: row.owner_user_id ? 'email' : 'magic_link',
+    clientAccountMode: linkedClient.userId ? 'email' : 'magic_link',
   } as MockOrderPipelineItem & { eventId?: string; ownerUserId?: string };
 }
 
@@ -394,13 +428,49 @@ export async function fetchLivePublicEventBySlug(
   if (!isSupabaseConfigured || !supabase || !slug.trim()) return null;
   const sb = supabase;
 
-  const { data: eventRow, error } = await runAdaptiveEventSelect<unknown>(
+  const cleanSlug = slug.trim();
+  const exactRes = await runAdaptiveEventSelect<unknown>(
     PUBLIC_EVENT_COLUMNS,
     null,
-    (cols) => sb.from('events').select(cols).eq('slug', slug.trim()).eq('status', 'Live').maybeSingle()
+    (cols) => sb.from('events').select(cols).eq('slug', cleanSlug).eq('status', 'Live').maybeSingle()
   );
 
-  if (error || !eventRow) return null;
+  let eventRow: unknown = exactRes.data;
+  if (!eventRow) {
+    const normalized = cleanSlug.toLowerCase();
+    const ilikeRes = await runAdaptiveEventSelect<unknown[]>(
+      PUBLIC_EVENT_COLUMNS,
+      null,
+      (cols) =>
+        sb
+          .from('events')
+          .select(cols)
+          .ilike('slug', escapePostgresLikePattern(normalized))
+          .eq('status', 'Live')
+          .limit(2)
+    );
+    if (Array.isArray(ilikeRes.data) && ilikeRes.data.length > 0) {
+      eventRow = ilikeRes.data[0];
+    } else {
+      // Legacy fallback: check previousSlug stored inside invitation_data for Live events
+      const allLiveRes = await runAdaptiveEventSelect<unknown[]>(
+        PUBLIC_EVENT_COLUMNS,
+        null,
+        (cols) => sb.from('events').select(cols).eq('status', 'Live')
+      );
+      if (Array.isArray(allLiveRes.data)) {
+        eventRow =
+          allLiveRes.data.find((item) => {
+            const candidate = item as SupabaseEventRow;
+            const rowSlug = String(candidate?.slug || '').trim().toLowerCase();
+            const prevSlug = String(candidate?.invitation_data?.previousSlug || '').trim().toLowerCase();
+            return rowSlug === normalized || (Boolean(prevSlug) && prevSlug === normalized);
+          }) || null;
+      }
+    }
+  }
+
+  if (!eventRow) return null;
 
   const typedEvent = eventRow as unknown as SupabaseEventRow;
   const { data: guestRows } = await runAdaptiveEventSelect<unknown>(
@@ -623,6 +693,33 @@ export async function fetchClientEventForAuthUser(
     if (!emailRes.error && Array.isArray(emailRes.data) && emailRes.data.length > 0) {
       eventsData = emailRes.data;
       error = null;
+    }
+  }
+
+  if (!Array.isArray(eventsData) || eventsData.length === 0) {
+    const allRes = await runAdaptiveEventSelect<unknown>(
+      CLIENT_EVENT_COLUMNS,
+      'created_at',
+      (cols, orderCol) => {
+        let query = sb.from('events').select(cols).neq('slug', '_site_config_');
+        if (orderCol) {
+          query = query.order(orderCol, { ascending: false });
+        }
+        return query;
+      }
+    );
+    if (!allRes.error && Array.isArray(allRes.data)) {
+      const normalizedEmail = (cleanEmail || '').toLowerCase();
+      const matched = (allRes.data as unknown as SupabaseEventRow[]).filter((ev) => {
+        const linked = getEventLinkedClientMeta(ev);
+        if (linked.userId && linked.userId === userId) return true;
+        if (!linked.userId && normalizedEmail && linked.email === normalizedEmail) return true;
+        return false;
+      });
+      if (matched.length > 0) {
+        eventsData = matched;
+        error = null;
+      }
     }
   }
 
@@ -1180,10 +1277,13 @@ export async function fetchOwnerConsoleData(): Promise<{
   ]);
 
   const combinedErr = eventsRes.error?.message || (ordersRes as { error?: { message?: string } | null }).error?.message;
+  const rawOrders = Array.isArray(ordersRes.data)
+    ? (ordersRes.data as OrderItem[])
+    : (apiOrders ?? []);
 
   return {
     events: Array.isArray(eventsRes.data) ? (eventsRes.data as SupabaseEventRow[]) : [],
-    orders: Array.isArray(ordersRes.data) ? (ordersRes.data as OrderItem[]) : (apiOrders ?? []),
+    orders: rawOrders.map((row) => hydrateOrderRecord(row)),
     ...(combinedErr ? { error: combinedErr } : {}),
   };
 }
@@ -1296,60 +1396,260 @@ export async function clientLogoutViaApi(clientToken: string): Promise<void> {
   }
 }
 
+function isOrderConstraintOrTypeError(error?: { code?: string | null; message?: string | null } | null): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '');
+  return (
+    code === '23514' ||
+    code === '22P02' ||
+    code === '22001' ||
+    code === '42804' ||
+    /check constraint|invalid input value|value too long|cannot cast/i.test(msg)
+  );
+}
+
+export async function adaptiveClientUpdateOrderRow(
+  orderId: string,
+  patch: Partial<{
+    status: OrderItem['status'];
+    payment_status: OrderPaymentStatus;
+    payment_method: OrderPaymentMethod;
+    total_amount: number;
+    paid_amount: number;
+  }>
+): Promise<{ ok: boolean; order?: OrderItem; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+  }
+  const sb = supabase;
+  const cleanId = String(orderId || '').trim();
+  if (!cleanId) {
+    return { ok: false, error: 'ID pesanan tidak valid.' };
+  }
+
+  const { data: existingOrder, error: fetchErr } = await sb
+    .from('orders')
+    .select('id, catatan')
+    .eq('id', cleanId)
+    .maybeSingle();
+
+  if (fetchErr) {
+    return { ok: false, error: fetchErr.message || 'Gagal membaca data pesanan di Supabase.' };
+  }
+  if (!existingOrder) {
+    return {
+      ok: false,
+      error: 'Pesanan tidak ditemukan atau akses ditolak kebijakan RLS Supabase.',
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextCatatan = mergeOrderAdminMetaIntoCatatan(existingOrder.catatan as string | null, {
+    ...patch,
+    updated_at: nowIso,
+  });
+
+  let updateRes = await runAdaptiveEventMutation<unknown>({
+    initialPayload: { ...patch, catatan: nextCatatan, updated_at: nowIso },
+    requiredColumns: new Set(['catatan']),
+    executor: (payload) => sb.from('orders').update(payload).eq('id', cleanId).select(),
+  });
+
+  if (updateRes.error && isOrderConstraintOrTypeError(updateRes.error)) {
+    updateRes = await runAdaptiveEventMutation<unknown>({
+      initialPayload: { catatan: nextCatatan, updated_at: nowIso },
+      requiredColumns: new Set(['catatan']),
+      executor: (payload) => sb.from('orders').update(payload).eq('id', cleanId).select(),
+    });
+  }
+
+  if (updateRes.error) {
+    return {
+      ok: false,
+      error: updateRes.error.message || 'Gagal memperbarui data pesanan di Supabase.',
+    };
+  }
+
+  let updatedRow = Array.isArray(updateRes.data)
+    ? (updateRes.data[0] as OrderItem | undefined)
+    : (updateRes.data as OrderItem | null);
+
+  if (!updatedRow) {
+    const plainRes = await runAdaptiveEventMutation<unknown>({
+      initialPayload: { catatan: nextCatatan, updated_at: nowIso },
+      requiredColumns: new Set(['catatan']),
+      executor: (payload) => sb.from('orders').update(payload).eq('id', cleanId),
+    });
+    if (!plainRes.error) {
+      const { data: reRead } = await sb
+        .from('orders')
+        .select('*')
+        .eq('id', cleanId)
+        .maybeSingle();
+      if (reRead && String((reRead as OrderItem).catatan || '').includes(nowIso)) {
+        updatedRow = reRead as OrderItem;
+      }
+    }
+  }
+
+  if (!updatedRow) {
+    return {
+      ok: false,
+      error:
+        'Perubahan tidak tersimpan ke database karena kebijakan akses RLS menolak UPDATE pada tabel orders. Pastikan role akun Anda di tabel profiles adalah owner atau SUPABASE_SERVICE_ROLE_KEY aktif di server.',
+    };
+  }
+
+  return { ok: true, order: hydrateOrderRecord(updatedRow) };
+}
+
 export async function ownerUpdateOrderStatusRow(
   orderId: string,
   status: OrderItem['status']
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; order?: OrderItem; error?: string }> {
+  let apiErrorMsg = '';
   try {
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       headers: await getOptionalOwnerAuthHeaders(true),
       body: JSON.stringify({ status }),
     });
-    if (res.ok) {
-      const data = await res.json().catch(() => null);
-      if (data?.ok) return { ok: true };
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+      return { ok: true, order: data.order ? hydrateOrderRecord(data.order as OrderItem) : undefined };
     }
-  } catch {}
-
-  if (!isSupabaseConfigured || !supabase) {
-    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+    if (data?.error) apiErrorMsg = String(data.error);
+  } catch (err) {
+    apiErrorMsg = err instanceof Error ? err.message : '';
   }
 
-  const { error } = await supabase.from('orders').update({ status }).eq('id', orderId);
-  return error ? { ok: false, error: error.message } : { ok: true };
+  if (!isSupabaseConfigured || !supabase) {
+    return isProductionBuild
+      ? { ok: false, error: apiErrorMsg || SUPABASE_UNCONFIGURED_ERROR }
+      : { ok: true };
+  }
+
+  const fallbackRes = await adaptiveClientUpdateOrderRow(orderId, { status });
+  if (!fallbackRes.ok && apiErrorMsg && !fallbackRes.error) {
+    return { ok: false, error: apiErrorMsg };
+  }
+  return fallbackRes;
 }
 
 export async function ownerUpdateOrderPaymentRow(
   orderId: string,
   patch: Partial<{
+    status: OrderItem['status'];
     payment_status: OrderPaymentStatus;
     payment_method: OrderPaymentMethod;
+    total_amount: number;
+    paid_amount: number;
   }>
-): Promise<{ ok: boolean; error?: string; columnMissing?: boolean }> {
+): Promise<{ ok: boolean; order?: OrderItem; error?: string; columnMissing?: boolean }> {
+  let apiErrorMsg = '';
   try {
     const res = await fetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
       method: 'PATCH',
       headers: await getOptionalOwnerAuthHeaders(true),
       body: JSON.stringify(patch),
     });
-    if (res.ok) {
-      const data = await res.json().catch(() => null);
-      if (data?.ok) return { ok: true };
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok) {
+      return { ok: true, order: data.order ? hydrateOrderRecord(data.order as OrderItem) : undefined };
     }
-  } catch {}
+    if (data?.error) apiErrorMsg = String(data.error);
+  } catch (err) {
+    apiErrorMsg = err instanceof Error ? err.message : '';
+  }
 
   if (!isSupabaseConfigured || !supabase) {
-    return isProductionBuild ? { ok: false, error: SUPABASE_UNCONFIGURED_ERROR } : { ok: true };
+    return isProductionBuild
+      ? { ok: false, error: apiErrorMsg || SUPABASE_UNCONFIGURED_ERROR }
+      : { ok: true };
   }
 
-  const { error } = await supabase.from('orders').update(patch).eq('id', orderId);
-  if (error) {
-    const msg = error.message.toLowerCase();
-    if (msg.includes('column') && (msg.includes('payment_method') || msg.includes('payment_status'))) {
-      return { ok: true, columnMissing: true };
-    }
-    return { ok: false, error: error.message };
+  const fallbackRes = await adaptiveClientUpdateOrderRow(orderId, patch);
+  if (!fallbackRes.ok && apiErrorMsg && !fallbackRes.error) {
+    return { ok: false, error: apiErrorMsg };
   }
-  return { ok: true };
+  return fallbackRes;
 }
+
+export interface ProvisionClientAccountParams {
+  eventId?: string;
+  slug: string;
+  email: string;
+  password: string;
+  fullName?: string;
+  headers?: Record<string, string>;
+}
+
+export interface ProvisionClientAccountResult {
+  ok: boolean;
+  userId?: string;
+  email?: string;
+  eventId?: string;
+  slug?: string;
+  createdNewUser?: boolean;
+  updatedPassword?: boolean;
+  unconfigured?: boolean;
+  error?: string;
+}
+
+export async function provisionClientAccountViaApi(
+  params: ProvisionClientAccountParams
+): Promise<ProvisionClientAccountResult> {
+  try {
+    const authHeaders = params.headers ?? (await getOptionalOwnerAuthHeaders(true));
+    if (!authHeaders['Content-Type']) {
+      authHeaders['Content-Type'] = 'application/json';
+    }
+    const res = await fetch('/api/admin/client-account', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        eventId: params.eventId,
+        slug: params.slug,
+        email: params.email,
+        password: params.password,
+        fullName: params.fullName,
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      userId?: string;
+      email?: string;
+      eventId?: string;
+      slug?: string;
+      createdNewUser?: boolean;
+      updatedPassword?: boolean;
+      unconfigured?: boolean;
+      error?: string;
+    } | null;
+
+    if (!res.ok || !data?.ok) {
+      return {
+        ok: false,
+        unconfigured: Boolean(data?.unconfigured),
+        error: data?.error || 'Gagal membuat akun portal klien di server.',
+      };
+    }
+
+    return {
+      ok: true,
+      userId: data.userId,
+      email: data.email,
+      eventId: data.eventId,
+      slug: data.slug,
+      createdNewUser: Boolean(data.createdNewUser),
+      updatedPassword: Boolean(data.updatedPassword),
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Gagal menghubungi server untuk membuat akun portal klien.',
+    };
+  }
+}
+

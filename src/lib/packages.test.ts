@@ -5,8 +5,10 @@ import {
   applyPackageNormalPriceAndDiscount,
   resolvePackagePricing,
   resolvePackagesFromSiteContent,
+  resolveSelectedPackageItem,
   resolveThemePricing,
   togglePackagePromo,
+  updatePricingSlotPriceLabel,
   updatePricingSlotTitle,
 } from './packages';
 import type { SiteContent } from '../types';
@@ -141,3 +143,30 @@ test('applyPackageManualPromoPrice and togglePackagePromo preserve exact promo v
   assert.equal(promoBackOn.priceLabel, 'Rp 149.000');
   assert.equal(promoBackOn.normalPriceLabel, 'Rp 200.000');
 });
+
+test('resolveSelectedPackageItem matches exact package tier and nominal price across Sora, Dalkom, Kintsugi', () => {
+  const pricing = updatePricingSlotTitle(makeMinimalPricing(), 'kintsugi', 'Signature Gold ');
+  pricing.sora = applyPackageManualPromoPrice(pricing.sora, 99000, 49000);
+  pricing.kintsugi = applyPackageManualPromoPrice(pricing.kintsugi, 349000, 249000);
+
+  const soraItem = resolveSelectedPackageItem('Sora', pricing);
+  assert.equal(soraItem.slot, 'sora');
+  assert.equal(soraItem.name, 'Sora');
+  assert.equal(soraItem.finalPrice, 49000);
+
+  const kintsugiItem = resolveSelectedPackageItem('Signature Gold', pricing);
+  assert.equal(kintsugiItem.slot, 'kintsugi');
+  assert.equal(kintsugiItem.name, 'Signature Gold');
+  assert.equal(kintsugiItem.finalPrice, 249000);
+});
+
+test('updatePricingSlotPriceLabel keeps resolvePackagePricing synced after promo price edits', () => {
+  const pricing = makeMinimalPricing();
+  const baseWithPromo = applyPackageManualPromoPrice(pricing.dalkom, 179000, 119000);
+  const edited = updatePricingSlotPriceLabel(baseWithPromo, 'Rp 95.000');
+  const resolved = resolvePackagePricing(edited);
+  assert.equal(resolved.finalPrice, 95000);
+  assert.equal(resolved.priceLabel, 'Rp 95.000');
+  assert.equal(resolved.hasPromo, true);
+});
+
