@@ -11,6 +11,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
   Eye,
@@ -34,6 +35,7 @@ import {
   RotateCcw,
   Save,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -51,6 +53,16 @@ import {
 import { ANIMATION_LABEL_MAP, SEED_DATABASE } from '../data/seed';
 import { resolveInvitationFeatures } from '../lib/invitationFeatures';
 import { getDefaultThemeStationery } from '../lib/themeStationery';
+import {
+  applyThemeOverrideToTheme,
+  approveInvitationPendingDraft,
+  approveThemePendingDraft,
+  buildInvitationWithPendingDraft,
+  buildThemeWithPendingDraft,
+  discardInvitationPendingDraft,
+  discardThemePendingDraft,
+  formatDraftTimestamp,
+} from '../lib/studioDraftApproval';
 import type {
   BlockTransform,
   CanvasElementShape,
@@ -591,10 +603,23 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const [toastMessage, setToastMessage] = useState('');
   const [snapGuideX, setSnapGuideX] = useState(false);
   const [snapGuideY, setSnapGuideY] = useState(false);
+  const [approvalModalKind, setApprovalModalKind] = useState<
+    null | 'approve-publish' | 'discard-draft' | 'publish-hero'
+  >(null);
+  const [isPublishingApproval, setIsPublishingApproval] = useState(false);
 
-  const [draft, setDraft] = useState<ThemeTemplate>(() =>
-    firstTheme ? structuredClone(firstTheme) : makeFallbackTheme()
-  );
+  const [draft, setDraft] = useState<ThemeTemplate>(() => {
+    if (!firstTheme) return makeFallbackTheme();
+    if (firstTheme.hasPendingApproval && firstTheme.pendingDraft?.theme) {
+      return {
+        ...structuredClone(firstTheme.pendingDraft.theme),
+        id: firstTheme.id,
+        hasPendingApproval: true,
+        pendingDraft: structuredClone(firstTheme.pendingDraft),
+      };
+    }
+    return structuredClone(firstTheme);
+  });
   const [editorPreviewMode, setEditorPreviewMode] = useState<'live-theme' | 'canvas'>(() =>
     firstTheme && !firstTheme.id.startsWith('theme-scratch-')
       ? 'live-theme'
@@ -657,9 +682,19 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     null;
   const [selectedInvSlug, setSelectedInvSlug] = useState<string>(initialMatchedInv?.slug ?? '');
   const [originalInvSlug, setOriginalInvSlug] = useState<string | undefined>(initialMatchedInv?.slug);
-  const [invDraft, setInvDraft] = useState<Invitation | null>(() =>
-    initialMatchedInv ? structuredClone(initialMatchedInv) : null
-  );
+  const [invDraft, setInvDraft] = useState<Invitation | null>(() => {
+    if (!initialMatchedInv) return null;
+    if (initialMatchedInv.hasPendingApproval && initialMatchedInv.pendingDraft) {
+      return {
+        ...structuredClone(initialMatchedInv),
+        ...structuredClone(initialMatchedInv.pendingDraft.invitation),
+        id: initialMatchedInv.id,
+        hasPendingApproval: true,
+        pendingDraft: structuredClone(initialMatchedInv.pendingDraft),
+      };
+    }
+    return structuredClone(initialMatchedInv);
+  });
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -715,6 +750,17 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     return null;
   });
 
+  const isCatalogDemoSlug = useCallback(
+    (slug?: string) => {
+      const lower = String(slug ?? '').trim().toLowerCase();
+      if (!lower) return true;
+      const inSaved = savedInvitationsPool.some((inv) => inv.slug.toLowerCase() === lower);
+      const inOrders = orderDerivedInvitations.some((inv) => inv.slug.toLowerCase() === lower);
+      return !inSaved && !inOrders;
+    },
+    [savedInvitationsPool, orderDerivedInvitations]
+  );
+
   const syncInvitationBySlug = useCallback(
     (slug?: string) => {
       const lower = String(slug ?? '').trim().toLowerCase();
@@ -724,9 +770,31 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         null;
       setSelectedInvSlug(matched?.slug ?? '');
       setOriginalInvSlug(matched?.slug);
-      setInvDraft(matched ? structuredClone(matched) : null);
+      if (!matched) {
+        setInvDraft(null);
+        return;
+      }
+      // Load pending draft if available so admin continues editing unapproved work
+      if (matched.hasPendingApproval && matched.pendingDraft) {
+        const mergedInv: Invitation = {
+          ...structuredClone(matched),
+          ...structuredClone(matched.pendingDraft.invitation),
+          id: matched.id,
+          hasPendingApproval: true,
+          pendingDraft: structuredClone(matched.pendingDraft),
+        };
+        setInvDraft(mergedInv);
+        if (matched.pendingDraft.themeOverride) {
+          setDraft((prev) => applyThemeOverrideToTheme(prev, matched.pendingDraft!.themeOverride));
+        }
+      } else {
+        setInvDraft(structuredClone(matched));
+        if (matched.customThemeOverride && !isCatalogDemoSlug(matched.slug)) {
+          setDraft((prev) => applyThemeOverrideToTheme(prev, matched.customThemeOverride));
+        }
+      }
     },
-    [previewInvitations]
+    [previewInvitations, isCatalogDemoSlug]
   );
 
   const handleSelectTheme = useCallback((themeId: string, shouldSyncInv = true) => {
@@ -735,7 +803,16 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${target.id}|${target.updatedAt ?? ''}|${target.name}`;
     setSelectedThemeId(target.id);
-    setDraft(structuredClone(target));
+    const loadedTheme: ThemeTemplate =
+      target.hasPendingApproval && target.pendingDraft?.theme
+        ? {
+            ...structuredClone(target.pendingDraft.theme),
+            id: target.id,
+            hasPendingApproval: true,
+            pendingDraft: structuredClone(target.pendingDraft),
+          }
+        : structuredClone(target);
+    setDraft(loadedTheme);
     setEditorPreviewMode(
       !target.id.startsWith('theme-scratch-') ? 'live-theme' : 'canvas'
     );
@@ -753,7 +830,11 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     if (shouldSyncInv) {
       syncInvitationBySlug(target.sampleSlug);
     }
-    showToast(`Tema "${target.name}" dimuat ke Studio.`);
+    showToast(
+      target.hasPendingApproval
+        ? `Draft "${target.name}" dimuat (menunggu persetujuan).`
+        : `Tema "${target.name}" dimuat ke Studio.`
+    );
   }, [syncedThemes, syncInvitationBySlug, showToast]);
 
   const syncStudioWithOrder = useCallback(
@@ -798,11 +879,33 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         handleSelectTheme(matchedTheme.id, false);
       }
 
-      // 2. Load order's client invitation details into canvas & sidebar
+      // 2. Load order's client invitation details (preferring saved pending draft if any)
       const orderInv = convertOrderToInvitation(ord, syncedThemes);
-      setSelectedInvSlug(orderInv.slug);
-      setOriginalInvSlug(orderInv.slug);
-      setInvDraft(structuredClone(orderInv));
+      const savedExisting = savedInvitationsPool.find(
+        (s) => s.slug.toLowerCase() === orderInv.slug.toLowerCase()
+      );
+      if (savedExisting?.hasPendingApproval && savedExisting.pendingDraft) {
+        setSelectedInvSlug(savedExisting.slug);
+        setOriginalInvSlug(savedExisting.slug);
+        setInvDraft({
+          ...structuredClone(savedExisting),
+          ...structuredClone(savedExisting.pendingDraft.invitation),
+          id: savedExisting.id,
+          hasPendingApproval: true,
+          pendingDraft: structuredClone(savedExisting.pendingDraft),
+        });
+        if (savedExisting.pendingDraft.themeOverride) {
+          setDraft((prev) => applyThemeOverrideToTheme(prev, savedExisting.pendingDraft!.themeOverride));
+        }
+      } else {
+        const baseOrderInv = savedExisting ?? orderInv;
+        setSelectedInvSlug(baseOrderInv.slug);
+        setOriginalInvSlug(baseOrderInv.slug);
+        setInvDraft(structuredClone(baseOrderInv));
+        if (baseOrderInv.customThemeOverride) {
+          setDraft((prev) => applyThemeOverrideToTheme(prev, baseOrderInv.customThemeOverride));
+        }
+      }
 
       if (showToastNotif) {
         showToast(
@@ -810,12 +913,17 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         );
       }
     },
-    [syncedThemes, onSelectSyncedOrder, firstTheme?.sampleSlug, handleSelectTheme, syncInvitationBySlug, showToast]
+    [syncedThemes, savedInvitationsPool, onSelectSyncedOrder, firstTheme?.sampleSlug, handleSelectTheme, syncInvitationBySlug, showToast]
   );
 
+  const lastSyncedOrderIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (syncedOrder) {
+    const nextOrderId = syncedOrder?.id ? String(syncedOrder.id) : null;
+    if (nextOrderId && nextOrderId !== lastSyncedOrderIdRef.current) {
+      lastSyncedOrderIdRef.current = nextOrderId;
       syncStudioWithOrder(syncedOrder, false);
+    } else if (!nextOrderId) {
+      lastSyncedOrderIdRef.current = null;
     }
   }, [syncedOrder, syncStudioWithOrder]);
 
@@ -2266,6 +2374,42 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     showToast,
   ]);
 
+  const isEditingClientInvitation = Boolean(
+    invDraft && invDraft.slug.trim() && !isCatalogDemoSlug(invDraft.slug)
+  );
+  const currentLiveInvRecord = useMemo(() => {
+    if (!isEditingClientInvitation || !invDraft) return null;
+    const lookupSlug = (originalInvSlug || invDraft.slug).trim().toLowerCase();
+    return (
+      existingInvitations.find(
+        (i) => i.slug.toLowerCase() === lookupSlug || i.id === invDraft.id
+      ) ?? null
+    );
+  }, [isEditingClientInvitation, invDraft, originalInvSlug, existingInvitations]);
+  const currentLiveThemeRecord = useMemo(
+    () => syncedThemes.find((t) => t.id === draft.id) ?? null,
+    [syncedThemes, draft.id]
+  );
+  const currentPendingDraftTimestamp = isEditingClientInvitation
+    ? currentLiveInvRecord?.pendingDraft?.savedAt || invDraft?.pendingDraft?.savedAt || ''
+    : currentLiveThemeRecord?.pendingDraft?.savedAt || draft.pendingDraft?.savedAt || '';
+  const currentHasPendingApproval = Boolean(
+    isEditingClientInvitation
+      ? currentLiveInvRecord?.hasPendingApproval || invDraft?.hasPendingApproval
+      : currentLiveThemeRecord?.hasPendingApproval || draft.hasPendingApproval
+  );
+
+  const buildCleanThemeFromDraft = (): ThemeTemplate => ({
+    ...draft,
+    name: draft.name.trim(),
+    sampleSlug: invDraft?.slug.trim() || draft.sampleSlug,
+    priceBasic: Math.max(0, Number(draft.priceBasic) || 0),
+    priceExclusive: Math.max(0, Number(draft.priceExclusive) || 0),
+    swatches: [draft.palette.bg, draft.palette.accent, draft.palette.text],
+    updatedAt: new Date().toISOString(),
+  });
+
+  // Save changes strictly as a PENDING DRAFT — NEVER publishes immediately to public website!
   const handleSave = () => {
     if (!draft.name.trim()) {
       showToast('Nama tema wajib diisi.');
@@ -2273,65 +2417,217 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     }
     const nowIso = new Date().toISOString();
     const cleanSlug = invDraft?.slug.trim() || '';
-    const cleanInv =
-      invDraft && cleanSlug
-        ? { ...invDraft, slug: cleanSlug, updatedAt: nowIso }
-        : null;
     const cleanTheme: ThemeTemplate = {
-      ...draft,
-      name: draft.name.trim(),
-      sampleSlug: cleanInv?.slug || draft.sampleSlug,
-      priceBasic: Math.max(0, Number(draft.priceBasic) || 0),
-      priceExclusive: Math.max(0, Number(draft.priceExclusive) || 0),
-      swatches: [draft.palette.bg, draft.palette.accent, draft.palette.text],
+      ...buildCleanThemeFromDraft(),
       updatedAt: nowIso,
     };
+    const isClientSave = Boolean(invDraft && cleanSlug && !isCatalogDemoSlug(cleanSlug));
+    const cleanInv =
+      isClientSave && invDraft
+        ? { ...invDraft, slug: cleanSlug, updatedAt: nowIso }
+        : null;
+
     isDirtyRef.current = false;
-    lastSyncedThemeSigRef.current = `${cleanTheme.id}|${cleanTheme.updatedAt ?? ''}|${cleanTheme.name}`;
     void (async () => {
       try {
-        await onSaveTheme(cleanTheme);
-        setDraft(cleanTheme);
         if (cleanInv) {
-          await onSaveInvitation?.(cleanInv, originalInvSlug);
+          const existingLive =
+            existingInvitations.find(
+              (i) =>
+                i.slug.toLowerCase() === (originalInvSlug || cleanSlug).toLowerCase() ||
+                i.id === cleanInv.id
+            ) ?? null;
+          const pendingInv = buildInvitationWithPendingDraft({
+            liveBase: existingLive ?? cleanInv,
+            editedInvitation: cleanInv,
+            editedTheme: cleanTheme,
+            isBrandNewPublicRecord: !existingLive,
+            nowIso,
+          });
+          await onSaveInvitation?.(pendingInv, originalInvSlug);
           setSelectedInvSlug(cleanInv.slug);
           setOriginalInvSlug(cleanInv.slug);
-          setInvDraft(cleanInv);
+          setInvDraft({
+            ...cleanInv,
+            hasPendingApproval: true,
+            approvalStatus: 'pending',
+            pendingDraft: pendingInv.pendingDraft,
+          });
+          setDraft({
+            ...cleanTheme,
+            hasPendingApproval: true,
+            pendingDraft: undefined,
+          });
+          showToast(
+            `Draft /${cleanInv.slug} tersimpan! BELUM tayang ke website publik — menunggu persetujuan.`
+          );
+        } else {
+          const liveTheme =
+            syncedThemes.find((t) => t.id === cleanTheme.id) ?? cleanTheme;
+          const pendingTheme = buildThemeWithPendingDraft({
+            liveTheme,
+            editedTheme: cleanTheme,
+            nowIso,
+          });
+          lastSyncedThemeSigRef.current = `${pendingTheme.id}|${pendingTheme.updatedAt ?? ''}|${pendingTheme.name}`;
+          await onSaveTheme(pendingTheme);
+          setDraft({
+            ...cleanTheme,
+            hasPendingApproval: true,
+            pendingDraft: pendingTheme.pendingDraft,
+          });
+          showToast(
+            `Draft tema "${cleanTheme.name}" tersimpan! BELUM tayang ke website publik — menunggu persetujuan.`
+          );
         }
-        showToast(
-          cleanInv
-            ? `Tema "${cleanTheme.name}" & undangan /${cleanInv.slug} tersimpan ke database!`
-            : `Seluruh desain tema "${cleanTheme.name}" tersimpan ke database!`
-        );
       } catch (err) {
         isDirtyRef.current = true;
         showToast(
-          `Gagal menyimpan ke Supabase: ${err instanceof Error ? err.message : String(err)}`
+          `Gagal menyimpan draft: ${err instanceof Error ? err.message : String(err)}`
         );
       }
     })();
   };
 
-  const handlePublishToHero = () => {
+  // Explicit approval action: promotes draft changes live to the public website
+  const handleConfirmApproveAndPublish = () => {
     if (!draft.name.trim()) {
       showToast('Nama tema wajib diisi.');
       return;
     }
+    setIsPublishingApproval(true);
     const nowIso = new Date().toISOString();
     const cleanSlug = invDraft?.slug.trim() || '';
-    const cleanInv =
-      invDraft && cleanSlug
-        ? { ...invDraft, slug: cleanSlug, updatedAt: nowIso }
-        : null;
     const cleanTheme: ThemeTemplate = {
-      ...draft,
-      name: draft.name.trim(),
-      sampleSlug: cleanInv?.slug || draft.sampleSlug,
-      priceBasic: Math.max(0, Number(draft.priceBasic) || 0),
-      priceExclusive: Math.max(0, Number(draft.priceExclusive) || 0),
-      swatches: [draft.palette.bg, draft.palette.accent, draft.palette.text],
+      ...buildCleanThemeFromDraft(),
       updatedAt: nowIso,
     };
+    const isClientSave = Boolean(invDraft && cleanSlug && !isCatalogDemoSlug(cleanSlug));
+    const cleanInv =
+      isClientSave && invDraft
+        ? { ...invDraft, slug: cleanSlug, updatedAt: nowIso }
+        : null;
+
+    isDirtyRef.current = false;
+    void (async () => {
+      try {
+        if (cleanInv) {
+          const existingLive =
+            existingInvitations.find(
+              (i) =>
+                i.slug.toLowerCase() === (originalInvSlug || cleanSlug).toLowerCase() ||
+                i.id === cleanInv.id
+            ) ?? cleanInv;
+          const pendingFirst = buildInvitationWithPendingDraft({
+            liveBase: existingLive,
+            editedInvitation: cleanInv,
+            editedTheme: cleanTheme,
+            isBrandNewPublicRecord: !existingInvitations.some(
+              (i) => i.slug.toLowerCase() === cleanSlug.toLowerCase()
+            ),
+            nowIso,
+          });
+          const approvedInv = approveInvitationPendingDraft(pendingFirst, nowIso);
+          await onSaveInvitation?.(approvedInv, originalInvSlug);
+          setSelectedInvSlug(approvedInv.slug);
+          setOriginalInvSlug(approvedInv.slug);
+          setInvDraft(approvedInv);
+          setDraft({ ...cleanTheme, hasPendingApproval: false, pendingDraft: undefined });
+          setApprovalModalKind(null);
+          showToast(
+            `Disetujui! Undangan /${approvedInv.slug} sekarang tayang ke website publik.`
+          );
+        } else {
+          const liveTheme =
+            syncedThemes.find((t) => t.id === cleanTheme.id) ?? cleanTheme;
+          const pendingFirst = buildThemeWithPendingDraft({
+            liveTheme,
+            editedTheme: cleanTheme,
+            nowIso,
+          });
+          const approvedTheme = approveThemePendingDraft(pendingFirst, nowIso);
+          lastSyncedThemeSigRef.current = `${approvedTheme.id}|${approvedTheme.updatedAt ?? ''}|${approvedTheme.name}`;
+          await onSaveTheme(approvedTheme);
+          setDraft(approvedTheme);
+          setApprovalModalKind(null);
+          showToast(
+            `Disetujui! Tema "${approvedTheme.name}" sekarang tayang ke website publik.`
+          );
+        }
+      } catch (err) {
+        isDirtyRef.current = true;
+        showToast(
+          `Gagal menayangkan perubahan: ${err instanceof Error ? err.message : String(err)}`
+        );
+      } finally {
+        setIsPublishingApproval(false);
+      }
+    })();
+  };
+
+  // Discards saved pending draft and reverts Studio editor to the live approved version
+  const handleConfirmDiscardDraft = () => {
+    setIsPublishingApproval(true);
+    const nowIso = new Date().toISOString();
+    isDirtyRef.current = false;
+    void (async () => {
+      try {
+        if (isEditingClientInvitation && currentLiveInvRecord) {
+          const revertedInv = discardInvitationPendingDraft(currentLiveInvRecord, nowIso);
+          await onSaveInvitation?.(revertedInv, originalInvSlug);
+          setInvDraft(structuredClone(revertedInv));
+          const baseTheme = syncedThemes.find((t) => t.id === revertedInv.themeId) ?? draft;
+          setDraft(
+            revertedInv.customThemeOverride
+              ? applyThemeOverrideToTheme(baseTheme, revertedInv.customThemeOverride)
+              : structuredClone(baseTheme)
+          );
+          setApprovalModalKind(null);
+          showToast(`Draft /${revertedInv.slug} dibatalkan. Kembali ke versi publik.`);
+        } else if (currentLiveThemeRecord) {
+          const revertedTheme = discardThemePendingDraft(currentLiveThemeRecord, nowIso);
+          lastSyncedThemeSigRef.current = `${revertedTheme.id}|${revertedTheme.updatedAt ?? ''}|${revertedTheme.name}`;
+          await onSaveTheme(revertedTheme);
+          setDraft(structuredClone(revertedTheme));
+          setApprovalModalKind(null);
+          showToast(`Draft tema "${revertedTheme.name}" dibatalkan. Kembali ke versi publik.`);
+        } else {
+          setApprovalModalKind(null);
+        }
+      } catch (err) {
+        showToast(
+          `Gagal membatalkan draft: ${err instanceof Error ? err.message : String(err)}`
+        );
+      } finally {
+        setIsPublishingApproval(false);
+      }
+    })();
+  };
+
+  const handlePublishToHero = () => {
+    setApprovalModalKind('publish-hero');
+  };
+
+  const handleConfirmPublishToHero = () => {
+    if (!draft.name.trim()) {
+      showToast('Nama tema wajib diisi.');
+      return;
+    }
+    setIsPublishingApproval(true);
+    const nowIso = new Date().toISOString();
+    const cleanSlug = invDraft?.slug.trim() || '';
+    const cleanTheme: ThemeTemplate = {
+      ...buildCleanThemeFromDraft(),
+      hasPendingApproval: false,
+      pendingDraft: undefined,
+      approvedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const isClientSave = Boolean(invDraft && cleanSlug && !isCatalogDemoSlug(cleanSlug));
+    const cleanInv =
+      isClientSave && invDraft
+        ? { ...invDraft, slug: cleanSlug, isPublished: true, hasPendingApproval: false, approvalStatus: 'approved' as const, approvedAt: nowIso, updatedAt: nowIso }
+        : null;
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${cleanTheme.id}|${cleanTheme.updatedAt ?? ''}|${cleanTheme.name}`;
     void (async () => {
@@ -2344,11 +2640,14 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         }
         setDraft(cleanTheme);
         await onSetAsHeroMockup?.(cleanTheme);
-        showToast(`Desain "${cleanTheme.name}" langsung ditampilkan di Hero utama!`);
+        setApprovalModalKind(null);
+        showToast(`Disetujui! Desain "${cleanTheme.name}" sekarang tampil di Hero utama.`);
       } catch (err) {
         showToast(
           `Gagal memublikasikan Hero ke Supabase: ${err instanceof Error ? err.message : String(err)}`
         );
+      } finally {
+        setIsPublishingApproval(false);
       }
     })();
   };
@@ -2356,7 +2655,13 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const handleCreateFromScratch = (newTheme: ThemeTemplate, newInvitation: Invitation) => {
     const nowIso = new Date().toISOString();
     const stampedTheme: ThemeTemplate = { ...newTheme, updatedAt: newTheme.updatedAt || nowIso };
-    const stampedInv: Invitation = { ...newInvitation, updatedAt: newInvitation.updatedAt || nowIso };
+    const draftInv = buildInvitationWithPendingDraft({
+      liveBase: { ...newInvitation, isPublished: false, updatedAt: newInvitation.updatedAt || nowIso },
+      editedInvitation: { ...newInvitation, isPublished: false, updatedAt: newInvitation.updatedAt || nowIso },
+      editedTheme: stampedTheme,
+      isBrandNewPublicRecord: true,
+      nowIso,
+    });
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${stampedTheme.id}|${stampedTheme.updatedAt ?? ''}|${stampedTheme.name}`;
     setSelectedThemeId(stampedTheme.id);
@@ -2365,9 +2670,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     setHistoryPast([]);
     setHistoryFuture([]);
     setSelectedElementId('');
-    setSelectedInvSlug(stampedInv.slug);
-    setOriginalInvSlug(stampedInv.slug);
-    setInvDraft(structuredClone(stampedInv));
+    setSelectedInvSlug(draftInv.slug);
+    setOriginalInvSlug(draftInv.slug);
+    setInvDraft(structuredClone({ ...newInvitation, isPublished: false, hasPendingApproval: true, approvalStatus: 'pending', pendingDraft: draftInv.pendingDraft }));
     setActiveSectionId('cover');
     setActiveCustomPageId('');
     setShowAddPageMenu(false);
@@ -2379,13 +2684,13 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     void (async () => {
       try {
         await onSaveTheme(stampedTheme);
-        await onSaveInvitation?.(stampedInv);
+        await onSaveInvitation?.(draftInv);
         showToast(
-          `Undangan "${stampedInv.groom.nickname} & ${stampedInv.bride.nickname}" dibuat dan disimpan!`
+          `Draft undangan "${draftInv.groom.nickname} & ${draftInv.bride.nickname}" tersimpan (belum tayang ke publik — menunggu persetujuan).`
         );
       } catch (err) {
         showToast(
-          `Gagal menyimpan ke Supabase: ${err instanceof Error ? err.message : String(err)}`
+          `Gagal menyimpan draft: ${err instanceof Error ? err.message : String(err)}`
         );
       }
     })();
@@ -2688,11 +2993,24 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
           <button
             type="button"
             onClick={handleSave}
+            title="Simpan sebagai draft privat — belum tayang ke website publik sebelum disetujui"
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#00c4cc] hover:bg-[#00d6df] text-[#0e1318] text-xs font-bold cursor-pointer whitespace-nowrap shadow-sm"
           >
             <Save className="w-3.5 h-3.5" />
-            Simpan
+            Simpan Draft
           </button>
+
+          {currentHasPendingApproval && (
+            <button
+              type="button"
+              onClick={() => setApprovalModalKind('approve-publish')}
+              title="Setujui draft dan tayangkan ke website publik"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#052e16] text-xs font-bold cursor-pointer whitespace-nowrap shadow-sm"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Setujui &amp; Tayangkan</span>
+            </button>
+          )}
 
           {studioMode === 'advanced' && onNavigateHome && (
             <button
@@ -2727,6 +3045,46 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
           >
             Lepas Sinkron
           </button>
+        </div>
+      )}
+
+      {/* Pending Approval Status Bar */}
+      {currentHasPendingApproval && (
+        <div className="bg-[#2a2112] border-b border-amber-500/40 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">
+              <strong className="text-amber-300">Menunggu Persetujuan:</strong>{' '}
+              Draft {currentPendingDraftTimestamp ? `(${formatDraftTimestamp(currentPendingDraftTimestamp)}) ` : ''}
+              belum tayang ke website publik.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={`/${encodeURIComponent(isEditingClientInvitation && invDraft ? invDraft.slug : draft.sampleSlug)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/15 text-[11px] text-amber-100 cursor-pointer"
+            >
+              <ExternalLink className="w-3 h-3" />
+              Versi Publik
+            </a>
+            <button
+              type="button"
+              onClick={() => setApprovalModalKind('discard-draft')}
+              className="px-2.5 py-1 rounded-md bg-red-500/15 hover:bg-red-500/25 border border-red-400/30 text-[11px] font-medium text-red-200 cursor-pointer"
+            >
+              Batalkan Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => setApprovalModalKind('approve-publish')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-[11px] font-bold text-[#052e16] cursor-pointer"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              Setujui &amp; Tayangkan
+            </button>
+          </div>
         </div>
       )}
 
@@ -9649,6 +10007,136 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
           onClose={() => setShowCreateModal(false)}
           onCreate={handleCreateFromScratch}
         />
+      )}
+
+      {/* Confirmation Modal for Approving / Publishing / Discarding Draft */}
+      {approvalModalKind && (
+        <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#181b20] border border-[#353b44] shadow-2xl p-5 space-y-4 text-white">
+            {approvalModalKind === 'approve-publish' && (
+              <>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-white">
+                      Setujui &amp; Tayangkan ke Publik?
+                    </h3>
+                    <p className="text-xs text-[#b6bcc4] leading-relaxed">
+                      {isEditingClientInvitation && invDraft ? (
+                        <>
+                          Perubahan draft untuk undangan{' '}
+                          <strong className="text-white">
+                            {invDraft.groom.nickname} &amp; {invDraft.bride.nickname} (/{invDraft.slug})
+                          </strong>{' '}
+                          akan langsung tampil di website publik. Tema katalog dan undangan klien lain tetap aman tidak berubah.
+                        </>
+                      ) : (
+                        <>
+                          Perubahan draft tema{' '}
+                          <strong className="text-white">{draft.name}</strong> akan langsung tampil di katalog website publik.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2b3038]">
+                  <button
+                    type="button"
+                    disabled={isPublishingApproval}
+                    onClick={() => setApprovalModalKind(null)}
+                    className="px-3.5 py-2 rounded-lg bg-[#252a32] hover:bg-[#313844] text-xs font-medium text-[#d4d9e0] cursor-pointer disabled:opacity-50"
+                  >
+                    Belum, Tetap Draft
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPublishingApproval}
+                    onClick={handleConfirmApproveAndPublish}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#052e16] text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    {isPublishingApproval ? 'Menayangkan...' : 'Ya, Setujui & Tayangkan'}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {approvalModalKind === 'discard-draft' && (
+              <>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-400/35 flex items-center justify-center shrink-0">
+                    <RotateCcw className="w-5 h-5 text-red-400" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-white">
+                      Batalkan Draft yang Belum Disetujui?
+                    </h3>
+                    <p className="text-xs text-[#b6bcc4] leading-relaxed">
+                      Semua perubahan draft yang belum ditayangkan akan dihapus dan Studio akan kembali menampilkan versi publik saat ini.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2b3038]">
+                  <button
+                    type="button"
+                    disabled={isPublishingApproval}
+                    onClick={() => setApprovalModalKind(null)}
+                    className="px-3.5 py-2 rounded-lg bg-[#252a32] hover:bg-[#313844] text-xs font-medium text-[#d4d9e0] cursor-pointer disabled:opacity-50"
+                  >
+                    Kembali
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPublishingApproval}
+                    onClick={handleConfirmDiscardDraft}
+                    className="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-400 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {isPublishingApproval ? 'Membatalkan...' : 'Ya, Batalkan Draft'}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {approvalModalKind === 'publish-hero' && (
+              <>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#00c4cc]/15 border border-[#00c4cc]/35 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-5 h-5 text-[#00c4cc]" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-base font-bold text-white">
+                      Tampilkan di Hero Beranda Publik?
+                    </h3>
+                    <p className="text-xs text-[#b6bcc4] leading-relaxed">
+                      Desain <strong className="text-white">{draft.name}</strong> akan disetujui dan langsung ditampilkan pada bagian utama halaman depan website publik.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2b3038]">
+                  <button
+                    type="button"
+                    disabled={isPublishingApproval}
+                    onClick={() => setApprovalModalKind(null)}
+                    className="px-3.5 py-2 rounded-lg bg-[#252a32] hover:bg-[#313844] text-xs font-medium text-[#d4d9e0] cursor-pointer disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPublishingApproval}
+                    onClick={handleConfirmPublishToHero}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00c4cc] hover:bg-[#00d6df] text-[#0e1318] text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    {isPublishingApproval ? 'Menayangkan...' : 'Ya, Tayangkan di Hero'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

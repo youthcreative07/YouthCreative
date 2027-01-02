@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  Clock,
   Copy,
   Database,
   Download,
@@ -57,6 +58,11 @@ import {
   validateImportedDatabase,
 } from '../lib/storage';
 import { resolvePackageSlot } from '../lib/packages';
+import {
+  approveInvitationPendingDraft,
+  discardInvitationPendingDraft,
+  formatDraftTimestamp,
+} from '../lib/studioDraftApproval';
 import type {
   AppDatabase,
   BankAccount,
@@ -1622,7 +1628,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   <p className="font-medium text-[#0F1B3D]">
                                     {inv.groom.nickname} &amp; {inv.bride.nickname}
                                   </p>
-                                  <p className="font-mono-data text-xs text-[#52607D]">/{inv.slug}</p>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                    <p className="font-mono-data text-xs text-[#52607D]">/{inv.slug}</p>
+                                    {inv.hasPendingApproval ? (
+                                      <span
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-300"
+                                        title={
+                                          inv.pendingDraft?.savedAt
+                                            ? `Draft tersimpan ${formatDraftTimestamp(inv.pendingDraft.savedAt)} — belum tayang ke publik`
+                                            : 'Ada draft perubahan yang belum tayang ke publik'
+                                        }
+                                      >
+                                        <Clock className="w-2.5 h-2.5" />
+                                        Menunggu Persetujuan
+                                      </span>
+                                    ) : !inv.isPublished ? (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-300">
+                                        Draft
+                                      </span>
+                                    ) : null}
+                                  </div>
                                 </td>
                                 <td className="py-3.5 px-5 text-xs text-[#52607D]">
                                   {theme?.name ?? inv.themeId}
@@ -1637,6 +1662,58 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 </td>
                                 <td className="py-3.5 px-5">
                                   <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                    {inv.hasPendingApproval && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void (async () => {
+                                              try {
+                                                const approved = approveInvitationPendingDraft(inv);
+                                                await onSaveInvitation(approved, inv.slug);
+                                                showToast(
+                                                  `Disetujui! Undangan /${inv.slug} sekarang tayang ke website publik.`
+                                                );
+                                              } catch (err) {
+                                                showToast(
+                                                  `Gagal menyetujui draft: ${err instanceof Error ? err.message : String(err)}`,
+                                                  'error'
+                                                );
+                                              }
+                                            })();
+                                          }}
+                                          className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                                          title="Setujui perubahan draft dan tayangkan ke website publik"
+                                        >
+                                          <ShieldCheck className="w-3.5 h-3.5" />
+                                          Setujui
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void (async () => {
+                                              try {
+                                                const reverted = discardInvitationPendingDraft(inv);
+                                                await onSaveInvitation(reverted, inv.slug);
+                                                showToast(
+                                                  `Draft /${inv.slug} dibatalkan. Versi publik tetap aman.`
+                                                );
+                                              } catch (err) {
+                                                showToast(
+                                                  `Gagal membatalkan draft: ${err instanceof Error ? err.message : String(err)}`,
+                                                  'error'
+                                                );
+                                              }
+                                            })();
+                                          }}
+                                          className="h-8 inline-flex items-center gap-1 px-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium cursor-pointer whitespace-nowrap"
+                                          title="Batalkan draft yang belum disetujui"
+                                        >
+                                          <RotateCcw className="w-3 h-3" />
+                                          Tolak Draft
+                                        </button>
+                                      </>
+                                    )}
                                     <button
                                       type="button"
                                       onClick={() => onNavigateInvitation(inv.slug)}

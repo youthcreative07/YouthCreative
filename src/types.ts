@@ -429,7 +429,40 @@ export interface ThemeTemplate {
   adatRegion?: AdatRegionKey;
   regionLabel?: string;
   customDesign?: ThemeCustomDesign;
+  hasPendingApproval?: boolean;
+  pendingDraft?: ThemePendingDraft;
+  approvedAt?: string;
   updatedAt?: string;
+}
+
+export interface ThemeOverrideSnapshot {
+  name?: string;
+  category?: ThemeCategory;
+  palette?: ThemePalette;
+  swatches?: string[];
+  typographyStyle?: ThemeTemplate['typographyStyle'];
+  animationPreset?: ThemeAnimationPreset;
+  motionLevel?: ThemeMotionLevel;
+  coverVariant?: ThemeCoverVariant;
+  ornamentStyle?: ThemeOrnamentStyle;
+  patternStyle?: ThemePatternStyle;
+  layoutArchetype?: ThemeLayoutArchetype;
+  customDesign?: ThemeCustomDesign;
+}
+
+export interface ThemePendingDraft {
+  savedAt: string;
+  note?: string;
+  theme: Omit<ThemeTemplate, 'pendingDraft' | 'hasPendingApproval' | 'approvedAt'>;
+}
+
+export interface InvitationPendingDraft {
+  savedAt: string;
+  note?: string;
+  invitation: Partial<
+    Omit<Invitation, 'pendingDraft' | 'hasPendingApproval' | 'approvalStatus' | 'approvedAt'>
+  >;
+  themeOverride?: ThemeOverrideSnapshot;
 }
 
 export interface CouplePerson {
@@ -589,6 +622,11 @@ export interface Invitation {
     title: string;
     customUrl?: string;
   };
+  customThemeOverride?: ThemeOverrideSnapshot;
+  hasPendingApproval?: boolean;
+  pendingDraft?: InvitationPendingDraft;
+  approvalStatus?: 'draft' | 'pending' | 'approved';
+  approvedAt?: string;
   updatedAt: string;
 }
 

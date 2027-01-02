@@ -68,6 +68,7 @@ import {
 import { resolvePackageSlot, resolveThemePricing, syncThemesPricingWithPackages } from './lib/packages';
 import { createInitialDatabase, formatRupiah, mergeSiteContent, resetDatabase } from './lib/storage';
 import { resolveCatalogTheme, syncThemesWithCore } from './components/themes/themeRegistry';
+import { applyThemeOverrideToTheme } from './lib/studioDraftApproval';
 import type { AppDatabase, Invitation, RsvpEntry, RsvpReply, SiteContent, ThemeTemplate } from './types';
 
 function upsertMetaTag(attr: 'name' | 'property', key: string, content: string): void {
@@ -1448,8 +1449,41 @@ export default function App() {
     );
   }
 
-  const theme =
+  if (!invitation.isPublished && !demoFallbackInvitation && !adminSession) {
+    return (
+      <div className="min-h-screen yc-hero-ambient text-[#0F1B3D] flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <div className="w-12 h-12 rounded-full bg-[#FFF7ED] border border-[#FDBA74] flex items-center justify-center">
+          <Lock className="w-5 h-5 text-[#C2410C]" />
+        </div>
+        <div className="space-y-2 max-w-md">
+          <p className="text-[11px] font-mono-data uppercase tracking-[0.2em] text-[#C2410C] font-semibold">
+            Menunggu Persetujuan
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-medium text-[#0F1B3D]">
+            Undangan Belum Ditayangkan
+          </h1>
+          <p className="text-sm text-[#52607D] leading-relaxed">
+            Undangan ini masih dalam tahap draft dan belum disetujui untuk tayang ke publik.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl yc-brand-btn text-sm font-medium cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Kembali ke Beranda
+        </button>
+      </div>
+    );
+  }
+
+  const baseTheme =
     resolveCatalogTheme(invitation.themeId, db.themes, invitation.packageTier) ?? db.themes[0] ?? null;
+  // Public visitors ONLY see approved live theme & customThemeOverride (never pendingDraft)
+  const theme = baseTheme
+    ? applyThemeOverrideToTheme(baseTheme, invitation.customThemeOverride)
+    : null;
 
   if (!theme) {
     return (
