@@ -13,6 +13,7 @@ import texSoraCloud from '../../assets/images/tex_sora_cloud_1798542349922.jpg';
 import { formatIndonesianDate } from '../../lib/storage';
 import { ResilientImage } from '../ResilientImage';
 import {
+  resolveThemeVisuals,
   ThemeFloatingDock,
   ThemeRsvpSection,
   useInvitationEngine,
@@ -55,15 +56,27 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#F2F6FC';
-  const surface = '#FFFFFF';
-  const alt = '#E6EFFB';
-  const text = '#16263F';
-  const muted = '#445978';
-  const accent = theme.customDesign?.accentColor || '#2E5390';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#F2F6FC',
+    surface: '#FFFFFF',
+    alt: '#E6EFFB',
+    text: '#16263F',
+    muted: '#445978',
+    accent: '#2E5390',
+    accentInk: '#FFFFFF',
+    border: '#C9DAF0',
+  });
   const pastelBlue = '#8FB2E4';
-  const accentInk = '#FFFFFF';
-  const border = '#C9DAF0';
   const initials = `${(invitation.groom.nickname[0] || 'S').toUpperCase()}&${(invitation.bride.nickname[0] || 'C').toUpperCase()}`;
 
   const eventsList = [
@@ -81,7 +94,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontFamily,
       }}
     >
       {/* Bespoke Silk Organza & Pastel Sky Cloud Backdrop */}
@@ -276,7 +289,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 1. Fresh Cloud Layered Glass Hero */}
         <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-hero" className="space-y-6">
             <Theme3DTiltCard accent={pastelBlue} maxTilt={8} className="rounded-3xl">
               <EditorialPhotoStack
                 src={invitation.heroPhoto}
@@ -335,7 +348,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 2. Couple Frosted Glass Cards */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-couple" className="space-y-6">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                 The Couple
@@ -429,6 +442,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showCountdown && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <ContrastStatementBand
+              id="inv-sec-countdown"
               bgGradient="linear-gradient(150deg, #1B3359 0%, #132542 58%, #0E1B31 100%)"
               borderColor="rgba(160,196,245,0.46)"
               glowColor="rgba(143,178,228,0.34)"
@@ -513,7 +527,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 4. Events & Location Maps */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-5">
+          <section id="inv-sec-events" className="space-y-5">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                 Jadwal &amp; Lokasi
@@ -593,7 +607,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 5. Framed Glass Gallery */}
         {feat.showGallery && basicPhotos.length > 0 && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gallery" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                   Momen Bahagia
@@ -643,7 +657,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 6. Digital Envelope — Sapphire Metallic Privilege Cards */}
         {feat.showDigitalEnvelope && invitation.bankAccounts.length > 0 && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gift" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                   Wedding Gift
@@ -700,6 +714,7 @@ export const SoraCloudTheme: React.FC<ThemeComponentProps> = (props) => {
         </Theme3DReveal>
 
         <LayeredStationeryCard
+          id="inv-sec-footer"
           variant="cloud-glass"
           innerFrame
           radiusClass="rounded-3xl"

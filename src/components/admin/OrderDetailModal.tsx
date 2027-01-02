@@ -4,10 +4,12 @@ import {
   Check,
   Clock,
   CreditCard,
+  FileDown,
   FileText,
   Loader2,
   MessageCircle,
   Package,
+  Palette,
   PlusCircle,
   Sparkles,
   User,
@@ -35,6 +37,9 @@ interface OrderDetailModalProps {
   onUpdatePaymentMethod?: (id: string, paymentMethod: OrderPaymentMethod) => void;
   onUpdatePaymentAmounts?: (id: string, amounts: { total_amount?: number; paid_amount?: number }) => void;
   getWhatsAppUrl: (order: OrderItem) => string;
+  onDownloadReceipt?: (order: OrderItem) => void;
+  onCustomInvitation?: (order: OrderItem) => void;
+  onOpenStudioWithOrder?: (order: OrderItem) => void;
   onUseForNewInvitation?: (order: OrderItem, draft: OrderInvitationDraftData) => void;
   onOpenClientAccount?: (order: OrderItem, slug?: string) => void;
   hasMatchedInvitation?: boolean;
@@ -64,6 +69,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   onUpdatePaymentMethod,
   onUpdatePaymentAmounts,
   getWhatsAppUrl,
+  onDownloadReceipt,
+  onCustomInvitation,
+  onOpenStudioWithOrder,
   onUseForNewInvitation,
   onOpenClientAccount,
   hasMatchedInvitation = false,
@@ -321,14 +329,27 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           >
             Tutup
           </button>
-          {draft && onUseForNewInvitation && (
+          {onCustomInvitation && (
             <button
               type="button"
-              onClick={() => onUseForNewInvitation(order, draft)}
+              onClick={() => onCustomInvitation(order)}
               className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 rounded-xl yc-brand-btn hover:opacity-95 text-white text-xs font-semibold transition-colors cursor-pointer shadow-sm"
             >
-              <PlusCircle className="w-3.5 h-3.5" />
-              Isi Form Tambah Undangan
+              <Sparkles className="w-3.5 h-3.5" />
+              Custom / Buat Undangan Sesuai Tema
+            </button>
+          )}
+          {onOpenStudioWithOrder && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenStudioWithOrder(order);
+              }}
+              className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 rounded-xl border border-[#00c4cc]/50 bg-[#00c4cc]/15 hover:bg-[#00c4cc]/25 text-[#006e74] text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+            >
+              <Palette className="w-3.5 h-3.5 text-[#008f97]" />
+              Desain di Studio Desain
             </button>
           )}
           {hasMatchedInvitation && onOpenClientAccount && (
@@ -339,6 +360,16 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
             >
               <UserPlus className="w-3.5 h-3.5 text-[#2352C4]" />
               Buat / Kelola Akun Klien
+            </button>
+          )}
+          {(order.payment_status || '').toLowerCase() === 'lunas' && onDownloadReceipt && (
+            <button
+              type="button"
+              onClick={() => onDownloadReceipt(order)}
+              className="w-full sm:w-auto h-9 inline-flex items-center justify-center gap-2 px-4 rounded-xl border border-[#2352C4]/35 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#2352C4]" />
+              Unduh Kwitansi PDF
             </button>
           )}
           <a

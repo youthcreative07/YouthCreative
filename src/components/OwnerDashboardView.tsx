@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileDown,
   KeyRound,
   Layers,
   Loader2,
@@ -51,6 +52,7 @@ import {
 } from '../lib/packages';
 import { extractOrderDisplayCode, extractSlugFromOrderCatatan } from '../lib/orderCodes';
 import { deriveOrderStatusFromPaymentStatus } from '../lib/orderMeta';
+import { buildReceiptFromOrderItem, downloadPaymentReceiptPdf } from '../lib/receiptPdf';
 import { formatRupiah } from '../lib/storage';
 import {
   allowMockFallback,
@@ -579,6 +581,49 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
       );
     }
     showToast(`Metode pembayaran order diperbarui menjadi "${newPaymentMethod}".`);
+  };
+
+  const handleDownloadPipelineReceipt = async (order: MockOrderPipelineItem) => {
+    try {
+      const filename = await downloadPaymentReceiptPdf({
+        orderCode: order.id,
+        clientName: order.clientName,
+        clientPhone: order.phone !== '-' ? order.phone : undefined,
+        slug: order.slug,
+        packageName: order.packageName,
+        themeName: order.themeName,
+        eventDate: order.eventDate,
+        orderDate: order.createdAt,
+        paidDate: new Date().toISOString(),
+        paymentMethod: order.paymentMethod || 'Transfer / Digital Payment',
+        paymentStatus: order.paymentStatus,
+        orderStatus: order.status,
+        totalAmount: order.amount || 0,
+        paidAmount: order.paymentStatus === 'Lunas' ? order.amount || 0 : 0,
+        studioName: siteContent?.studioName || STUDIO_NAME,
+        studioWhatsapp: siteContent?.whatsappNumber,
+        studioWebsite: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      showToast(`Kwitansi PDF berhasil diunduh (${filename}).`);
+    } catch (err) {
+      console.error('Failed to generate pipeline receipt PDF:', err);
+      showToast('Gagal membuat file PDF kwitansi. Silakan coba lagi.');
+    }
+  };
+
+  const handleDownloadRawOrderReceipt = async (ord: OrderItem) => {
+    try {
+      const payload = buildReceiptFromOrderItem(ord, {
+        studioName: siteContent?.studioName || STUDIO_NAME,
+        studioWhatsapp: siteContent?.whatsappNumber,
+        studioWebsite: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      const filename = await downloadPaymentReceiptPdf(payload);
+      showToast(`Kwitansi PDF berhasil diunduh (${filename}).`);
+    } catch (err) {
+      console.error('Failed to generate order receipt PDF:', err);
+      showToast('Gagal membuat file PDF kwitansi. Silakan coba lagi.');
+    }
   };
 
   // Toggle theme visibility in catalog (persists to Supabase via onToggleCatalogTheme)
@@ -1195,6 +1240,18 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                                 <option value={order.paymentMethod}>{order.paymentMethod}</option>
                               )}
                           </select>
+
+                          {order.paymentStatus === 'Lunas' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadPipelineReceipt(order)}
+                              className="w-full inline-flex items-center justify-center gap-1 text-[11px] px-2 py-1 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                              title="Unduh kwitansi PDF transaksi lunas"
+                            >
+                              <FileDown className="w-3 h-3 text-[#2352C4]" />
+                              <span>Kwitansi PDF</span>
+                            </button>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -1548,6 +1605,17 @@ export const OwnerDashboardView: React.FC<OwnerDashboardViewProps> = ({
                               <option value={ord.payment_status}>{ord.payment_status}</option>
                             )}
                         </select>
+                        {(ord.payment_status || '').toLowerCase() === 'lunas' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadRawOrderReceipt(ord)}
+                            className="mt-1.5 w-full inline-flex items-center justify-center gap-1 text-[11px] px-2 py-1 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                            title="Unduh kwitansi PDF transaksi lunas"
+                          >
+                            <FileDown className="w-3 h-3 text-[#2352C4]" />
+                            <span>Kwitansi PDF</span>
+                          </button>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <select

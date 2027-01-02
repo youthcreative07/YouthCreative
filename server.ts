@@ -77,10 +77,34 @@ async function isDistFresh(distDir: string): Promise<boolean> {
   }
 }
 
+async function fileExists(targetPath: string): Promise<boolean> {
+  try {
+    await fs.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function startServer(): Promise<void> {
   const distDir = path.resolve(__dirname, 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
   const forceViteDev = process.env.FORCE_VITE_DEV === '1';
-  const useDistBundle = IS_PRODUCTION || (!forceViteDev && (await isDistFresh(distDir)));
+
+  let distExists = await fileExists(distIndexPath);
+  if (IS_PRODUCTION && !distExists) {
+    console.warn('dist/index.html not found in production mode — building client bundle now...');
+    try {
+      const { build } = await import('vite');
+      await build();
+      distExists = await fileExists(distIndexPath);
+    } catch (buildErr) {
+      console.error('Auto vite build failed, falling back to Vite middleware:', buildErr);
+    }
+  }
+
+  const useDistBundle =
+    distExists && (IS_PRODUCTION || (!forceViteDev && (await isDistFresh(distDir))));
 
   if (!useDistBundle) {
     console.log('YouthCreative server mode: Vite dev middleware');
@@ -159,6 +183,29 @@ async function startServer(): Promise<void> {
       })
     );
     app.use(express.static(distDir, { index: false, maxAge: '1h' }));
+    let lastGoodHtml = '';
+    try {
+      lastGoodHtml = await fs.readFile(distIndexPath, 'utf-8');
+    } catch {
+      lastGoodHtml = '';
+    }
+    let rebuildPromise: Promise<void> | null = null;
+    const ensureDistExists = () => {
+      if (rebuildPromise) return rebuildPromise;
+      rebuildPromise = (async () => {
+        try {
+          const { build } = await import('vite');
+          await build();
+          lastGoodHtml = await fs.readFile(distIndexPath, 'utf-8');
+        } catch {
+          // Keep existing cached HTML or retry on next request
+        } finally {
+          rebuildPromise = null;
+        }
+      })();
+      return rebuildPromise;
+    };
+
     app.get('*', async (req: Request, res: Response) => {
       const reqPath = req.path || '/';
       if (
@@ -171,18 +218,43 @@ async function startServer(): Promise<void> {
       }
       try {
         const htmlPath = path.resolve(distDir, 'index.html');
-        const template = await fs.readFile(htmlPath, 'utf-8');
-        const guestParam = typeof req.query?.to === 'string' ? req.query.to : '';
-        const seo = await resolveDynamicSeoMetadata(req.path, guestParam);
-
-        if (seo.isPrivate) {
-          res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nocache');
+        let template = '';
+        try {
+          template = await fs.readFile(htmlPath, 'utf-8');
+          lastGoodHtml = template;
+        } catch {
+          if (lastGoodHtml) {
+            template = lastGoodHtml;
+          } else {
+            await ensureDistExists();
+            template = lastGoodHtml;
+          }
         }
-        res.setHeader('Cache-Control', 'no-store');
-        const finalHtml = injectSeoMetadataIntoHtml(template, seo);
-        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(finalHtml);
-      } catch {
-        res.status(500).sendFile(path.resolve(distDir, 'index.html'));
+        if (!template) {
+          res
+            .status(503)
+            .setHeader('Content-Type', 'text/html; charset=utf-8')
+            .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+            .end('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>Memuat Aplikasi...</title></head><body style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;color:#0F1B3D">Memuat versi terbaru aplikasi...</body></html>');
+          return;
+        }
+        try {
+          const guestParam = typeof req.query?.to === 'string' ? req.query.to : '';
+          const seo = await resolveDynamicSeoMetadata(req.path, guestParam);
+
+          if (seo.isPrivate) {
+            res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nocache');
+          }
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          const finalHtml = injectSeoMetadataIntoHtml(template, seo);
+          res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(finalHtml);
+        } catch {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(template);
+        }
+      } catch (err) {
+        console.error('Failed to serve dist/index.html:', err);
+        res.status(500).setHeader('Content-Type', 'text/plain; charset=utf-8').end('Internal Server Error');
       }
     });
   }

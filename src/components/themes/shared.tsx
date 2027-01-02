@@ -37,10 +37,63 @@ import type {
   MusicPresetId,
   RsvpEntry,
   RsvpReply,
+  ThemePalette,
+  ThemeTemplate,
 } from '../../types';
 import { QrCodeImage } from '../QrCodeImage';
 import { ResilientImage } from '../ResilientImage';
+import { CORE_THEMES } from './themeRegistry';
 import type { ThemeComponentProps, ThemeTierKey } from './types';
+
+export function resolveThemeVisuals(
+  theme: ThemeTemplate,
+  defaults: {
+    bg: string;
+    surface: string;
+    alt: string;
+    text: string;
+    muted: string;
+    accent: string;
+    accentInk: string;
+    border: string;
+    fontFamily?: string;
+  }
+) {
+  const core = CORE_THEMES.find((ct) => ct.id === theme.id);
+  const p = theme.palette;
+  const pick = <K extends keyof ThemePalette>(key: K, fallback: string): string => {
+    const val = p?.[key];
+    if (typeof val !== 'string' || !val.trim()) return fallback;
+    if (!core) return val;
+    return val !== core.palette[key] ? val : fallback;
+  };
+  const accentFromCustom = theme.customDesign?.accentColor?.trim();
+  const accentFromPalette =
+    p?.accent && (!core || p.accent !== core.palette.accent) ? p.accent : undefined;
+  const typographyFontMap: Record<ThemeTemplate['typographyStyle'], string> = {
+    heritage: '"Cormorant Garamond", Georgia, serif',
+    'serif-clean': '"Plus Jakarta Sans", system-ui, sans-serif',
+    'serif-bold': '"Playfair Display", Georgia, serif',
+    'editorial-soft': '"Lora", Georgia, serif',
+  };
+  const typographyChanged =
+    !core || (theme.typographyStyle && theme.typographyStyle !== core.typographyStyle);
+  const resolvedFontFamily = typographyChanged
+    ? typographyFontMap[theme.typographyStyle] || defaults.fontFamily
+    : defaults.fontFamily;
+  return {
+    bg: pick('bg', defaults.bg),
+    surface: pick('surface', defaults.surface),
+    alt: pick('surfaceAlt', defaults.alt),
+    text: pick('text', defaults.text),
+    muted: pick('muted', defaults.muted),
+    accent: accentFromPalette || accentFromCustom || defaults.accent,
+    accentInk: pick('accentInk', defaults.accentInk),
+    border: pick('border', defaults.border),
+    fontFamily:
+      resolvedFontFamily || '"Plus Jakarta Sans", system-ui, sans-serif',
+  };
+}
 
 export interface CountdownParts {
   days: number;
@@ -215,6 +268,8 @@ export function useInvitationEngine(
     externalPlaying,
     onPlayingChange,
     scrollContainerRef,
+    focusSectionId,
+    focusTrigger,
   } = props;
 
   const [internalCoverOpen, setInternalCoverOpen] = useState(false);
@@ -378,6 +433,77 @@ export function useInvitationEngine(
       scrollTarget.removeEventListener('touchstart', stopOnUserInput);
     };
   }, [isAutoScrolling, isCoverOpen, prefersReducedMotion, tier, embedded, containerRef, savedPrefs.autoScrollSpeed, invitation.features?.autoScrollSpeed]);
+
+  // Focus scroll-to-section when Studio Desain selects a page or feature
+  useEffect(() => {
+    if (!focusSectionId || focusSectionId === 'cover' || !isCoverOpen) return;
+
+    const getCandidateIds = (secId: string): string[] => {
+      switch (secId) {
+        case 'hero':
+          return ['inv-sec-hero'];
+        case 'quote':
+          return ['inv-sec-quote', 'inv-sec-hero'];
+        case 'couple':
+          return ['inv-sec-couple'];
+        case 'countdown':
+          return ['inv-sec-countdown', 'inv-sec-hero'];
+        case 'events':
+        case 'maps':
+          return ['inv-sec-events'];
+        case 'livestream':
+          return ['inv-sec-livestream', 'inv-sec-events'];
+        case 'qr':
+          return ['inv-sec-qr', 'inv-sec-events'];
+        case 'story':
+          return ['inv-sec-story', 'inv-sec-gallery', 'inv-sec-couple'];
+        case 'gallery':
+          return ['inv-sec-gallery'];
+        case 'gift':
+        case 'envelope':
+          return ['inv-sec-gift'];
+        case 'rsvp':
+        case 'reply':
+          return ['inv-sec-rsvp', 'preview-rsvp-section'];
+        case 'footer':
+          return ['inv-sec-footer', 'inv-sec-rsvp', 'preview-rsvp-section'];
+        default:
+          return [`inv-sec-${secId}`];
+      }
+    };
+
+    const runScroll = () => {
+      const candidates = getCandidateIds(focusSectionId);
+      const scroller = embedded ? containerRef.current : null;
+      let targetEl: HTMLElement | null = null;
+      for (const id of candidates) {
+        const found = scroller
+          ? scroller.querySelector(`#${CSS.escape(id)}`)
+          : document.getElementById(id);
+        if (found instanceof HTMLElement) {
+          targetEl = found;
+          break;
+        }
+      }
+      if (!targetEl) return;
+
+      if (embedded && scroller) {
+        const scrollerRect = scroller.getBoundingClientRect();
+        const targetRect = targetEl.getBoundingClientRect();
+        const nextTop = scroller.scrollTop + (targetRect.top - scrollerRect.top) - 16;
+        scroller.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+      } else {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(runScroll);
+    const timerId = window.setTimeout(runScroll, 180);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [focusSectionId, focusTrigger, isCoverOpen, embedded, containerRef]);
 
   const setCoverOpen = (open: boolean) => {
     setInternalCoverOpen(open);
@@ -1062,6 +1188,7 @@ export const ThemeRsvpSection: React.FC<ThemeRsvpCardProps> = ({
   const declineCount = scopedRsvps.filter((r) => r.status === 'Tidak Hadir').length;
 
   return (
+    <div id="inv-sec-rsvp">
     <section id="preview-rsvp-section" className="space-y-6">
       <div className="text-center space-y-1.5">
         <p className="text-[11px] uppercase tracking-[0.24em]" style={{ color: accent }}>
@@ -1367,6 +1494,7 @@ export const ThemeRsvpSection: React.FC<ThemeRsvpCardProps> = ({
         )}
       </div>
     </section>
+    </div>
   );
 };
 

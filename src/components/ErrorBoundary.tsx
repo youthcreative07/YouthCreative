@@ -51,6 +51,20 @@ export class ErrorBoundary extends React.Component<
       error,
       info?.componentStack
     );
+    if (isModuleLoadError(error)) {
+      const storageKey = 'yc_chunk_autoreload_ts';
+      try {
+        const lastAttempt = Number(window.sessionStorage.getItem(storageKey) || '0');
+        if (!lastAttempt || Date.now() - lastAttempt > 15000) {
+          window.sessionStorage.setItem(storageKey, String(Date.now()));
+          const url = new URL(window.location.href);
+          url.searchParams.set('_r', String(Date.now()));
+          window.location.replace(url.toString());
+        }
+      } catch {
+        // Fallback: keep manual reload button visible
+      }
+    }
   }
 
   private handleReload = () => {

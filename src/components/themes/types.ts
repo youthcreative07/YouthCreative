@@ -28,4 +28,6 @@ export interface ThemeComponentProps {
   onPlayingChange?: (playing: boolean) => void;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onNavigateHome?: () => void;
+  focusSectionId?: string | null;
+  focusTrigger?: number;
 }

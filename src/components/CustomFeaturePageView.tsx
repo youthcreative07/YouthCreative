@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -43,8 +43,10 @@ import type {
 } from '../types';
 import {
   AnimatedLayerStack,
+  CornerAndRotateHandles,
   getAnimationLayersKey,
   resolveAnimationLayers,
+  type CanvasHandleType,
   type SectionBlockMeta,
 } from './CanvasElementRenderer';
 import { QrCodeImage } from './QrCodeImage';
@@ -214,8 +216,18 @@ export interface CustomFeaturePageViewProps {
   embedded?: boolean;
   interactiveCanvas?: boolean;
   selectedBlockId?: string;
+  inlineEditingBlockId?: string;
+  inlineInitialText?: string;
   animReplayKey?: number;
   onBlockPointerDown?: (blockId: string, e: React.PointerEvent<HTMLDivElement>) => void;
+  onBlockDoubleClick?: (blockId: string, e: React.MouseEvent<HTMLDivElement>) => void;
+  onBlockInlineCommit?: (blockId: string, nextText: string) => void;
+  onBlockInlineCancel?: () => void;
+  onBlockHandlePointerDown?: (
+    blockId: string,
+    handle: CanvasHandleType,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => void;
   isPlaying?: boolean;
   isAutoScrolling?: boolean;
   onToggleMusic?: () => void;
@@ -240,6 +252,62 @@ function getCountdownParts(dateStr?: string, startTime?: string) {
   };
 }
 
+const InlineFeatureBlockEditor: React.FC<{
+  initialValue: string;
+  onCommit: (next: string) => void;
+  onCancel: () => void;
+}> = ({ initialValue, onCommit, onCancel }) => {
+  const [val, setVal] = useState(initialValue);
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    setVal(initialValue);
+  }, [initialValue]);
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.focus();
+      ref.current.select();
+    }
+  }, []);
+  return (
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className="relative z-50 rounded-xl bg-[#0e1318]/92 border-2 border-[#00c4cc] p-2 shadow-2xl text-left"
+    >
+      <textarea
+        ref={ref}
+        rows={Math.min(5, Math.max(2, val.split('\n').length))}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={() => onCommit(val)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            onCommit(val);
+          }
+        }}
+        className="w-full px-2 py-1.5 rounded-lg bg-[#1a1f27] border border-[#343b48] text-xs text-white focus:outline-none focus:border-[#00c4cc] resize-none"
+      />
+      <div className="flex items-center justify-between gap-2 pt-1 text-[9.5px] text-[#9ff3f7]">
+        <span>Enter simpan · Esc batal</span>
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onCommit(val);
+          }}
+          className="px-2 py-0.5 rounded bg-[#00c4cc] text-[#0e1318] font-bold cursor-pointer"
+        >
+          Simpan
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const CustomFeaturePageView: React.FC<CustomFeaturePageViewProps> = ({
   page,
   invitation,
@@ -248,8 +316,14 @@ export const CustomFeaturePageView: React.FC<CustomFeaturePageViewProps> = ({
   embedded = false,
   interactiveCanvas = false,
   selectedBlockId = '',
+  inlineEditingBlockId = '',
+  inlineInitialText = '',
   animReplayKey = 0,
   onBlockPointerDown,
+  onBlockDoubleClick,
+  onBlockInlineCommit,
+  onBlockInlineCancel,
+  onBlockHandlePointerDown,
   isPlaying = false,
   isAutoScrolling = false,
   onToggleMusic,
@@ -794,6 +868,7 @@ export const CustomFeaturePageView: React.FC<CustomFeaturePageViewProps> = ({
     children: React.ReactNode
   ) => {
     const isSelected = interactiveCanvas && selectedBlockId === blockId;
+    const isInlineEditing = interactiveCanvas && inlineEditingBlockId === blockId;
     const tx = tr.x ?? 0;
     const ty = tr.y ?? 0;
     const rot = tr.rotation ?? 0;
@@ -821,32 +896,58 @@ export const CustomFeaturePageView: React.FC<CustomFeaturePageViewProps> = ({
         key={animKey}
         data-feature-block={blockId}
         onPointerDown={
-          interactiveCanvas
+          interactiveCanvas && !isInlineEditing
             ? (e) => {
                 e.stopPropagation();
                 onBlockPointerDown?.(blockId, e);
+              }
+            : isInlineEditing
+              ? (e) => e.stopPropagation()
+              : undefined
+        }
+        onDoubleClick={
+          interactiveCanvas && onBlockDoubleClick
+            ? (e) => {
+                e.stopPropagation();
+                onBlockDoubleClick(blockId, e);
               }
             : undefined
         }
         className={`relative transition-shadow ${
           interactiveCanvas
             ? isSelected
-              ? 'outline-2 outline-[#00c4cc] outline-offset-2 rounded-lg cursor-move select-none'
+              ? `outline-2 outline-[#00c4cc] outline-offset-2 rounded-lg ${isInlineEditing ? 'cursor-text' : 'cursor-move'} select-none`
               : 'hover:outline hover:outline-dashed hover:outline-[#00c4cc]/70 hover:outline-offset-2 rounded-lg cursor-pointer select-none'
             : ''
         }`}
-        style={style}
+        style={{
+          ...style,
+          zIndex: isInlineEditing ? 50 : isSelected ? 35 : undefined,
+        }}
       >
-        {isSelected && (
+        {isSelected && !isInlineEditing && (
           <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-30 whitespace-nowrap rounded bg-[#00c4cc] px-1.5 py-0.5 text-[9px] font-bold text-[#0e1318] shadow">
             {label}
           </span>
         )}
-        {children}
+        {isSelected && !isInlineEditing && onBlockHandlePointerDown && (
+          <CornerAndRotateHandles
+            onHandlePointerDown={(handle, e) => onBlockHandlePointerDown(blockId, handle, e)}
+          />
+        )}
+        {isInlineEditing ? (
+          <InlineFeatureBlockEditor
+            initialValue={inlineInitialText}
+            onCommit={(nextVal) => onBlockInlineCommit?.(blockId, nextVal)}
+            onCancel={() => onBlockInlineCancel?.()}
+          />
+        ) : (
+          children
+        )}
       </div>
     );
 
-    if (layers.length === 0) return inner;
+    if (layers.length === 0 || isInlineEditing) return inner;
     return (
       <AnimatedLayerStack key={animKey} layers={layers} active>
         {inner}

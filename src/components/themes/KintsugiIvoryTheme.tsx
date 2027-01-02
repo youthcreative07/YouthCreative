@@ -16,6 +16,7 @@ import { formatIndonesianDate } from '../../lib/storage';
 import { ResilientImage } from '../ResilientImage';
 import {
   KINTSUGI_ACCENT_PRESETS_IVORY,
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeLiveStreamCard,
@@ -62,7 +63,7 @@ const IvoryCrestOrnament: React.FC<{ color: string }> = ({ color }) => (
 
 export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
   const engine = useInvitationEngine(props, 'kintsugi');
-  const { invitation, embedded = false, onNavigateHome } = props;
+  const { invitation, theme, embedded = false, onNavigateHome } = props;
   const {
     feat,
     displayGuest,
@@ -82,14 +83,27 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
     activeFont,
   } = engine;
 
-  const bg = '#F7F1E5';
-  const surface = '#FFFDF7';
-  const alt = '#ECE2CD';
-  const text = '#231B11';
-  const muted = '#584B39';
-  const accent = customAccent === '#B58E43' ? '#916B24' : customAccent || '#916B24';
-  const accentInk = '#FFFFFF';
-  const border = '#D7C49E';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#F7F1E5',
+    surface: '#FFFDF7',
+    alt: '#ECE2CD',
+    text: '#231B11',
+    muted: '#584B39',
+    accent: customAccent === '#B58E43' ? '#916B24' : customAccent || '#916B24',
+    accentInk: '#FFFFFF',
+    border: '#D7C49E',
+    fontFamily: activeFont.bodyFont,
+  });
   const initials = `${(invitation.groom.nickname[0] || 'K').toUpperCase()}&${(invitation.bride.nickname[0] || 'I').toUpperCase()}`;
 
   const eventsList = [
@@ -107,7 +121,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: activeFont.bodyFont,
+        fontFamily,
       }}
     >
       {/* Bespoke Opulent Ivory Silk & Gilded Antique Marble Backdrop */}
@@ -297,7 +311,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 1. Classic Ivory & Antique Gold Regal Hero */}
         <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="text-center space-y-7">
+          <section id="inv-sec-hero" className="text-center space-y-7">
             <IvoryCrestOrnament color={accent} />
 
             <div className="space-y-2">
@@ -339,6 +353,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
 
             {invitation.quote.text && (
               <LayeredStationeryCard
+                id="inv-sec-quote"
                 variant="ivory-gilded"
                 innerFrame
                 cornerBrackets
@@ -365,7 +380,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 2. Couple Section */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6 text-center">
+          <section id="inv-sec-couple" className="space-y-6 text-center">
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: accent }}>
                 Mempelai Berbahagia
@@ -459,6 +474,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showCountdown && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <ContrastStatementBand
+              id="inv-sec-countdown"
               bgGradient="linear-gradient(155deg, #3C2D1B 0%, #271D11 58%, #18110A 100%)"
               borderColor="rgba(222,193,128,0.52)"
               glowColor="rgba(214,176,94,0.34)"
@@ -545,7 +561,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 4. Events & Embedded Map */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-events" className="space-y-6">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: accent }}>
                 Rangkaian Acara
@@ -623,6 +639,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
 
             <Theme3DTiltCard accent={accent} gentle glare={false} className="rounded-3xl">
               <LayeredStationeryCard
+                id="inv-sec-maps"
                 variant="ivory-gilded"
                 innerFrame={false}
                 accentColorOverride={accent}
@@ -643,7 +660,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         {(feat.showLiveStream || feat.showPreweddingVideo || invitation.features?.showLiveStream !== false) && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <Theme3DTiltCard accent={accent} gentle glare={false} className="rounded-3xl">
-              <div className="rounded-3xl shadow-[0_22px_48px_-18px_rgba(48,34,14,0.24)]">
+              <div id="inv-sec-livestream" className="rounded-3xl shadow-[0_22px_48px_-18px_rgba(48,34,14,0.24)]">
                 <ThemeLiveStreamCard
                   invitation={invitation}
                   bg={surface}
@@ -662,7 +679,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showQrCheckin && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <Theme3DTiltCard accent={accent} maxTilt={11} className="rounded-3xl">
-              <div className="rounded-3xl shadow-[0_26px_54px_-18px_rgba(48,34,14,0.3)]">
+              <div id="inv-sec-qr" className="rounded-3xl shadow-[0_26px_54px_-18px_rgba(48,34,14,0.3)]">
                 <ThemeQrTicketCard
                   invitation={invitation}
                   guestName={displayGuest}
@@ -683,7 +700,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 7. Love Story */}
         {feat.showLoveStory && invitation.loveStory.length > 0 && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-6">
+            <section id="inv-sec-story" className="space-y-6">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: accent }}>
                   Kisah Kami
@@ -762,7 +779,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 8. Gilded Mounted HD Gallery */}
         {feat.showGallery && hdPhotos.length > 0 && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gallery" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: accent }}>
                   Galeri Editorial
@@ -812,7 +829,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 9. Digital Envelope — Antique Gold Metallic Cards & Physical Gift */}
         {(feat.showDigitalEnvelope || feat.showGiftRegistry) && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gift" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: accent }}>
                   Tanda Kasih
@@ -920,6 +937,7 @@ export const KintsugiIvoryTheme: React.FC<ThemeComponentProps> = (props) => {
         </Theme3DReveal>
 
         <LayeredStationeryCard
+          id="inv-sec-footer"
           variant="ivory-gilded"
           innerFrame
           cornerBrackets

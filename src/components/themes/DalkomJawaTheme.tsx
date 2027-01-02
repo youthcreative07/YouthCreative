@@ -20,6 +20,7 @@ import {
   ParangBandStrip,
 } from './JavaneseMotifs';
 import {
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeRsvpSection,
@@ -67,16 +68,28 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#F2E7D8';
-  const surface = '#FCF8F1';
-  const alt = '#E6D6C0';
-  const text = '#2B1B10';
-  const muted = '#614630';
-  const accent = theme.customDesign?.accentColor || '#8A4F25';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#F2E7D8',
+    surface: '#FCF8F1',
+    alt: '#E6D6C0',
+    text: '#2B1B10',
+    muted: '#614630',
+    accent: '#8A4F25',
+    accentInk: '#FFFDF9',
+    border: '#D7C2A3',
+  });
   const brass = '#B88B44';
   const brassInk = '#7A561E';
-  const accentInk = '#FFFDF9';
-  const border = '#D7C2A3';
   const initials = `${(invitation.groom.nickname[0] || 'R').toUpperCase()}&${(invitation.bride.nickname[0] || 'S').toUpperCase()}`;
 
   const eventsList = [
@@ -95,7 +108,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontFamily,
       }}
     >
       {/* True 3D Double-Leaf Joglo Cover Gate — Batik Sogan & Gunungan */}
@@ -221,6 +234,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             active={isCoverOpen}
           >
             <LayeredStationeryCard
+              id="inv-sec-hero"
               variant="ivory-gilded"
               backingSheet
               backingTilt={-1.2}
@@ -293,6 +307,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             active={isCoverOpen}
           >
             <LayeredStationeryCard
+              id="inv-sec-countdown"
               variant="ivory-gilded"
               innerFrame
               radiusClass="rounded-3xl"
@@ -370,7 +385,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             rootRef={observerRootRef}
             active={isCoverOpen}
           >
-            <section className="space-y-4">
+            <section id="inv-sec-couple" className="space-y-4">
               <div className="text-center space-y-1">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.26em]" style={{ color: brassInk }}>
                   Mempelai Kakung &amp; Putri
@@ -446,7 +461,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             rootRef={observerRootRef}
             active={isCoverOpen}
           >
-            <section className="space-y-4">
+            <section id="inv-sec-events" className="space-y-4">
               <div className="text-center space-y-1">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.26em]" style={{ color: brassInk }}>
                   Reroncening Adicara
@@ -505,7 +520,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
                 ))}
               </div>
 
-              <LayeredStationeryCard variant="ivory-gilded" innerFrame={false} innerClassName="p-2.5">
+              <LayeredStationeryCard id="inv-sec-maps" variant="ivory-gilded" innerFrame={false} innerClassName="p-2.5">
                 <ThemeEmbeddedMap
                   mapsUrl={invitation.resepsi.mapsUrl || invitation.akad.mapsUrl}
                   venue={invitation.resepsi.venue || invitation.akad.venue}
@@ -524,7 +539,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-5">
+              <section id="inv-sec-story" className="space-y-5">
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.26em]" style={{ color: brassInk }}>
                     Carita Tresna
@@ -582,7 +597,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-4">
+              <section id="inv-sec-gallery" className="space-y-4">
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.26em]" style={{ color: brassInk }}>
                     Potret Kebahagiaan
@@ -639,7 +654,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-5">
+              <section id="inv-sec-gift" className="space-y-5">
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.26em]" style={{ color: brassInk }}>
                     Tandha Asih
@@ -751,6 +766,7 @@ export const DalkomJawaTheme: React.FC<ThemeComponentProps> = (props) => {
 
           {/* Closing Card */}
           <LayeredStationeryCard
+            id="inv-sec-footer"
             variant="ivory-gilded"
             innerFrame
             radiusClass="rounded-3xl"

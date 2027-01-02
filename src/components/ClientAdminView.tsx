@@ -12,6 +12,7 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  FileDown,
   Image as ImageIcon,
   KeyRound,
   Lock,
@@ -31,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatIndonesianDate, formatRupiah } from '../lib/storage';
+import { downloadPaymentReceiptPdf } from '../lib/receiptPdf';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import {
   INITIAL_CLIENT_EVENT,
@@ -467,6 +469,31 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
       ? Math.round(totalBill / 2)
       : 0;
   const remainingBill = Math.max(0, totalBill - paidBill);
+
+  const handleDownloadClientReceipt = async () => {
+    try {
+      await downloadPaymentReceiptPdf({
+        orderCode: event.slug.toUpperCase(),
+        clientName: event.coupleTitle || event.slug,
+        coupleTitle: event.coupleTitle,
+        slug: event.slug,
+        packageName: resolvedPkg.active ? resolvedPkg.name : event.packageTier,
+        themeName: event.themeName || '-',
+        eventDate: event.weddingDate,
+        paidDate: new Date().toISOString(),
+        paymentMethod: event.paymentMethod || 'Transfer / Digital Payment',
+        paymentStatus: 'Lunas',
+        orderStatus: 'Aktif / Lunas',
+        totalAmount: totalBill,
+        paidAmount: totalBill > 0 ? totalBill : paidBill,
+        studioName: siteContent?.studioName || STUDIO_NAME,
+        studioWhatsapp: siteContent?.whatsappNumber,
+        studioWebsite: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+    } catch (err) {
+      console.error('Failed to generate client receipt PDF:', err);
+    }
+  };
 
   const paymentConfirmWaUrl = useMemo(() => {
     const rawNumber = siteContent?.whatsappNumber || '081234567890';
@@ -1145,7 +1172,7 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                   <ChevronDown className="w-3.5 h-3.5 text-[#52607D]" />
                 )}
               </button>
-              {remainingBill > 0 && (
+              {remainingBill > 0 ? (
                 <a
                   href={paymentConfirmWaUrl}
                   target="_blank"
@@ -1155,6 +1182,17 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>Konfirmasi WA</span>
                 </a>
+              ) : (
+                event.paymentStatus === 'Lunas' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadClientReceipt()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5 text-[#2352C4]" />
+                    <span>Unduh Kwitansi PDF</span>
+                  </button>
+                )
               )}
             </div>
           </div>
@@ -2133,6 +2171,16 @@ export const ClientAdminView: React.FC<ClientAdminViewProps> = ({
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
+              {paymentCelebration.kind === 'paid' && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadClientReceipt()}
+                  className="w-full py-2.5 px-4 rounded-xl border border-[#2352C4]/35 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-[#2352C4]" />
+                  <span>Unduh Kwitansi PDF</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setPaymentCelebration(null)}

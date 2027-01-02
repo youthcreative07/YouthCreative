@@ -16,6 +16,7 @@ import { formatIndonesianDate } from '../../lib/storage';
 import { ResilientImage } from '../ResilientImage';
 import {
   KINTSUGI_ACCENT_PRESETS_OBSIDIAN,
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeLiveStreamCard,
@@ -67,7 +68,7 @@ const KintsugiGoldSeamDivider: React.FC<{ color: string }> = ({ color }) => (
 
 export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
   const engine = useInvitationEngine(props, 'kintsugi');
-  const { invitation, embedded = false, onNavigateHome } = props;
+  const { invitation, theme, embedded = false, onNavigateHome } = props;
   const {
     feat,
     displayGuest,
@@ -87,14 +88,27 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
     activeFont,
   } = engine;
 
-  const bg = '#09090B';
-  const surface = '#141315';
-  const alt = '#1D1B1F';
-  const text = '#F7F1E5';
-  const muted = '#CEC5B6';
-  const accent = customAccent || '#D4AF37';
-  const accentInk = '#0B0B0D';
-  const border = '#413825';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#09090B',
+    surface: '#141315',
+    alt: '#1D1B1F',
+    text: '#F7F1E5',
+    muted: '#CEC5B6',
+    accent: customAccent || '#D4AF37',
+    accentInk: '#0B0B0D',
+    border: '#413825',
+    fontFamily: activeFont.bodyFont,
+  });
   const initials = `${(invitation.groom.nickname[0] || 'K').toUpperCase()}&${(invitation.bride.nickname[0] || 'O').toUpperCase()}`;
 
   const eventsList = [
@@ -112,7 +126,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: activeFont.bodyFont,
+        fontFamily,
       }}
     >
       {/* Bespoke Matte Volcanic Obsidian & 24K Molten Gold Kintsugi Seam Backdrop */}
@@ -314,7 +328,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 1. Museum-Lit Gilded Luxury Hero */}
         <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="text-center space-y-7">
+          <section id="inv-sec-hero" className="text-center space-y-7">
             <div className="space-y-2">
               <p className="text-[11px] uppercase tracking-[0.34em] font-semibold" style={{ color: accent }}>
                 The Wedding Celebration
@@ -357,6 +371,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
 
             {invitation.quote.text && (
               <LayeredStationeryCard
+                id="inv-sec-quote"
                 variant="obsidian-velvet"
                 innerFrame
                 cornerBrackets
@@ -384,7 +399,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 2. Couple Profiles */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6 text-center">
+          <section id="inv-sec-couple" className="space-y-6 text-center">
             <div className="space-y-1">
               <p className="text-[11px] uppercase tracking-[0.28em]" style={{ color: accent }}>
                 Mempelai
@@ -478,6 +493,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showCountdown && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <ContrastStatementBand
+              id="inv-sec-countdown"
               bgGradient="linear-gradient(155deg, #272013 0%, #14110D 52%, #08080A 100%)"
               borderColor={`${accent}88`}
               glowColor="rgba(212,175,55,0.34)"
@@ -564,7 +580,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 4. Schedule & Embedded Map */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-events" className="space-y-6">
             <div className="text-center space-y-1">
               <p className="text-[11px] uppercase tracking-[0.28em]" style={{ color: accent }}>
                 Rangkaian Acara
@@ -642,6 +658,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
 
             <Theme3DTiltCard accent={accent} isDark gentle glare={false} className="rounded-3xl">
               <LayeredStationeryCard
+                id="inv-sec-maps"
                 variant="obsidian-velvet"
                 innerFrame={false}
                 accentColorOverride={accent}
@@ -663,7 +680,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         {(feat.showLiveStream || feat.showPreweddingVideo || invitation.features?.showLiveStream !== false) && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <Theme3DTiltCard accent={accent} isDark gentle glare={false} className="rounded-3xl">
-              <div className="rounded-3xl shadow-[0_24px_54px_-18px_rgba(0,0,0,0.85)]">
+              <div id="inv-sec-livestream" className="rounded-3xl shadow-[0_24px_54px_-18px_rgba(0,0,0,0.85)]">
                 <ThemeLiveStreamCard
                   invitation={invitation}
                   bg={surface}
@@ -682,7 +699,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showQrCheckin && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <Theme3DTiltCard accent={accent} isDark maxTilt={11} className="rounded-3xl">
-              <div className="rounded-3xl shadow-[0_28px_62px_-18px_rgba(0,0,0,0.9),0_0_32px_-14px_rgba(212,175,55,0.3)]">
+              <div id="inv-sec-qr" className="rounded-3xl shadow-[0_28px_62px_-18px_rgba(0,0,0,0.9),0_0_32px_-14px_rgba(212,175,55,0.3)]">
                 <ThemeQrTicketCard
                   invitation={invitation}
                   guestName={displayGuest}
@@ -704,7 +721,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 7. Love Story */}
         {feat.showLoveStory && invitation.loveStory.length > 0 && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-6">
+            <section id="inv-sec-story" className="space-y-6">
               <div className="text-center space-y-1">
                 <p className="text-[11px] uppercase tracking-[0.28em]" style={{ color: accent }}>
                   Perjalanan Cinta
@@ -783,7 +800,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 8. Museum-Framed HD Gallery */}
         {feat.showGallery && hdPhotos.length > 0 && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gallery" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] uppercase tracking-[0.28em]" style={{ color: accent }}>
                   Potret Eksklusif
@@ -834,7 +851,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 9. Digital Envelope — Obsidian 24K Gold Centurion-Style Bank Cards */}
         {(feat.showDigitalEnvelope || feat.showGiftRegistry) && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gift" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] uppercase tracking-[0.28em]" style={{ color: accent }}>
                   Wedding Gift
@@ -946,6 +963,7 @@ export const KintsugiObsidianTheme: React.FC<ThemeComponentProps> = (props) => {
         </Theme3DReveal>
 
         <LayeredStationeryCard
+          id="inv-sec-footer"
           variant="obsidian-velvet"
           innerFrame
           cornerBrackets

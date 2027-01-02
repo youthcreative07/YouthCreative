@@ -287,6 +287,7 @@ export const LayeredStationeryCard: React.FC<{
   cornerBrackets?: boolean;
   bracketColor?: string;
   accentColorOverride?: string;
+  id?: string;
 }> = ({
   variant,
   children,
@@ -299,13 +300,14 @@ export const LayeredStationeryCard: React.FC<{
   cornerBrackets = false,
   bracketColor,
   accentColorOverride,
+  id,
 }) => {
   const st = STATIONERY_STYLES[variant];
   const resolvedBorder = accentColorOverride ? `${accentColorOverride}66` : st.border;
   const resolvedBracket = bracketColor || accentColorOverride || resolvedBorder;
 
   return (
-    <div className={`relative ${className}`}>
+    <div id={id} className={`relative ${className}`}>
       {backingSheet && (
         <div
           aria-hidden="true"
@@ -628,6 +630,7 @@ export const ContrastStatementBand: React.FC<{
   className?: string;
   backdropSrc?: string;
   backdropOpacity?: number;
+  id?: string;
 }> = ({
   bgGradient,
   borderColor,
@@ -638,8 +641,10 @@ export const ContrastStatementBand: React.FC<{
   className = '',
   backdropSrc,
   backdropOpacity = 0.22,
+  id,
 }) => (
   <section
+    id={id}
     className={`relative overflow-hidden border p-4 @lg:p-8 text-center ${radiusClass} ${className}`}
     style={{
       background: bgGradient,

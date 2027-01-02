@@ -11,6 +11,7 @@ import { uploadStudioImageWithFallback } from '../lib/cloudinary';
 import { copyTextToClipboard } from '../lib/storage';
 import type {
   BankAccount,
+  CanvasSectionId,
   CouplePerson,
   EventDetail,
   Invitation,
@@ -24,6 +25,7 @@ interface CanvasInvitationDataTabProps {
   draft: Invitation | null;
   onSelectInvitation: (slug: string) => void;
   onChange: (next: Invitation) => void;
+  onFocusSection?: (sectionId: CanvasSectionId) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -106,6 +108,7 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
   draft,
   onSelectInvitation,
   onChange,
+  onFocusSection,
   onNotify,
 }) => {
   const [sub, setSub] = useState<'umum' | 'mempelai' | 'acara' | 'galeri' | 'hadiah'>('umum');
@@ -211,17 +214,20 @@ export const CanvasInvitationDataTab: React.FC<CanvasInvitationDataTabProps> = (
       <div className="grid grid-cols-5 gap-1">
         {(
           [
-            { id: 'umum', label: 'Umum' },
-            { id: 'mempelai', label: 'Pasangan' },
-            { id: 'acara', label: 'Acara' },
-            { id: 'galeri', label: 'Galeri' },
-            { id: 'hadiah', label: 'Hadiah' },
+            { id: 'umum', label: 'Umum', sectionId: 'hero' },
+            { id: 'mempelai', label: 'Pasangan', sectionId: 'couple' },
+            { id: 'acara', label: 'Acara', sectionId: 'events' },
+            { id: 'galeri', label: 'Galeri', sectionId: 'gallery' },
+            { id: 'hadiah', label: 'Hadiah', sectionId: 'gift' },
           ] as const
         ).map((t) => (
           <button
             key={t.id}
             type="button"
-            onClick={() => setSub(t.id)}
+            onClick={() => {
+              setSub(t.id);
+              onFocusSection?.(t.sectionId);
+            }}
             className={`py-1.5 rounded-md text-[9.5px] font-medium cursor-pointer transition-colors ${
               sub === t.id
                 ? 'yc-brand-btn text-white font-bold shadow-sm'

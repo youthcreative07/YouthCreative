@@ -488,15 +488,67 @@ export function getShapeBorderRadius(el: CustomCanvasElement): string {
   }
 }
 
+export type CanvasHandleType = 'nw' | 'ne' | 'sw' | 'se' | 'rotate';
+
 interface CanvasElementNodeProps extends FeatureWidgetCallbacks {
   el: CustomCanvasElement;
   fallbackTextColor: string;
   fallbackAccentColor: string;
   interactive?: boolean;
   isSelected?: boolean;
+  isInlineEditing?: boolean;
+  showHandles?: boolean;
   triggerOnView?: boolean;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onDoubleClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
+  onInlineCommit?: (nextText: string) => void;
+  onInlineCancel?: () => void;
+  onHandlePointerDown?: (handle: CanvasHandleType, e: React.PointerEvent<HTMLDivElement>) => void;
 }
+
+export const CornerAndRotateHandles: React.FC<{
+  onHandlePointerDown?: (handle: CanvasHandleType, e: React.PointerEvent<HTMLDivElement>) => void;
+  disabled?: boolean;
+}> = ({ onHandlePointerDown, disabled }) => {
+  if (disabled || !onHandlePointerDown) return null;
+  const corners: Array<{ id: Exclude<CanvasHandleType, 'rotate'>; pos: string; cursor: string }> = [
+    { id: 'nw', pos: '-top-1.5 -left-1.5', cursor: 'nwse-resize' },
+    { id: 'ne', pos: '-top-1.5 -right-1.5', cursor: 'nesw-resize' },
+    { id: 'sw', pos: '-bottom-1.5 -left-1.5', cursor: 'nesw-resize' },
+    { id: 'se', pos: '-bottom-1.5 -right-1.5', cursor: 'nwse-resize' },
+  ];
+  return (
+    <>
+      {corners.map((c) => (
+        <div
+          key={c.id}
+          data-canvas-handle={c.id}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onHandlePointerDown(c.id, e);
+          }}
+          style={{ cursor: c.cursor }}
+          className={`absolute ${c.pos} z-50 w-3 h-3 rounded-full bg-white border-2 border-[#00c4cc] shadow-md hover:scale-125 transition-transform`}
+          title="Tarik untuk mengubah ukuran"
+        />
+      ))}
+      <div
+        data-canvas-handle="rotate"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onHandlePointerDown('rotate', e);
+        }}
+        className="absolute -bottom-6 left-1/2 -translate-x-1/2 z-50 w-5 h-5 rounded-full bg-white border-2 border-[#00c4cc] text-[#0e1318] shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-110 transition-transform"
+        title="Tarik untuk memutar elemen"
+      >
+        <svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+          <path d="M21 3v5h-5" />
+        </svg>
+      </div>
+    </>
+  );
+};
 
 export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   el,
@@ -504,8 +556,14 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   fallbackAccentColor,
   interactive = false,
   isSelected = false,
+  isInlineEditing = false,
+  showHandles = true,
   triggerOnView = false,
   onPointerDown,
+  onDoubleClick,
+  onInlineCommit,
+  onInlineCancel,
+  onHandlePointerDown,
   invitation,
   theme,
   guestName,
@@ -517,7 +575,20 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   onScrollToSection,
 }) => {
   const nodeRef = useRef<HTMLDivElement | null>(null);
+  const inlineInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [inView, setInView] = useState(!triggerOnView);
+  const [draftText, setDraftText] = useState(el.content ?? '');
+
+  useEffect(() => {
+    setDraftText(el.content ?? '');
+  }, [el.content, isInlineEditing]);
+
+  useEffect(() => {
+    if (isInlineEditing && inlineInputRef.current) {
+      inlineInputRef.current.focus();
+      inlineInputRef.current.select();
+    }
+  }, [isInlineEditing]);
 
   useEffect(() => {
     if (!triggerOnView || interactive) {
@@ -568,9 +639,11 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
     : 'pointer-events-none';
 
   const cursorClass = interactive
-    ? el.locked
-      ? 'cursor-not-allowed'
-      : 'cursor-move'
+    ? isInlineEditing
+      ? 'cursor-text'
+      : el.locked
+        ? 'cursor-not-allowed'
+        : 'cursor-move'
     : '';
 
   if (el.type === 'shape') {
@@ -581,6 +654,7 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
       <div
         ref={nodeRef}
         onPointerDown={onPointerDown}
+        onDoubleClick={onDoubleClick}
         style={{
           ...wrapperStyle,
           width: `${w}px`,
@@ -601,6 +675,9 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
             }}
           />
         </AnimatedLayerStack>
+        {interactive && isSelected && showHandles && (
+          <CornerAndRotateHandles onHandlePointerDown={onHandlePointerDown} disabled={el.locked} />
+        )}
       </div>
     );
   }
@@ -612,6 +689,7 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
       <div
         ref={nodeRef}
         onPointerDown={onPointerDown}
+        onDoubleClick={onDoubleClick}
         style={{
           ...wrapperStyle,
           width: `${w}px`,
@@ -648,6 +726,9 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
             )}
           </div>
         </AnimatedLayerStack>
+        {interactive && isSelected && showHandles && (
+          <CornerAndRotateHandles onHandlePointerDown={onHandlePointerDown} disabled={el.locked} />
+        )}
       </div>
     );
   }
@@ -658,6 +739,7 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
       <div
         ref={nodeRef}
         onPointerDown={onPointerDown}
+        onDoubleClick={onDoubleClick}
         style={{
           ...wrapperStyle,
           width: `${w}px`,
@@ -682,6 +764,9 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
             onScrollToSection={onScrollToSection}
           />
         </AnimatedLayerStack>
+        {interactive && isSelected && showHandles && (
+          <CornerAndRotateHandles onHandlePointerDown={onHandlePointerDown} disabled={el.locked} />
+        )}
       </div>
     );
   }
@@ -689,45 +774,102 @@ export const CanvasElementNode: React.FC<CanvasElementNodeProps> = ({
   const isTextLike = el.type === 'text' || el.type === 'sticker' || el.type === 'divider';
   if (!isTextLike) return null;
 
+  const textStyle: React.CSSProperties = {
+    fontSize: `${el.fontSize ?? 16}px`,
+    color: el.color ?? (el.type === 'divider' ? fallbackAccentColor : fallbackTextColor),
+    backgroundColor: el.bgColor || undefined,
+    borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
+    borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
+    borderStyle: el.borderWidth ? 'solid' : undefined,
+    borderRadius: el.bgColor || el.borderWidth ? `${el.borderRadius ?? 8}px` : undefined,
+    padding:
+      typeof el.padding === 'number'
+        ? `${el.padding}px`
+        : el.bgColor || el.borderWidth
+          ? '4px 10px'
+          : '2px 6px',
+    boxShadow: el.boxShadow || undefined,
+    textAlign: el.align ?? 'center',
+    fontFamily: el.fontFamily ?? 'Cormorant Garamond, serif',
+    fontWeight: el.fontWeight ?? '500',
+    fontStyle: el.italic ? 'italic' : 'normal',
+    letterSpacing: typeof el.letterSpacing === 'number' ? `${el.letterSpacing}px` : undefined,
+    lineHeight: typeof el.lineHeight === 'number' ? el.lineHeight : 1.25,
+  };
+
   return (
     <div
       ref={nodeRef}
-      onPointerDown={onPointerDown}
+      onPointerDown={
+        isInlineEditing
+          ? (e) => e.stopPropagation()
+          : onPointerDown
+      }
+      onDoubleClick={onDoubleClick}
       style={{
         ...wrapperStyle,
         maxWidth: el.width ? `${el.width}px` : '90%',
       }}
       className={`${selectionClass} ${cursorClass} rounded-sm`}
     >
-      <AnimatedLayerStack layers={animLayers} active={inView}>
+      {isInlineEditing ? (
         <div
-          style={{
-            fontSize: `${el.fontSize ?? 16}px`,
-            color: el.color ?? (el.type === 'divider' ? fallbackAccentColor : fallbackTextColor),
-            backgroundColor: el.bgColor || undefined,
-            borderColor: el.borderWidth ? (el.borderColor ?? fallbackAccentColor) : undefined,
-            borderWidth: el.borderWidth ? `${el.borderWidth}px` : undefined,
-            borderStyle: el.borderWidth ? 'solid' : undefined,
-            borderRadius: el.bgColor || el.borderWidth ? `${el.borderRadius ?? 8}px` : undefined,
-            padding:
-              typeof el.padding === 'number'
-                ? `${el.padding}px`
-                : el.bgColor || el.borderWidth
-                  ? '4px 10px'
-                  : '2px 6px',
-            boxShadow: el.boxShadow || undefined,
-            textAlign: el.align ?? 'center',
-            fontFamily: el.fontFamily ?? 'Cormorant Garamond, serif',
-            fontWeight: el.fontWeight ?? '500',
-            fontStyle: el.italic ? 'italic' : 'normal',
-            letterSpacing: typeof el.letterSpacing === 'number' ? `${el.letterSpacing}px` : undefined,
-            lineHeight: typeof el.lineHeight === 'number' ? el.lineHeight : 1.25,
-          }}
-          className={`${el.type === 'text' ? 'whitespace-pre-wrap break-words' : 'whitespace-nowrap'} rounded-sm`}
+          className="relative min-w-[140px] rounded-md bg-black/55 backdrop-blur-xs ring-2 ring-[#00c4cc] p-1"
+          onPointerDown={(e) => e.stopPropagation()}
         >
-          {el.content}
+          <textarea
+            ref={inlineInputRef}
+            rows={Math.min(5, Math.max(1, draftText.split('\n').length))}
+            value={draftText}
+            onChange={(e) => setDraftText(e.target.value)}
+            onBlur={() => onInlineCommit?.(draftText)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                onInlineCancel?.();
+              } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || el.type !== 'text')) {
+                e.preventDefault();
+                onInlineCommit?.(draftText);
+              }
+            }}
+            style={{
+              ...textStyle,
+              backgroundColor: el.bgColor || 'rgba(14, 19, 24, 0.72)',
+              color: el.color || '#ffffff',
+              width: '100%',
+              minWidth: '140px',
+              outline: 'none',
+              resize: 'none',
+            }}
+            className="rounded-sm"
+          />
+          <div className="flex items-center justify-between gap-1 pt-1 text-[9px] text-[#9ff3f7]">
+            <span>{el.type === 'text' ? 'Ctrl+Enter simpan · Esc batal' : 'Enter simpan'}</span>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onInlineCommit?.(draftText);
+              }}
+              className="px-1.5 py-0.5 rounded bg-[#00c4cc] text-[#0e1318] font-bold cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
         </div>
-      </AnimatedLayerStack>
+      ) : (
+        <AnimatedLayerStack layers={animLayers} active={inView}>
+          <div
+            style={textStyle}
+            className={`${el.type === 'text' ? 'whitespace-pre-wrap break-words' : 'whitespace-nowrap'} rounded-sm`}
+          >
+            {el.content}
+          </div>
+        </AnimatedLayerStack>
+      )}
+      {interactive && isSelected && !isInlineEditing && showHandles && (
+        <CornerAndRotateHandles onHandlePointerDown={onHandlePointerDown} disabled={el.locked} />
+      )}
     </div>
   );
 };
@@ -737,6 +879,9 @@ interface CanvasElementsOverlayProps extends FeatureWidgetCallbacks {
   sectionId: CanvasSectionId | string;
   textColor: string;
   accentColor: string;
+  interactive?: boolean;
+  selectedElementId?: string;
+  onSelectElement?: (el: CustomCanvasElement) => void;
 }
 
 export const CanvasElementsOverlay: React.FC<CanvasElementsOverlayProps> = ({
@@ -744,6 +889,9 @@ export const CanvasElementsOverlay: React.FC<CanvasElementsOverlayProps> = ({
   sectionId,
   textColor,
   accentColor,
+  interactive = false,
+  selectedElementId = '',
+  onSelectElement,
   invitation,
   theme,
   guestName,
@@ -765,6 +913,17 @@ export const CanvasElementsOverlay: React.FC<CanvasElementsOverlayProps> = ({
           el={el}
           fallbackTextColor={textColor}
           fallbackAccentColor={accentColor}
+          interactive={interactive}
+          showHandles={false}
+          isSelected={interactive && el.id === selectedElementId}
+          onPointerDown={
+            interactive && onSelectElement
+              ? (e) => {
+                  e.stopPropagation();
+                  onSelectElement(el);
+                }
+              : undefined
+          }
           triggerOnView={sectionId !== 'cover'}
           invitation={invitation}
           theme={theme}

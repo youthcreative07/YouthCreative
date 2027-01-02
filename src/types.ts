@@ -334,6 +334,33 @@ export interface CustomFeatureItem {
   enabled: boolean;
 }
 
+export interface LiveNodeOverride {
+  label?: string;
+  text?: string;
+  imageUrl?: string;
+  color?: string;
+  bgColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: '400' | '500' | '600' | '700';
+  italic?: boolean;
+  textAlign?: 'left' | 'center' | 'right';
+  letterSpacing?: number;
+  lineHeight?: number;
+  padding?: number;
+  opacity?: number;
+  x?: number;
+  y?: number;
+  scale?: number;
+  rotation?: number;
+  hidden?: boolean;
+  boxShadow?: string;
+  animation?: ElementAnimationPreset | string;
+}
+
 export interface ThemeCustomDesign {
   badgeLabel?: string;
   blankBackdrop?: boolean;
@@ -368,6 +395,14 @@ export interface ThemeCustomDesign {
   featureCatalogOverrides?: Partial<Record<InvitationFeatureWidgetKind, FeatureCatalogOverride>>;
   customFeatures?: CustomFeatureItem[];
   customFonts?: string[];
+  liveOverrides?: Record<string, LiveNodeOverride>;
+  globalFontFamily?: string;
+  globalBgColor?: string;
+  globalTextColor?: string;
+  globalMutedColor?: string;
+  globalCardBg?: string;
+  globalCardBorder?: string;
+  globalBorderRadius?: number;
 }
 
 export interface ThemeTemplate {

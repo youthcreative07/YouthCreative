@@ -17,6 +17,7 @@ import {
   ParangBandStrip,
 } from './JavaneseMotifs';
 import {
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeRsvpSection,
@@ -63,15 +64,27 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#FAF6EE';
-  const surface = '#FFFDF9';
-  const alt = '#F0E7D7';
-  const text = '#2E2016';
-  const muted = '#665240';
-  const accent = theme.customDesign?.accentColor || '#8F5E34';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#FAF6EE',
+    surface: '#FFFDF9',
+    alt: '#F0E7D7',
+    text: '#2E2016',
+    muted: '#665240',
+    accent: '#8F5E34',
+    accentInk: '#FFFFFF',
+    border: '#DFD0B7',
+  });
   const gold = '#B8924A';
-  const accentInk = '#FFFFFF';
-  const border = '#DFD0B7';
   const initials = `${(invitation.groom.nickname[0] || 'R').toUpperCase()}&${(invitation.bride.nickname[0] || 'S').toUpperCase()}`;
 
   const eventsList = [
@@ -90,7 +103,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontFamily,
       }}
     >
       {/* True 3D Double-Leaf Gapura Cover Gate — Ivory Kawung Stationery + Gunungan */}
@@ -214,6 +227,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             active={isCoverOpen}
           >
             <LayeredStationeryCard
+              id="inv-sec-hero"
               variant="alabaster"
               backingSheet
               backingTilt={-1.1}
@@ -286,6 +300,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             active={isCoverOpen}
           >
             <LayeredStationeryCard
+              id="inv-sec-countdown"
               variant="alabaster"
               innerFrame
               radiusClass="rounded-3xl"
@@ -363,7 +378,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             rootRef={observerRootRef}
             active={isCoverOpen}
           >
-            <section className="space-y-4">
+            <section id="inv-sec-couple" className="space-y-4">
               <div className="text-center space-y-1">
                 <p
                   className="text-[10.5px] font-semibold uppercase tracking-[0.26em]"
@@ -441,7 +456,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             rootRef={observerRootRef}
             active={isCoverOpen}
           >
-            <section className="space-y-4">
+            <section id="inv-sec-events" className="space-y-4">
               <div className="text-center space-y-1">
                 <p
                   className="text-[10.5px] font-semibold uppercase tracking-[0.26em]"
@@ -504,7 +519,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
                 ))}
               </div>
 
-              <LayeredStationeryCard variant="alabaster" innerFrame={false} innerClassName="p-2.5">
+              <LayeredStationeryCard id="inv-sec-maps" variant="alabaster" innerFrame={false} innerClassName="p-2.5">
                 <ThemeEmbeddedMap
                   mapsUrl={invitation.resepsi.mapsUrl || invitation.akad.mapsUrl}
                   venue={invitation.resepsi.venue || invitation.akad.venue}
@@ -523,7 +538,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-4">
+              <section id="inv-sec-gallery" className="space-y-4">
                 <div className="text-center space-y-1">
                   <p
                     className="text-[10.5px] font-semibold uppercase tracking-[0.26em]"
@@ -575,7 +590,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-4">
+              <section id="inv-sec-gift" className="space-y-4">
                 <div className="text-center space-y-1">
                   <p
                     className="text-[10.5px] font-semibold uppercase tracking-[0.26em]"
@@ -640,6 +655,7 @@ export const SoraJawaTheme: React.FC<ThemeComponentProps> = (props) => {
 
           {/* Closing Card */}
           <LayeredStationeryCard
+            id="inv-sec-footer"
             variant="alabaster"
             innerFrame
             radiusClass="rounded-3xl"

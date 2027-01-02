@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Bold,
+  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -26,6 +27,7 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Play,
   Plus,
   Redo2,
@@ -47,6 +49,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { ANIMATION_LABEL_MAP, SEED_DATABASE } from '../data/seed';
+import { resolveInvitationFeatures } from '../lib/invitationFeatures';
 import { getDefaultThemeStationery } from '../lib/themeStationery';
 import type {
   BlockTransform,
@@ -64,12 +67,15 @@ import type {
   ThemeAnimationPreset,
   ThemeCategory,
   ThemeMotionLevel,
+  LiveNodeOverride,
   ThemePalette,
   ThemeTemplate,
 } from '../types';
 import {
+  type CanvasHandleType,
   CANVAS_SECTION_META,
   CanvasElementNode,
+  ELEMENT_ANIMATION_OPTIONS,
   getAnimationLayersKey,
   hasBlockTransform,
   PHOTO_MOTION_OPTIONS,
@@ -90,13 +96,21 @@ import {
 import { ElementAnimationEditor } from './ElementAnimationEditor';
 import { FEATURE_WIDGET_CATALOG } from './FeatureWidgetView';
 import { InvitationView } from './InvitationView';
+import type { LiveNodeDescriptor } from './LiveCoreThemeEditor';
 import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
+import { SimpleStudioWorkspace } from './SimpleStudioWorkspace';
 import {
   CORE_THEMES,
   hasRealCanvasOverrides,
   isCoreThemeId,
+  resolveCoreThemeId,
   syncThemesWithCore,
 } from './themes/themeRegistry';
+import { formatIndonesianDate, formatShortDate, slugify } from '../lib/storage';
+import {
+  parseOrderDraftFromCatatan,
+} from '../lib/orderPayload';
+import { extractOrderDisplayCode } from '../lib/orderCodes';
 
 interface ThemeDesignerStudioProps {
   existingThemes: ThemeTemplate[];
@@ -108,6 +122,10 @@ interface ThemeDesignerStudioProps {
   fullViewport?: boolean;
   onBackToAdmin?: () => void;
   onNavigateHome?: () => void;
+  incomingOrders?: any[];
+  syncedOrder?: any | null;
+  onSelectSyncedOrder?: (order: any | null) => void;
+  adminAuthToken?: string;
 }
 
 type SidebarTab =
@@ -312,6 +330,104 @@ const ColorField: React.FC<ColorFieldProps> = ({ label, value, onChange, onClear
   );
 };
 
+export function convertOrderToInvitation(
+  ord: any,
+  syncedThemes: ThemeTemplate[]
+): Invitation {
+  const parsed = parseOrderDraftFromCatatan(ord.catatan);
+  const draft = parsed?.draft;
+  const parts = (ord.nama_klien || 'Mempelai').split('&').map((s: string) => s.trim());
+  const fallbackGroom = parts[0] || 'Mempelai Pria';
+  const fallbackBride = parts[1] || 'Mempelai Wanita';
+  const orderDisplayCode = ord.order_code || extractOrderDisplayCode(ord) || undefined;
+
+  const themeCandidate = draft?.temaPilihan || ord.tema_pilihan || '';
+  const matchedTheme =
+    syncedThemes.find((t) => t.id === draft?.themeId) ??
+    syncedThemes.find(
+      (t) => t.name.toLowerCase() === String(themeCandidate).toLowerCase()
+    ) ??
+    syncedThemes.find(
+      (t) => t.id.toLowerCase() === String(themeCandidate).toLowerCase()
+    ) ??
+    syncedThemes[0];
+
+  const cleanSlug =
+    slugify(
+      draft?.slug || ord.nama_klien || (orderDisplayCode ? `order-${orderDisplayCode}` : `order-${ord.id}`)
+    ) || `order-${ord.id}`;
+
+  const resolvedDate = draft?.akad?.date || ord.tanggal_acara || '2027-10-15';
+
+  return {
+    id: `order-inv-${ord.id}`,
+    slug: cleanSlug,
+    orderCode: orderDisplayCode,
+    themeId: matchedTheme?.id || 'sora-minimal',
+    packageTier: (draft?.packageTier || ord.paket_pilihan || 'Sora') as any,
+    groom: {
+      nickname: draft?.groom?.nickname || fallbackGroom,
+      fullName: draft?.groom?.fullName || fallbackGroom,
+      parentsLabel: draft?.groom?.parentsLabel || '',
+      instagram: draft?.groom?.instagram || '',
+      photoUrl: draft?.heroPhoto || '',
+    },
+    bride: {
+      nickname: draft?.bride?.nickname || fallbackBride,
+      fullName: draft?.bride?.fullName || fallbackBride,
+      parentsLabel: draft?.bride?.parentsLabel || '',
+      instagram: draft?.bride?.instagram || '',
+      photoUrl: '',
+    },
+    akad: {
+      label: draft?.akad?.label || 'Akad Nikah',
+      date: draft?.akad?.date || resolvedDate,
+      startTime: draft?.akad?.startTime || '08:00',
+      endTime: draft?.akad?.endTime || '10:00',
+      venue: draft?.akad?.venue || 'Gedung Acara',
+      address: draft?.akad?.address || 'Alamat Acara',
+      mapsUrl: draft?.akad?.mapsUrl || '',
+    },
+    resepsi: {
+      label: draft?.resepsi?.label || 'Resepsi',
+      date: draft?.resepsi?.date || resolvedDate,
+      startTime: draft?.resepsi?.startTime || '11:00',
+      endTime: draft?.resepsi?.endTime || '14:00',
+      venue: draft?.resepsi?.venue || 'Gedung Acara',
+      address: draft?.resepsi?.address || 'Alamat Acara',
+      mapsUrl: draft?.resepsi?.mapsUrl || '',
+    },
+    heroPhoto: draft?.heroPhoto || '',
+    galleryPhotos: draft?.galleryPhotos || [],
+    liveStreamUrl: draft?.liveStreamUrl || '',
+    quote: draft?.quote || { text: '', source: '' },
+    music: draft?.music || { preset: 'romantic-piano', title: 'Romantic Piano', customUrl: '' },
+    loveStory: draft?.loveStory || [],
+    bankAccounts: draft?.bankAccounts || [],
+    giftAddress: draft?.giftAddress || { recipient: '', phone: '', address: '' },
+    guestList: [],
+    isPublished: true,
+    updatedAt: ord.updated_at || ord.created_at || new Date().toISOString(),
+  };
+}
+
+export function buildDefaultThemeSampleInvitation(
+  theme: ThemeTemplate,
+  templateInv?: Invitation
+): Invitation {
+  const base = structuredClone(templateInv ?? SEED_DATABASE.invitations[0]);
+  const sampleSlug = theme.sampleSlug?.trim() || `${theme.id}-demo`;
+  return {
+    ...base,
+    id: `demo-${theme.id}`,
+    slug: sampleSlug,
+    themeId: theme.id,
+    packageTier: theme.category,
+    isPublished: true,
+    updatedAt: base.updatedAt || new Date().toISOString(),
+  };
+}
+
 export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   existingThemes,
   existingInvitations = [],
@@ -322,18 +438,115 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   fullViewport = false,
   onBackToAdmin,
   onNavigateHome,
+  incomingOrders = [],
+  syncedOrder,
+  onSelectSyncedOrder,
+  adminAuthToken,
 }) => {
   const syncedThemes = useMemo(
     () => syncThemesWithCore(existingThemes),
     [existingThemes]
   );
-  const previewInvitations = useMemo(
-    () =>
-      existingInvitations.length > 0
-        ? existingInvitations
-        : SEED_DATABASE.invitations,
-    [existingInvitations]
-  );
+
+  const [fetchedOrders, setFetchedOrders] = useState<any[]>([]);
+
+  useEffect(() => {
+    if ((incomingOrders && incomingOrders.length > 0) || !adminAuthToken) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/admin/orders', {
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminAuthToken}`,
+          },
+        });
+        const data = await res.json().catch(() => null);
+        if (!cancelled && res.ok && data?.ok && Array.isArray(data.orders)) {
+          setFetchedOrders(data.orders);
+          try {
+            localStorage.setItem('yc_cached_orders', JSON.stringify(data.orders));
+          } catch {}
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [incomingOrders, adminAuthToken]);
+
+  const availableOrders = useMemo(() => {
+    if (incomingOrders && incomingOrders.length > 0) return incomingOrders;
+    if (fetchedOrders.length > 0) return fetchedOrders;
+    try {
+      const cached = localStorage.getItem('yc_cached_orders');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [];
+  }, [incomingOrders, fetchedOrders]);
+
+  const savedInvitationsPool = useMemo(() => {
+    const map = new Map<string, Invitation>();
+    for (const seedInv of SEED_DATABASE.invitations) {
+      map.set(seedInv.slug.toLowerCase(), seedInv);
+    }
+    for (const inv of existingInvitations) {
+      map.set(inv.slug.toLowerCase(), inv);
+    }
+    return Array.from(map.values());
+  }, [existingInvitations]);
+
+  const orderDerivedInvitations = useMemo(() => {
+    if (!availableOrders || availableOrders.length === 0) return [];
+    const savedBySlug = new Map(savedInvitationsPool.map((inv) => [inv.slug.toLowerCase(), inv]));
+    return availableOrders.map((ord) => {
+      const converted = convertOrderToInvitation(ord, syncedThemes);
+      const existingSaved = savedBySlug.get(converted.slug.toLowerCase());
+      if (existingSaved) {
+        return {
+          ...existingSaved,
+          orderCode: converted.orderCode || existingSaved.orderCode,
+        };
+      }
+      return converted;
+    });
+  }, [availableOrders, syncedThemes, savedInvitationsPool]);
+
+  const themeDemoInvitations = useMemo(() => {
+    const takenSlugs = new Set<string>([
+      ...savedInvitationsPool.map((inv) => inv.slug.toLowerCase()),
+      ...orderDerivedInvitations.map((inv) => inv.slug.toLowerCase()),
+    ]);
+    const templateInv = savedInvitationsPool[0] ?? SEED_DATABASE.invitations[0];
+    const demos: Invitation[] = [];
+    for (const theme of syncedThemes) {
+      const slug = (theme.sampleSlug?.trim() || `${theme.id}-demo`).toLowerCase();
+      if (takenSlugs.has(slug)) continue;
+      takenSlugs.add(slug);
+      demos.push(buildDefaultThemeSampleInvitation(theme, templateInv));
+    }
+    return demos;
+  }, [syncedThemes, savedInvitationsPool, orderDerivedInvitations]);
+
+  const clientOnlyInvitations = useMemo(() => {
+    const orderSlugs = new Set(orderDerivedInvitations.map((o) => o.slug.toLowerCase()));
+    return savedInvitationsPool.filter((inv) => !orderSlugs.has(inv.slug.toLowerCase()));
+  }, [savedInvitationsPool, orderDerivedInvitations]);
+
+  const previewInvitations = useMemo(() => {
+    const combined: Invitation[] = [];
+    const seen = new Set<string>();
+    for (const inv of [...orderDerivedInvitations, ...savedInvitationsPool, ...themeDemoInvitations]) {
+      const key = inv.slug.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(inv);
+    }
+    return combined;
+  }, [orderDerivedInvitations, savedInvitationsPool, themeDemoInvitations]);
   const firstTheme = syncedThemes[0];
   const makeFallbackTheme = (): ThemeTemplate => ({
     id: `theme-custom-${Date.now()}`,
@@ -353,9 +566,12 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
 
   const [selectedThemeId, setSelectedThemeId] = useState<string>(firstTheme?.id ?? '');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('page');
+  const [studioMode, setStudioMode] = useState<'simple' | 'advanced'>('simple');
   const [drawerCollapsed, setDrawerCollapsed] = useState(false);
   const [activeSectionId, setActiveSectionId] = useState<CanvasSectionId>('cover');
   const [activeCustomPageId, setActiveCustomPageId] = useState<string>('');
+  const [activeFeatureAnchor, setActiveFeatureAnchor] = useState<string>('');
+  const [sectionFocusSeq, setSectionFocusSeq] = useState(0);
   const [showAddPageMenu, setShowAddPageMenu] = useState(false);
   const [pageSearchQuery, setPageSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'editor' | 'preview'>('editor');
@@ -380,9 +596,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     firstTheme ? structuredClone(firstTheme) : makeFallbackTheme()
   );
   const [editorPreviewMode, setEditorPreviewMode] = useState<'live-theme' | 'canvas'>(() =>
-    firstTheme &&
-    !hasRealCanvasOverrides(firstTheme) &&
-    !firstTheme.id.startsWith('theme-scratch-')
+    firstTheme && !firstTheme.id.startsWith('theme-scratch-')
       ? 'live-theme'
       : 'canvas'
   );
@@ -396,6 +610,12 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
 
   const [selectedElementId, setSelectedElementId] = useState<string>('');
   const [selectedBlockId, setSelectedBlockId] = useState<string>('');
+  const [selectedLiveNode, setSelectedLiveNode] = useState<LiveNodeDescriptor | null>(null);
+  const [liveInlineEditNodeId, setLiveInlineEditNodeId] = useState<string>('');
+  const [inlineEditTarget, setInlineEditTarget] = useState<
+    { kind: 'block'; blockId: string } | { kind: 'element'; elementId: string } | null
+  >(null);
+  const [stageQuickEditOpen, setStageQuickEditOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const blockDragRef = useRef<{
     blockId: string;
@@ -405,11 +625,30 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     startY: number;
     snapshotTaken: boolean;
   } | null>(null);
+  const transformDragRef = useRef<{
+    targetKind: 'element' | 'block';
+    targetId: string;
+    handle: CanvasHandleType;
+    startClientX: number;
+    startClientY: number;
+    centerClientX: number;
+    centerClientY: number;
+    startWidth: number;
+    startHeight: number;
+    startFontSize: number;
+    startScale: number;
+    startRotation: number;
+    snapshotTaken: boolean;
+  } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const imageElUploadRef = useRef<HTMLInputElement | null>(null);
   const animTabImageUploadRef = useRef<HTMLInputElement | null>(null);
   const customPageBgUploadRef = useRef<HTMLInputElement | null>(null);
+  const stageBlockImageUploadRef = useRef<HTMLInputElement | null>(null);
+  const stageBgImageUploadRef = useRef<HTMLInputElement | null>(null);
+  const stageGalleryUploadRef = useRef<HTMLInputElement | null>(null);
   const [customImageUrlInput, setCustomImageUrlInput] = useState('');
+  const [stageGalleryUrlInput, setStageGalleryUrlInput] = useState('');
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const initialMatchedInv =
@@ -464,10 +703,23 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     });
   }, []);
 
+  const [activeSyncedOrder, setActiveSyncedOrder] = useState<any | null>(() => {
+    if (syncedOrder) return syncedOrder;
+    try {
+      const raw = localStorage.getItem('yc_active_studio_order');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.id || parsed.nama_klien)) return parsed;
+      }
+    } catch {}
+    return null;
+  });
+
   const syncInvitationBySlug = useCallback(
     (slug?: string) => {
+      const lower = String(slug ?? '').trim().toLowerCase();
       const matched =
-        previewInvitations.find((inv) => inv.slug === slug) ??
+        previewInvitations.find((inv) => inv.slug.toLowerCase() === lower) ??
         previewInvitations[0] ??
         null;
       setSelectedInvSlug(matched?.slug ?? '');
@@ -477,7 +729,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     [previewInvitations]
   );
 
-  const handleSelectTheme = (themeId: string) => {
+  const handleSelectTheme = useCallback((themeId: string, shouldSyncInv = true) => {
     const target = syncedThemes.find((t) => t.id === themeId);
     if (!target) return;
     isDirtyRef.current = false;
@@ -485,20 +737,96 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     setSelectedThemeId(target.id);
     setDraft(structuredClone(target));
     setEditorPreviewMode(
-      !hasRealCanvasOverrides(target) && !target.id.startsWith('theme-scratch-')
-        ? 'live-theme'
-        : 'canvas'
+      !target.id.startsWith('theme-scratch-') ? 'live-theme' : 'canvas'
     );
     setHistoryPast([]);
     setHistoryFuture([]);
     setSelectedElementId('');
     setSelectedBlockId('');
+    setSelectedLiveNode(null);
+    setLiveInlineEditNodeId('');
+    setInlineEditTarget(null);
+    setStageQuickEditOpen(false);
     setActiveCustomPageId('');
     setShowAddPageMenu(false);
     setPreviewCoverOpen(false);
-    syncInvitationBySlug(target.sampleSlug);
+    if (shouldSyncInv) {
+      syncInvitationBySlug(target.sampleSlug);
+    }
     showToast(`Tema "${target.name}" dimuat ke Studio.`);
-  };
+  }, [syncedThemes, syncInvitationBySlug, showToast]);
+
+  const syncStudioWithOrder = useCallback(
+    (ord: any | null, showToastNotif = true) => {
+      if (!ord) {
+        setActiveSyncedOrder(null);
+        try {
+          localStorage.removeItem('yc_active_studio_order');
+          localStorage.removeItem('yc_active_studio_order_id');
+        } catch {}
+        if (onSelectSyncedOrder) onSelectSyncedOrder(null);
+        if (firstTheme?.sampleSlug) {
+          syncInvitationBySlug(firstTheme.sampleSlug);
+        }
+        if (showToastNotif) {
+          showToast('Sinkronisasi pesanan dilepas. Menampilkan data contoh default.');
+        }
+        return;
+      }
+
+      setActiveSyncedOrder(ord);
+      try {
+        localStorage.setItem('yc_active_studio_order', JSON.stringify(ord));
+        localStorage.setItem('yc_active_studio_order_id', ord.id);
+      } catch {}
+      if (onSelectSyncedOrder) onSelectSyncedOrder(ord);
+
+      // 1. Switch theme to match the client order
+      const parsed = parseOrderDraftFromCatatan(ord.catatan);
+      const themeCandidate = parsed?.draft?.temaPilihan || ord.tema_pilihan || '';
+      const matchedTheme =
+        syncedThemes.find((t) => t.id === parsed?.draft?.themeId) ??
+        syncedThemes.find(
+          (t) => t.name.toLowerCase() === String(themeCandidate).toLowerCase()
+        ) ??
+        syncedThemes.find(
+          (t) => t.id.toLowerCase() === String(themeCandidate).toLowerCase()
+        ) ??
+        syncedThemes[0];
+
+      if (matchedTheme) {
+        handleSelectTheme(matchedTheme.id, false);
+      }
+
+      // 2. Load order's client invitation details into canvas & sidebar
+      const orderInv = convertOrderToInvitation(ord, syncedThemes);
+      setSelectedInvSlug(orderInv.slug);
+      setOriginalInvSlug(orderInv.slug);
+      setInvDraft(structuredClone(orderInv));
+
+      if (showToastNotif) {
+        showToast(
+          `✨ Studio Desain tersinkron dengan pesanan ${ord.nama_klien || ord.id} (${matchedTheme?.name || 'Tema'})`
+        );
+      }
+    },
+    [syncedThemes, onSelectSyncedOrder, firstTheme?.sampleSlug, handleSelectTheme, syncInvitationBySlug, showToast]
+  );
+
+  useEffect(() => {
+    if (syncedOrder) {
+      syncStudioWithOrder(syncedOrder, false);
+    }
+  }, [syncedOrder, syncStudioWithOrder]);
+
+  const initialOrderSyncDoneRef = useRef(false);
+  useEffect(() => {
+    if (initialOrderSyncDoneRef.current) return;
+    initialOrderSyncDoneRef.current = true;
+    if (activeSyncedOrder) {
+      syncStudioWithOrder(activeSyncedOrder, false);
+    }
+  }, [activeSyncedOrder, syncStudioWithOrder]);
 
   useEffect(() => {
     if (syncedThemes.length === 0) return;
@@ -510,9 +838,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       setSelectedThemeId(next.id);
       setDraft(structuredClone(next));
       setEditorPreviewMode(
-        !hasRealCanvasOverrides(next) && !next.id.startsWith('theme-scratch-')
-          ? 'live-theme'
-          : 'canvas'
+        !next.id.startsWith('theme-scratch-') ? 'live-theme' : 'canvas'
       );
       setHistoryPast([]);
       setHistoryFuture([]);
@@ -523,11 +849,6 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     if (!isDirtyRef.current && nextSig !== lastSyncedThemeSigRef.current) {
       lastSyncedThemeSigRef.current = nextSig;
       setDraft(structuredClone(matched));
-      setEditorPreviewMode(
-        !hasRealCanvasOverrides(matched) && !matched.id.startsWith('theme-scratch-')
-          ? 'live-theme'
-          : 'canvas'
-      );
     }
   }, [syncedThemes, selectedThemeId, syncInvitationBySlug]);
 
@@ -646,7 +967,11 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     'hero',
     'quote',
     'couple',
+    'countdown',
     'events',
+    'gallery',
+    'gift',
+    'rsvp',
     'footer',
   ];
   const OTHER_BUILTIN_IDS: CanvasSectionId[] = [];
@@ -1010,31 +1335,39 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       ...opts,
     };
     updateCustom({ canvasElements: [...allElements, newEl] });
-    setEditorPreviewMode('canvas');
+    setSelectedLiveNode(null);
+    setLiveInlineEditNodeId('');
     setSelectedElementId(newEl.id);
+    if (editorPreviewMode === 'live-theme') {
+      setStageQuickEditOpen(true);
+    }
     showToast(`Elemen ditambahkan ke halaman "${targetLabel}".`);
   };
 
   const handleSwitchSection = (nextId: CanvasSectionId) => {
     setActiveSectionId(nextId);
     setActiveCustomPageId('');
+    setActiveFeatureAnchor('');
+    setSectionFocusSeq((n) => n + 1);
     setShowAddPageMenu(false);
     setSelectedElementId('');
     setSelectedBlockId('');
-    if (viewMode === 'preview' || editorPreviewMode === 'live-theme') {
-      setPreviewCoverOpen(nextId !== 'cover');
-    }
+    setSelectedLiveNode(null);
+    setLiveInlineEditNodeId('');
+    setInlineEditTarget(null);
+    setPreviewCoverOpen(nextId !== 'cover');
   };
 
   const handleSelectCustomPage = (pageId: string) => {
     setActiveCustomPageId(pageId);
+    setActiveFeatureAnchor('');
+    setSectionFocusSeq((n) => n + 1);
     setEditorPreviewMode('canvas');
     setShowAddPageMenu(false);
     setSelectedElementId('');
     setSelectedBlockId('');
-    if (viewMode === 'preview') {
-      setPreviewCoverOpen(true);
-    }
+    setInlineEditTarget(null);
+    setPreviewCoverOpen(true);
   };
 
   const handleCreateFeaturePage = (kind: InvitationFeatureWidgetKind) => {
@@ -1287,6 +1620,116 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     }
   };
 
+  const getBlockFieldLiveValues = useCallback(
+    (secId: CanvasSectionId, blkId: string, cpPage?: CustomFeaturePage | null, trInput?: BlockTransform) => {
+      const tr = trInput ?? (cpPage ? cpPage.blocks?.[blkId] : custom.sections?.[secId]?.blocks?.[blkId]) ?? {};
+      const secOv = custom.sections?.[secId] ?? {};
+      const feat = effectiveInvitation ? resolveInvitationFeatures(effectiveInvitation) : null;
+      const gNick = effectiveInvitation?.groom.nickname ?? 'Dimas';
+      const bNick = effectiveInvitation?.bride.nickname ?? 'Nadia';
+
+      if (cpPage) {
+        const preset = CUSTOM_FEATURE_PAGE_PRESETS[cpPage.featureKind];
+        switch (blkId) {
+          case 'eyebrow':
+            return { text: tr.text ?? cpPage.eyebrow ?? preset?.eyebrow ?? '', subtext: tr.subtext ?? '', extraText: tr.extraText ?? '', extraText2: tr.extraText2 ?? '', buttonText: tr.buttonText ?? '', imageUrl: tr.imageUrl ?? '', images: tr.images };
+          case 'heading':
+            return { text: tr.text ?? cpPage.heading ?? preset?.heading ?? '', subtext: tr.subtext ?? '', extraText: tr.extraText ?? '', extraText2: tr.extraText2 ?? '', buttonText: tr.buttonText ?? '', imageUrl: tr.imageUrl ?? '', images: tr.images };
+          case 'description':
+            return { text: tr.text ?? cpPage.description ?? preset?.description ?? '', subtext: tr.subtext ?? '', extraText: tr.extraText ?? '', extraText2: tr.extraText2 ?? '', buttonText: tr.buttonText ?? '', imageUrl: tr.imageUrl ?? '', images: tr.images };
+          case 'content':
+            return { text: tr.text ?? '', subtext: tr.subtext ?? '', extraText: tr.extraText ?? '', extraText2: tr.extraText2 ?? '', buttonText: tr.buttonText ?? '', imageUrl: tr.imageUrl ?? '', images: tr.images };
+        }
+      }
+
+      switch (secId) {
+        case 'cover':
+          if (blkId === 'eyebrow') return { text: tr.text ?? secOv.eyebrow ?? defaultStationery.coverEyebrow, subtext: tr.subtext ?? `${gNick[0] ?? 'D'} & ${bNick[0] ?? 'N'}`, extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'portrait') return { text: '', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: tr.imageUrl ?? effectiveInvitation?.heroPhoto ?? '', images: undefined };
+          if (blkId === 'coupleName') return { text: tr.text ?? `${gNick} & ${bNick}`, subtext: tr.subtext ?? (effectiveInvitation ? formatShortDate(effectiveInvitation.akad.date) : ''), extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'guest') return { text: tr.text ?? custom.coverGreetingLabel ?? 'Kepada Yth.', subtext: tr.subtext ?? 'Budi Santoso', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'button') return { text: tr.text ?? custom.coverButtonLabel ?? 'Buka Undangan', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          break;
+        case 'hero':
+          if (blkId === 'eyebrow') return { text: tr.text ?? secOv.eyebrow ?? defaultStationery.coverEyebrow, subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'portrait') return { text: '', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: tr.imageUrl ?? effectiveInvitation?.heroPhoto ?? '', images: undefined };
+          if (blkId === 'coupleName') return { text: tr.text ?? `${gNick} & ${bNick}`, subtext: tr.subtext ?? '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'date') return { text: tr.text ?? (effectiveInvitation ? formatIndonesianDate(effectiveInvitation.akad.date) : ''), subtext: tr.subtext ?? effectiveInvitation?.akad.venue ?? '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'scrollHint') return { text: tr.text ?? 'Gulir', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          break;
+        case 'quote':
+          if (blkId === 'eyebrow') return { text: tr.text ?? secOv.eyebrow ?? 'Ayat & Doa', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'text') return { text: tr.text ?? secOv.description ?? effectiveInvitation?.quote.text ?? '', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'source') return { text: tr.text ?? secOv.heading ?? effectiveInvitation?.quote.source ?? '', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          break;
+        case 'couple':
+          if (blkId === 'header') return { text: tr.text ?? secOv.heading ?? 'Mempelai', subtext: tr.subtext ?? secOv.eyebrow ?? 'Dengan Memohon Rahmat Tuhan', extraText: tr.extraText ?? secOv.description ?? 'Kami bermaksud mengundang Bapak/Ibu/Saudara/i untuk menghadiri hari bahagia kami.', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'groom') return { text: tr.text ?? effectiveInvitation?.groom.fullName ?? '', subtext: tr.subtext ?? effectiveInvitation?.groom.parentsLabel ?? '', extraText: tr.extraText ?? 'Mempelai Pria', extraText2: tr.extraText2 ?? effectiveInvitation?.groom.instagram ?? '', buttonText: '', imageUrl: tr.imageUrl ?? effectiveInvitation?.groom.photoUrl ?? '', images: undefined };
+          if (blkId === 'bride') return { text: tr.text ?? effectiveInvitation?.bride.fullName ?? '', subtext: tr.subtext ?? effectiveInvitation?.bride.parentsLabel ?? '', extraText: tr.extraText ?? 'Mempelai Wanita', extraText2: tr.extraText2 ?? effectiveInvitation?.bride.instagram ?? '', buttonText: '', imageUrl: tr.imageUrl ?? effectiveInvitation?.bride.photoUrl ?? '', images: undefined };
+          break;
+        case 'countdown':
+          if (blkId === 'header') return { text: tr.text ?? secOv.heading ?? 'Menuju Hari Bahagia', subtext: tr.subtext ?? secOv.eyebrow ?? 'Menghitung Hari', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'pavilion') return { text: '', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: tr.imageUrl ?? defaultStationery.pavilionImg ?? effectiveInvitation?.heroPhoto ?? '', images: undefined };
+          if (blkId === 'timer') return { text: tr.text ?? 'Hari, Jam, Menit, Detik', subtext: tr.subtext ?? 'Acara pernikahan telah berlangsung. Terima kasih atas doa dan kehadirannya.', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'actions') return { text: tr.text ?? feat?.calendarButtonLabel ?? 'Simpan ke Google Calendar', subtext: tr.subtext ?? feat?.icsButtonLabel ?? 'Unduh File Kalender (.ics)', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          break;
+        case 'events':
+          if (blkId === 'header') return { text: tr.text ?? secOv.heading ?? 'Waktu & Lokasi', subtext: tr.subtext ?? secOv.eyebrow ?? 'Rangkaian Acara', extraText: tr.extraText ?? secOv.description ?? '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'akad') return { text: tr.text ?? effectiveInvitation?.akad.label ?? 'Akad Nikah', subtext: tr.subtext ?? effectiveInvitation?.akad.venue ?? '', extraText: tr.extraText ?? (effectiveInvitation ? `Pukul ${effectiveInvitation.akad.startTime} – ${effectiveInvitation.akad.endTime} WIB` : ''), extraText2: tr.extraText2 ?? effectiveInvitation?.akad.address ?? '', buttonText: tr.buttonText ?? feat?.mapsButtonLabel ?? 'Buka Google Maps', imageUrl: '', images: undefined };
+          if (blkId === 'resepsi') return { text: tr.text ?? effectiveInvitation?.resepsi.label ?? 'Resepsi', subtext: tr.subtext ?? effectiveInvitation?.resepsi.venue ?? '', extraText: tr.extraText ?? (effectiveInvitation ? `Pukul ${effectiveInvitation.resepsi.startTime} – ${effectiveInvitation.resepsi.endTime} WIB` : ''), extraText2: tr.extraText2 ?? effectiveInvitation?.resepsi.address ?? '', buttonText: tr.buttonText ?? feat?.mapsButtonLabel ?? 'Buka Google Maps', imageUrl: '', images: undefined };
+          if (blkId === 'qr') return { text: tr.text ?? feat?.qrCheckinLabel ?? 'QR Check-in Tamu', subtext: tr.subtext ?? feat?.qrCheckinNote ?? 'Tunjukkan QR Code ini saat registrasi di lokasi acara.', extraText: '', extraText2: '', buttonText: tr.buttonText ?? feat?.liveStreamLabel ?? 'Tonton Live Streaming', imageUrl: '', images: undefined };
+          break;
+        case 'gallery': {
+          const firstStory = effectiveInvitation?.loveStory?.[0];
+          const basePhotos = tr.images ?? effectiveInvitation?.galleryPhotos ?? [];
+          if (blkId === 'header') return { text: tr.text ?? secOv.heading ?? feat?.loveStoryHeading ?? 'Galeri Foto', subtext: tr.subtext ?? secOv.eyebrow ?? 'Kisah & Momen', extraText: tr.extraText ?? secOv.description ?? '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'story') return { text: tr.text ?? firstStory?.title ?? '', subtext: tr.subtext ?? firstStory?.story ?? '', extraText: tr.extraText ?? firstStory?.year ?? '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'grid') return { text: '', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: basePhotos };
+          break;
+        }
+        case 'gift': {
+          const firstBank = effectiveInvitation?.bankAccounts?.[0];
+          if (blkId === 'header') return { text: tr.text ?? secOv.heading ?? feat?.envelopeHeading ?? 'Amplop Digital', subtext: tr.subtext ?? secOv.description ?? 'Doa restu Anda adalah karunia terbesar bagi kami. Apabila berkenan memberikan tanda kasih, dapat melalui tautan di bawah ini.', extraText: tr.extraText ?? secOv.eyebrow ?? 'Tanda Kasih', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'banks') return { text: tr.text ?? feat?.envelopeCopyLabel ?? 'Salin Nomor Rekening', subtext: tr.subtext ?? firstBank?.bankName ?? '', extraText: tr.extraText ?? firstBank?.accountNumber ?? '', extraText2: tr.extraText2 ?? firstBank?.accountHolder ?? '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'address') return { text: tr.text ?? feat?.giftRegistryHeading ?? 'Kirim Kado Fisik', subtext: tr.subtext ?? effectiveInvitation?.giftAddress.address ?? '', extraText: tr.extraText ?? (effectiveInvitation ? `${effectiveInvitation.giftAddress.recipient} · ${effectiveInvitation.giftAddress.phone}` : ''), extraText2: '', buttonText: tr.buttonText ?? feat?.giftCopyLabel ?? 'Salin Alamat Pengiriman', imageUrl: '', images: undefined };
+          break;
+        }
+        case 'rsvp':
+          if (blkId === 'header') return { text: tr.text ?? secOv.heading ?? feat?.rsvpHeading ?? 'Konfirmasi & Ucapan', subtext: tr.subtext ?? secOv.eyebrow ?? feat?.rsvpSubtitle ?? 'RSVP', extraText: tr.extraText ?? '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'form') return { text: tr.text ?? feat?.rsvpButtonLabel ?? 'Kirim Ucapan & Konfirmasi', subtext: tr.subtext ?? 'Nama Lengkap', extraText: tr.extraText ?? 'Kehadiran | Jumlah Tamu', extraText2: tr.extraText2 ?? 'Ucapan & Doa', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'wishes') return { text: tr.text ?? 'Ucapan & Doa Tamu', subtext: tr.subtext ?? 'Belum ada ucapan. Jadilah yang pertama memberikan doa terbaik.', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          break;
+        case 'footer':
+          if (blkId === 'monogram') return { text: tr.text ?? secOv.heading ?? `${gNick} & ${bNick}`, subtext: tr.subtext ?? '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'note') return { text: tr.text ?? custom.footerClosingNote ?? secOv.description ?? 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.', subtext: '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          if (blkId === 'brand') return { text: tr.text ?? custom.footerBrandText ?? 'Undangan digital oleh YouthCreative', subtext: tr.subtext ?? '', extraText: '', extraText2: '', buttonText: '', imageUrl: '', images: undefined };
+          break;
+      }
+
+      return {
+        text: tr.text ?? '',
+        subtext: tr.subtext ?? '',
+        extraText: tr.extraText ?? '',
+        extraText2: tr.extraText2 ?? '',
+        buttonText: tr.buttonText ?? '',
+        imageUrl: tr.imageUrl ?? '',
+        images: tr.images,
+      };
+    },
+    [custom, effectiveInvitation, defaultStationery]
+  );
+
+  const SIMPLE_INLINE_BLOCK_IDS = new Set([
+    'eyebrow',
+    'button',
+    'scrollHint',
+    'text',
+    'source',
+    'note',
+    'heading',
+    'description',
+  ]);
+
   const handleBlockPointerDown = (blockId: string, e: React.PointerEvent<HTMLDivElement>) => {
     const curr = activeBlockMap[blockId] ?? {};
     blockDragRef.current = {
@@ -1299,13 +1742,319 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
     };
     setSelectedBlockId(blockId);
     setSelectedElementId('');
+    setInlineEditTarget((prev) =>
+      prev && prev.kind === 'block' && prev.blockId === blockId ? prev : null
+    );
     if (sidebarTab !== 'animation') {
       setSidebarTab('page');
     }
   };
 
-  // Drag handler for both custom elements and built-in layout blocks
+  const handleBlockDoubleClick = (blockId: string) => {
+    const meta = activeSectionBlocks.find((b) => b.id === blockId);
+    setSelectedBlockId(blockId);
+    setSelectedElementId('');
+    if (meta?.supportsText && SIMPLE_INLINE_BLOCK_IDS.has(blockId)) {
+      setInlineEditTarget({ kind: 'block', blockId });
+      setStageQuickEditOpen(false);
+    } else {
+      setInlineEditTarget(null);
+      setStageQuickEditOpen(true);
+    }
+  };
+
+  const handleBlockInlineCommit = (blockId: string, nextText: string) => {
+    updateBlock(blockId, { text: nextText });
+    setInlineEditTarget(null);
+    showToast('Teks blok diperbarui langsung di kanvas.');
+  };
+
+  const handleBlockHandlePointerDown = (
+    blockId: string,
+    handle: CanvasHandleType,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    e.stopPropagation();
+    const host = (e.currentTarget as HTMLElement).closest('[data-canvas-block]') as HTMLElement | null;
+    const rect = host?.getBoundingClientRect();
+    const centerClientX = rect ? rect.left + rect.width / 2 : e.clientX;
+    const centerClientY = rect ? rect.top + rect.height / 2 : e.clientY;
+    const curr = activeBlockMap[blockId] ?? {};
+    transformDragRef.current = {
+      targetKind: 'block',
+      targetId: blockId,
+      handle,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      centerClientX,
+      centerClientY,
+      startWidth: rect?.width ?? 160,
+      startHeight: rect?.height ?? 80,
+      startFontSize: curr.fontSize ?? 18,
+      startScale: curr.scale ?? 1,
+      startRotation: curr.rotation ?? 0,
+      snapshotTaken: false,
+    };
+    setSelectedBlockId(blockId);
+    setSelectedElementId('');
+  };
+
+  const handleElementDoubleClick = (el: CustomCanvasElement) => {
+    setSelectedElementId(el.id);
+    setSelectedBlockId('');
+    if (el.type === 'text' || el.type === 'sticker' || el.type === 'divider') {
+      setInlineEditTarget({ kind: 'element', elementId: el.id });
+      setStageQuickEditOpen(false);
+    } else {
+      setInlineEditTarget(null);
+      setStageQuickEditOpen(true);
+    }
+  };
+
+  const handleElementHandlePointerDown = (
+    el: CustomCanvasElement,
+    handle: CanvasHandleType,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    e.stopPropagation();
+    if (el.locked) return;
+    const host = (e.currentTarget as HTMLElement).parentElement;
+    const rect = host?.getBoundingClientRect();
+    const centerClientX = rect ? rect.left + rect.width / 2 : e.clientX;
+    const centerClientY = rect ? rect.top + rect.height / 2 : e.clientY;
+    transformDragRef.current = {
+      targetKind: 'element',
+      targetId: el.id,
+      handle,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      centerClientX,
+      centerClientY,
+      startWidth: el.width ?? 160,
+      startHeight: el.height ?? 140,
+      startFontSize: el.fontSize ?? 18,
+      startScale: 1,
+      startRotation: el.rotation ?? 0,
+      snapshotTaken: false,
+    };
+    setSelectedElementId(el.id);
+    setSelectedBlockId('');
+  };
+
+  const handleStudioSelectFromLivePreview = useCallback(
+    (sectionId: CanvasSectionId, blockId: string, openCanvasOrQuick?: boolean) => {
+      setActiveCustomPageId('');
+      setActiveFeatureAnchor('');
+      setActiveSectionId(sectionId);
+      setSelectedBlockId(blockId);
+      setSelectedElementId('');
+      setPreviewCoverOpen(sectionId !== 'cover');
+      if (openCanvasOrQuick) {
+        setEditorPreviewMode('canvas');
+        const targetMeta = SECTION_BLOCKS_META[sectionId]?.find((b) => b.id === blockId);
+        if (targetMeta?.supportsText && SIMPLE_INLINE_BLOCK_IDS.has(blockId)) {
+          setInlineEditTarget({ kind: 'block', blockId });
+          setStageQuickEditOpen(false);
+        } else {
+          setInlineEditTarget(null);
+          setStageQuickEditOpen(true);
+        }
+      } else {
+        setInlineEditTarget(null);
+        setStageQuickEditOpen(true);
+      }
+      if (sidebarTab !== 'animation') {
+        setSidebarTab('page');
+      }
+    },
+    [sidebarTab]
+  );
+
+  const handleStudioSelectCustomPageBlockFromLivePreview = useCallback(
+    (pageId: string, blockId: string, openCanvasOrQuick?: boolean) => {
+      setActiveCustomPageId(pageId);
+      setActiveFeatureAnchor('');
+      setSelectedBlockId(blockId);
+      setSelectedElementId('');
+      setSelectedLiveNode(null);
+      setPreviewCoverOpen(true);
+      if (openCanvasOrQuick) {
+        setEditorPreviewMode('canvas');
+      }
+      setInlineEditTarget(null);
+      setLiveInlineEditNodeId('');
+      setStageQuickEditOpen(true);
+      if (sidebarTab !== 'animation') {
+        setSidebarTab('page');
+      }
+    },
+    [sidebarTab]
+  );
+
+  const handleUpdateLiveNode = useCallback(
+    (nodeId: string, patch: Partial<LiveNodeOverride>, recordHistory = true) => {
+      applyDraft((prev) => {
+        const currMap = prev.customDesign?.liveOverrides ?? {};
+        const curr = currMap[nodeId] ?? {};
+        return {
+          ...prev,
+          customDesign: {
+            ...(prev.customDesign ?? {}),
+            liveOverrides: {
+              ...currMap,
+              [nodeId]: { ...curr, ...patch },
+            },
+          },
+        };
+      }, recordHistory);
+    },
+    [applyDraft]
+  );
+
+  const handleResetLiveNode = useCallback(
+    (nodeId: string) => {
+      applyDraft((prev) => {
+        const currMap = { ...(prev.customDesign?.liveOverrides ?? {}) };
+        delete currMap[nodeId];
+        return {
+          ...prev,
+          customDesign: {
+            ...(prev.customDesign ?? {}),
+            liveOverrides: currMap,
+          },
+        };
+      }, true);
+      showToast('Elemen dikembalikan ke desain asli.');
+    },
+    [applyDraft, showToast]
+  );
+
+  const handleResetAllLiveOverrides = useCallback(() => {
+    applyDraft((prev) => ({
+      ...prev,
+      customDesign: {
+        ...(prev.customDesign ?? {}),
+        liveOverrides: {},
+        globalFontFamily: undefined,
+        globalBgColor: undefined,
+        globalTextColor: undefined,
+        globalMutedColor: undefined,
+        globalCardBg: undefined,
+        globalCardBorder: undefined,
+        globalBorderRadius: undefined,
+        hideAllOrnaments: false,
+      },
+    }), true);
+    setSelectedLiveNode(null);
+    setLiveInlineEditNodeId('');
+    showToast('Seluruh kustomisasi desain dikembalikan ke Tema Asli.');
+  }, [applyDraft, showToast]);
+
+  const handleUpdateElementById = useCallback(
+    (elId: string, patch: Partial<CustomCanvasElement>, recordHistory = true) => {
+      applyDraft((prev) => ({
+        ...prev,
+        customDesign: {
+          ...(prev.customDesign ?? {}),
+          canvasElements: (prev.customDesign?.canvasElements ?? []).map((el) =>
+            el.id === elId ? { ...el, ...patch } : el
+          ),
+        },
+      }), recordHistory);
+    },
+    [applyDraft]
+  );
+
+  const liveOverridesMap = draft.customDesign?.liveOverrides ?? {};
+  const activeLiveOverride: LiveNodeOverride = selectedLiveNode
+    ? (liveOverridesMap[selectedLiveNode.id] ?? {})
+    : {};
+  const hiddenLiveNodeEntries = useMemo(
+    () => Object.entries(liveOverridesMap).filter(([, ov]) => Boolean(ov?.hidden)),
+    [liveOverridesMap]
+  );
+  const liveOverrideCount = Object.keys(liveOverridesMap).length;
+
+  // Drag, resize & rotate handler for custom elements and built-in layout blocks
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // 0. Resizing or Rotating via corner/rotate handle
+    if (transformDragRef.current) {
+      const td = transformDragRef.current;
+      if (!td.snapshotTaken) {
+        setHistoryPast((past) => [...past.slice(-24), structuredClone(draft)]);
+        setHistoryFuture([]);
+        td.snapshotTaken = true;
+      }
+
+      if (td.handle === 'rotate') {
+        const angleRad = Math.atan2(e.clientY - td.centerClientY, e.clientX - td.centerClientX);
+        let deg = Math.round((angleRad * 180) / Math.PI + 90);
+        if (deg > 180) deg -= 360;
+        if (deg < -180) deg += 360;
+        for (const snapDeg of [0, 90, -90, 180, -180]) {
+          if (Math.abs(deg - snapDeg) <= 4) {
+            deg = snapDeg === -180 ? 180 : snapDeg;
+            break;
+          }
+        }
+        if (td.targetKind === 'block') {
+          updateBlock(td.targetId, { rotation: deg }, false);
+        } else {
+          updateCustom(
+            {
+              canvasElements: allElements.map((item) =>
+                item.id === td.targetId ? { ...item, rotation: deg } : item
+              ),
+            },
+            false
+          );
+        }
+        return;
+      }
+
+      const startDist = Math.max(
+        16,
+        Math.hypot(td.startClientX - td.centerClientX, td.startClientY - td.centerClientY)
+      );
+      const currDist = Math.max(
+        12,
+        Math.hypot(e.clientX - td.centerClientX, e.clientY - td.centerClientY)
+      );
+      const ratio = currDist / startDist;
+
+      if (td.targetKind === 'block') {
+        const nextScale = Math.max(0.5, Math.min(1.6, Number((td.startScale * ratio).toFixed(2))));
+        updateBlock(td.targetId, { scale: nextScale }, false);
+        return;
+      }
+
+      const targetEl = allElements.find((item) => item.id === td.targetId);
+      if (!targetEl) return;
+      if (targetEl.type === 'image' || targetEl.type === 'shape' || targetEl.type === 'feature') {
+        const nextW = Math.max(40, Math.min(340, Math.round(td.startWidth * ratio)));
+        const nextH = Math.max(40, Math.min(480, Math.round(td.startHeight * ratio)));
+        updateCustom(
+          {
+            canvasElements: allElements.map((item) =>
+              item.id === td.targetId ? { ...item, width: nextW, height: nextH } : item
+            ),
+          },
+          false
+        );
+      } else {
+        const nextFont = Math.max(9, Math.min(96, Math.round(td.startFontSize * ratio)));
+        updateCustom(
+          {
+            canvasElements: allElements.map((item) =>
+              item.id === td.targetId ? { ...item, fontSize: nextFont } : item
+            ),
+          },
+          false
+        );
+      }
+      return;
+    }
+
     // 1. Dragging a built-in layout block (pixel offset, zoom-adjusted)
     if (blockDragRef.current) {
       const drag = blockDragRef.current;
@@ -1363,6 +2112,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const stopDragging = () => {
     setIsDragging(false);
     blockDragRef.current = null;
+    transformDragRef.current = null;
     setSnapGuideX(false);
     setSnapGuideY(false);
     dragSnapshotTaken.current = false;
@@ -1441,8 +2191,12 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       }
 
       if (e.key === 'Escape') {
+        setInlineEditTarget(null);
+        setLiveInlineEditNodeId('');
         setSelectedElementId('');
         setSelectedBlockId('');
+        setSelectedLiveNode(null);
+        setStageQuickEditOpen(false);
         return;
       }
 
@@ -1640,29 +2394,51 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
   const handleDuplicateAsNew = () => {
     const nowIso = new Date().toISOString();
     const newId = `theme-custom-${Date.now()}`;
-    const newName = `${draft.name.trim() || 'Tema Baru'} (Salinan)`;
+    const targetInvSlug = invDraft?.slug?.trim() || draft.sampleSlug;
+    const coupleTag = invDraft
+      ? `${invDraft.groom.nickname} & ${invDraft.bride.nickname}`
+      : '';
+    const newName =
+      coupleTag && isCoreThemeId(draft.id)
+        ? `${draft.name.trim()} · ${coupleTag}`
+        : `${draft.name.trim() || 'Tema Baru'} (Salinan)`;
     const cloned: ThemeTemplate = {
       ...structuredClone(draft),
       id: newId,
       name: newName,
+      sampleSlug: targetInvSlug,
       updatedAt: nowIso,
     };
+    const nextInv = invDraft
+      ? {
+          ...invDraft,
+          themeId: newId,
+          packageTier: cloned.category,
+          updatedAt: nowIso,
+        }
+      : null;
     isDirtyRef.current = false;
     lastSyncedThemeSigRef.current = `${cloned.id}|${cloned.updatedAt ?? ''}|${cloned.name}`;
     void Promise.resolve(onSaveTheme(cloned)).catch((err) => {
       showToast(`Gagal menyimpan salinan tema: ${err instanceof Error ? err.message : String(err)}`);
     });
+    if (nextInv) {
+      setInvDraft(nextInv);
+      void Promise.resolve(onSaveInvitation?.(nextInv, originalInvSlug)).catch(() => {});
+    }
     setSelectedThemeId(newId);
     setDraft(cloned);
     setEditorPreviewMode(
-      !hasRealCanvasOverrides(cloned) && !cloned.id.startsWith('theme-scratch-')
-        ? 'live-theme'
-        : 'canvas'
+      !cloned.id.startsWith('theme-scratch-') ? 'live-theme' : 'canvas'
     );
     setHistoryPast([]);
     setHistoryFuture([]);
     onSelectCreatedTheme?.(newName);
-    showToast(`Tema baru "${newName}" dibuat!`);
+    showToast(
+      nextInv
+        ? `Tema khusus "${newName}" dibuat & terhubung ke /${nextInv.slug}!`
+        : `Tema baru "${newName}" dibuat!`
+    );
   };
 
   const liveFrameStyle = custom.portraitFrameStyle || defaultStationery.portraitFrameStyle;
@@ -1672,16 +2448,12 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       ? custom.rsvpIvoryCard
       : Boolean(defaultStationery.rsvpIvoryCard);
   const hasDraftCanvasOverrides = hasRealCanvasOverrides(draft);
-  const isDraftScratch = draft.id.startsWith('theme-scratch-');
-  const isDraftCoreSynced =
-    !hasDraftCanvasOverrides && !isDraftScratch && (isCoreThemeId(draft.id) || Boolean(draft.id));
   const showSyncedLiveThemeInStage =
     Boolean(effectiveInvitation) &&
     (viewMode === 'preview' ||
       (viewMode === 'editor' &&
         editorPreviewMode === 'live-theme' &&
-        !activeCustomPage &&
-        isDraftCoreSynced));
+        !activeCustomPage));
 
   return (
     <div
@@ -1718,8 +2490,9 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
           <select
             value={selectedThemeId}
             onChange={(e) => handleSelectTheme(e.target.value)}
-            className="max-w-[180px] sm:max-w-[230px] px-2.5 py-1.5 rounded-lg bg-[#1e2228] border border-[#353b44] text-xs font-medium text-white focus:outline-none focus:border-[#00c4cc] cursor-pointer"
+            className="max-w-[165px] sm:max-w-[205px] px-2.5 py-1.5 rounded-lg bg-[#1e2228] border border-[#353b44] text-xs font-medium text-white focus:outline-none focus:border-[#00c4cc] cursor-pointer"
             aria-label="Pilih tema untuk diedit"
+            title="Pilih tema undangan untuk dikustomisasi"
           >
             {syncedThemes.map((t) => (
               <option key={t.id} value={t.id}>
@@ -1727,6 +2500,85 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
               </option>
             ))}
           </select>
+
+          {/* All Website Appearances & Invitations Selector (Orders + Client + Unordered Catalog Demos) */}
+          <select
+            value={effectiveInvitation?.slug ?? ''}
+            onChange={(e) => {
+              const chosenSlug = e.target.value;
+              if (!chosenSlug) return;
+              const matchedOrder = availableOrders.find((o: any) => {
+                const c = convertOrderToInvitation(o, syncedThemes);
+                return c.slug.toLowerCase() === chosenSlug.toLowerCase();
+              });
+              if (matchedOrder) {
+                syncStudioWithOrder(matchedOrder);
+                return;
+              }
+              const targetInv = previewInvitations.find(
+                (inv) => inv.slug.toLowerCase() === chosenSlug.toLowerCase()
+              );
+              if (!targetInv) return;
+              if (activeSyncedOrder) {
+                setActiveSyncedOrder(null);
+                onSelectSyncedOrder?.(null);
+              }
+              const matchedTheme =
+                syncedThemes.find((t) => t.id === targetInv.themeId) ??
+                syncedThemes.find((t) => t.sampleSlug?.toLowerCase() === targetInv.slug.toLowerCase()) ??
+                syncedThemes.find((t) => t.id === resolveCoreThemeId(targetInv.themeId, targetInv.packageTier));
+              if (matchedTheme && matchedTheme.id !== selectedThemeId) {
+                handleSelectTheme(matchedTheme.id, false);
+              }
+              syncInvitationBySlug(targetInv.slug);
+              showToast(`Membuka tampilan /${targetInv.slug} (${targetInv.groom.nickname} & ${targetInv.bride.nickname})`);
+            }}
+            className="max-w-[175px] sm:max-w-[235px] px-2.5 py-1.5 rounded-lg bg-[#182428] border border-[#00c4cc]/45 text-xs font-medium text-[#9ff3f7] focus:outline-none focus:border-[#00c4cc] cursor-pointer"
+            aria-label="Pilih tampilan atau undangan website"
+            title="Pilih undangan pesanan, undangan klien, atau tampilan tema katalog yang belum dipesan"
+          >
+            {orderDerivedInvitations.length > 0 && (
+              <optgroup label={`Pesanan Masuk (${orderDerivedInvitations.length})`}>
+                {orderDerivedInvitations.map((inv) => (
+                  <option key={`ord-${inv.slug}`} value={inv.slug}>
+                    📥 /{inv.slug} · {inv.groom.nickname} &amp; {inv.bride.nickname}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {clientOnlyInvitations.length > 0 && (
+              <optgroup label={`Undangan Klien (${clientOnlyInvitations.length})`}>
+                {clientOnlyInvitations.map((inv) => (
+                  <option key={`cli-${inv.slug}`} value={inv.slug}>
+                    💍 /{inv.slug} · {inv.groom.nickname} &amp; {inv.bride.nickname}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {themeDemoInvitations.length > 0 && (
+              <optgroup label={`Tampilan Katalog / Belum Dipesan (${themeDemoInvitations.length})`}>
+                {themeDemoInvitations.map((inv) => {
+                  const th = syncedThemes.find((t) => t.id === inv.themeId);
+                  return (
+                    <option key={`demo-${inv.slug}`} value={inv.slug}>
+                      🎨 {th?.name || inv.themeId} (/{inv.slug})
+                    </option>
+                  );
+                })}
+              </optgroup>
+            )}
+          </select>
+
+          {activeSyncedOrder && (
+            <button
+              type="button"
+              onClick={() => syncStudioWithOrder(null)}
+              className="p-1.5 rounded-lg text-[#c7cdd6] hover:bg-[#252a32] hover:text-white cursor-pointer"
+              title="Lepas sinkronisasi pesanan"
+            >
+              <X className="w-3.5 h-3.5 text-[#6df0f6]" />
+            </button>
+          )}
 
           <div className="hidden md:flex items-center gap-1 pl-1 border-l border-[#2d323a]">
             <button
@@ -1751,60 +2603,86 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Mode Switcher: Simpel (default) vs Lanjutan */}
           <div className="inline-flex p-0.5 rounded-lg bg-[#1e2228] border border-[#353b44]">
             <button
               type="button"
-              onClick={() => setViewMode('editor')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                viewMode === 'editor' ? 'bg-[#00c4cc] text-[#0e1318]' : 'text-[#b6bcc4] hover:text-white'
+              onClick={() => setStudioMode('simple')}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                studioMode === 'simple' ? 'bg-[#00c4cc] text-[#0e1318]' : 'text-[#b6bcc4] hover:text-white'
               }`}
             >
-              <Layout className="w-3.5 h-3.5" /> Kanvas
+              Simpel
             </button>
             <button
               type="button"
-              onClick={() => {
-                setViewMode('preview');
-                setPreviewCoverOpen(Boolean(activeCustomPage) || activeSectionId !== 'cover');
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                viewMode === 'preview' ? 'bg-[#00c4cc] text-[#0e1318]' : 'text-[#b6bcc4] hover:text-white'
+              onClick={() => setStudioMode('advanced')}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                studioMode === 'advanced' ? 'bg-[#00c4cc] text-[#0e1318]' : 'text-[#b6bcc4] hover:text-white'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" /> Preview Penuh
+              Lanjutan
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1d3b3e] hover:bg-[#254d51] border border-[#00c4cc]/60 text-xs font-bold text-[#6df0f6] cursor-pointer whitespace-nowrap"
-            title="Buat undangan digital baru dari nol"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Buat dari Nol</span>
-          </button>
+          {studioMode === 'advanced' && (
+            <>
+              <div className="inline-flex p-0.5 rounded-lg bg-[#1e2228] border border-[#353b44]">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('editor')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'editor' ? 'bg-[#00c4cc] text-[#0e1318]' : 'text-[#b6bcc4] hover:text-white'
+                  }`}
+                >
+                  <Layout className="w-3.5 h-3.5" /> Kanvas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('preview');
+                    setPreviewCoverOpen(Boolean(activeCustomPage) || activeSectionId !== 'cover');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    viewMode === 'preview' ? 'bg-[#00c4cc] text-[#0e1318]' : 'text-[#b6bcc4] hover:text-white'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" /> Preview Penuh
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleDuplicateAsNew}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252a32] hover:bg-[#313844] border border-[#3a414c] text-xs font-medium text-white cursor-pointer whitespace-nowrap"
-            title="Duplikat menjadi tema baru"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Duplikat</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1d3b3e] hover:bg-[#254d51] border border-[#00c4cc]/60 text-xs font-bold text-[#6df0f6] cursor-pointer whitespace-nowrap"
+                title="Buat undangan digital baru dari nol"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Buat dari Nol</span>
+              </button>
 
-          {onSetAsHeroMockup && (
-            <button
-              type="button"
-              onClick={handlePublishToHero}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252a32] hover:bg-[#313844] border border-[#00c4cc]/45 text-xs font-medium text-[#6df0f6] cursor-pointer whitespace-nowrap"
-              title="Simpan & tampilkan desain ini sebagai Mockup Utama Hero beranda"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Jadikan Hero</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleDuplicateAsNew}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252a32] hover:bg-[#313844] border border-[#3a414c] text-xs font-medium text-white cursor-pointer whitespace-nowrap"
+                title="Duplikat menjadi tema baru"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Duplikat</span>
+              </button>
+
+              {onSetAsHeroMockup && (
+                <button
+                  type="button"
+                  onClick={handlePublishToHero}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#252a32] hover:bg-[#313844] border border-[#00c4cc]/45 text-xs font-medium text-[#6df0f6] cursor-pointer whitespace-nowrap"
+                  title="Simpan & tampilkan desain ini sebagai Mockup Utama Hero beranda"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">Jadikan Hero</span>
+                </button>
+              )}
+            </>
           )}
 
           <button
@@ -1816,7 +2694,7 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             Simpan
           </button>
 
-          {onNavigateHome && (
+          {studioMode === 'advanced' && onNavigateHome && (
             <button
               type="button"
               onClick={onNavigateHome}
@@ -1830,6 +2708,28 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
         </div>
       </header>
 
+      {/* Ambient Order Synchronization Banner */}
+      {activeSyncedOrder && (
+        <div className="bg-gradient-to-r from-[#00c4cc]/20 via-[#2352C4]/20 to-[#0e1318] border-b border-[#00c4cc]/35 px-3 sm:px-4 py-1.5 flex items-center justify-between text-xs text-[#6df0f6] shrink-0">
+          <div className="flex items-center gap-2 truncate">
+            <Sparkles className="w-3.5 h-3.5 text-[#00c4cc] shrink-0" />
+            <span className="truncate">
+              Tersinkron dengan pesanan:{' '}
+              <strong className="text-white">{activeSyncedOrder.nama_klien}</strong> (Tema:{' '}
+              <strong className="text-white">{activeSyncedOrder.tema_pilihan || draft.name}</strong> • Paket:{' '}
+              <strong className="text-white">{activeSyncedOrder.paket_pilihan || 'Sora'}</strong>)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => syncStudioWithOrder(null)}
+            className="text-[11px] text-[#c7cdd6] hover:text-white underline cursor-pointer shrink-0 ml-3"
+          >
+            Lepas Sinkron
+          </button>
+        </div>
+      )}
+
       {/* Toast */}
       {toastMessage && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[#0e1318] border border-[#00c4cc] text-white text-xs font-medium shadow-2xl flex items-center gap-2">
@@ -1839,6 +2739,74 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
       )}
 
       {/* Workspace Body */}
+      {studioMode === 'simple' ? (
+        <SimpleStudioWorkspace
+          draft={draft}
+          effectiveInvitation={effectiveInvitation}
+          invDraft={invDraft}
+          previewInvitations={previewInvitations}
+          activeSectionId={activeSectionId}
+          previewCoverOpen={previewCoverOpen}
+          sectionFocusSeq={sectionFocusSeq}
+          selectedLiveNode={selectedLiveNode}
+          selectedElement={selectedElement}
+          liveInlineEditNodeId={liveInlineEditNodeId}
+          inlineEditingElementId={
+            inlineEditTarget?.kind === 'element' ? inlineEditTarget.elementId : ''
+          }
+          zoom={zoom}
+          fontOptions={ALL_FONT_OPTIONS}
+          onSetZoom={(next) => setZoom(clampZoom(next))}
+          onSetPreviewCoverOpen={setPreviewCoverOpen}
+          onSwitchSection={handleSwitchSection}
+          onSelectLiveNode={(node) => {
+            setSelectedLiveNode(node);
+            if (node) setActiveSectionId(node.sectionId);
+          }}
+          onUpdateLiveNode={handleUpdateLiveNode}
+          onResetLiveNode={handleResetLiveNode}
+          onResetAllLiveOverrides={handleResetAllLiveOverrides}
+          onLiveNodeDoubleClick={(node) => {
+            if (node.kind === 'text' || node.kind === 'button') {
+              setLiveInlineEditNodeId(node.id);
+            }
+          }}
+          onLiveInlineCommit={(nodeId, nextText) => {
+            handleUpdateLiveNode(nodeId, {
+              text: nextText,
+              label: selectedLiveNode?.label,
+            });
+            setLiveInlineEditNodeId('');
+            showToast('Teks diperbarui.');
+          }}
+          onLiveInlineCancel={() => setLiveInlineEditNodeId('')}
+          onStartLiveInlineEdit={(nodeId) => setLiveInlineEditNodeId(nodeId)}
+          onAddText={() => handleAddElement('text', 'Teks Baru')}
+          onAddImage={(url) =>
+            handleAddElement('image', url, { width: 170, height: 180, borderRadius: 14 })
+          }
+          onSelectElement={(el) => setSelectedElementId(el ? el.id : '')}
+          onUpdateElement={handleUpdateElementById}
+          onDuplicateElement={handleDuplicateElement}
+          onDeleteElement={handleDeleteElement}
+          onElementDoubleClick={handleElementDoubleClick}
+          onElementInlineCommit={(elId, nextText) => {
+            handleUpdateElementById(elId, { content: nextText });
+            setInlineEditTarget(null);
+            showToast('Teks diperbarui.');
+          }}
+          onElementInlineCancel={() => setInlineEditTarget(null)}
+          onUpdateCustom={updateCustom}
+          onUpdatePalette={updatePalette}
+          onSelectInvitation={(slug) => {
+            syncInvitationBySlug(slug);
+            applyDraft((prev) => ({ ...prev, sampleSlug: slug }), false);
+          }}
+          onChangeInvDraft={(nextInv) => setInvDraft(nextInv)}
+          onReadImageFile={(file, onDone) => readImageFile(file, onDone, showToast)}
+          onToast={showToast}
+        />
+      ) : (
       <div className="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0">
         {/* Left Icon Rail */}
         <aside className="flex lg:flex-col items-center lg:py-2.5 px-2 lg:px-0 gap-1 bg-[#141517] border-b lg:border-b-0 lg:border-r border-[#2d2f34] overflow-x-auto lg:w-[68px] shrink-0">
@@ -1897,22 +2865,45 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
           <div className="w-full lg:w-[390px] bg-[#1e2024] border-b lg:border-b-0 lg:border-r border-[#2d2f34] overflow-y-auto p-4 space-y-4 shrink-0 max-h-[360px] lg:max-h-none">
           {/* TAB DATA: EDIT ISI UNDANGAN LENGKAP */}
           {sidebarTab === 'data' && (
-            <CanvasInvitationDataTab
-              invitations={existingInvitations}
-              draft={invDraft}
-              onSelectInvitation={(slug) => {
-                syncInvitationBySlug(slug);
-                applyDraft((prev) => ({ ...prev, sampleSlug: slug }), false);
-              }}
-              onChange={(nextInv) => setInvDraft(nextInv)}
-              onNotify={showToast}
-            />
+            <div className="space-y-3">
+              {activeSyncedOrder && (
+                <div className="p-3 rounded-xl bg-[#00c4cc]/10 border border-[#00c4cc]/35 text-xs text-[#6df0f6] space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-white flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#00c4cc]" />
+                      Pesanan Masuk Klien
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => syncStudioWithOrder(null)}
+                      className="text-[10px] text-[#c7cdd6] hover:text-white underline cursor-pointer"
+                    >
+                      Lepas
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#c7cdd6] leading-snug">
+                    Data klien <strong className="text-white">{activeSyncedOrder.nama_klien}</strong> ({activeSyncedOrder.tema_pilihan || 'Tema'}) otomatis disinkronkan ke kanvas & data formulir.
+                  </p>
+                </div>
+              )}
+              <CanvasInvitationDataTab
+                invitations={previewInvitations}
+                draft={invDraft}
+                onSelectInvitation={(slug) => {
+                  syncInvitationBySlug(slug);
+                  applyDraft((prev) => ({ ...prev, sampleSlug: slug }), false);
+                }}
+                onChange={(nextInv) => setInvDraft(nextInv)}
+                onFocusSection={(sectionId) => handleSwitchSection(sectionId)}
+                onNotify={showToast}
+              />
+            </div>
           )}
 
           {/* TAB FITUR: 16 FITUR UNDANGAN LENGKAP */}
           {sidebarTab === 'features' && (
             <CanvasFeaturesTab
-              invitations={existingInvitations}
+              invitations={previewInvitations}
               draft={invDraft}
               theme={draft}
               activeSectionId={activeSectionId}
@@ -1922,6 +2913,13 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
               }}
               onChangeInvitation={(nextInv) => setInvDraft(nextInv)}
               onChangeTheme={(updater) => applyDraft(updater, true)}
+              onFocusFeature={(_kind, sectionId, anchorId) => {
+                setActiveCustomPageId('');
+                setActiveSectionId(sectionId);
+                setActiveFeatureAnchor(anchorId || sectionId);
+                setSectionFocusSeq((n) => n + 1);
+                setPreviewCoverOpen(sectionId !== 'cover');
+              }}
               onPlaceFeatureWidget={(kind: InvitationFeatureWidgetKind, sectionId: CanvasSectionId) => {
                 const meta = FEATURE_WIDGET_CATALOG.find((w) => w.kind === kind);
                 const newEl: CustomCanvasElement = {
@@ -6108,34 +7106,35 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
                   data-testid="canva-quick-toolbar"
                   className="flex flex-wrap items-center gap-1.5"
                 >
-                  {isDraftCoreSynced && !activeCustomPage && (
-                    <div className="inline-flex p-0.5 rounded-lg bg-[#1e222a] border border-[#2f343f]">
-                      <button
-                        type="button"
-                        onClick={() => setEditorPreviewMode('live-theme')}
-                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
-                          editorPreviewMode === 'live-theme'
-                            ? 'bg-[#00c4cc] text-[#0e1318]'
-                            : 'text-[#b6bcc4] hover:text-white'
-                        }`}
-                        title="Tampilkan desain tema asli yang tersinkron dengan Katalog & Preview"
-                      >
-                        Tema Asli
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditorPreviewMode('canvas')}
-                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
-                          editorPreviewMode === 'canvas'
-                            ? 'bg-[#00c4cc] text-[#0e1318]'
-                            : 'text-[#b6bcc4] hover:text-white'
-                        }`}
-                        title="Edit posisi blok dan tambahkan elemen bebas di kanvas"
-                      >
-                        Kanvas Bebas
-                      </button>
-                    </div>
-                  )}
+                  <div className="inline-flex p-0.5 rounded-lg bg-[#1e222a] border border-[#2f343f]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCustomPageId('');
+                        setEditorPreviewMode('live-theme');
+                      }}
+                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
+                        editorPreviewMode === 'live-theme' && !activeCustomPage
+                          ? 'bg-[#00c4cc] text-[#0e1318] font-bold'
+                          : 'text-[#b6bcc4] hover:text-white'
+                      }`}
+                      title="Tampilkan desain Tema Asli penuh yang tersinkron dengan Katalog & Preview"
+                    >
+                      Tema Asli
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditorPreviewMode('canvas')}
+                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors ${
+                        editorPreviewMode === 'canvas' || Boolean(activeCustomPage)
+                          ? 'bg-[#00c4cc] text-[#0e1318] font-bold'
+                          : 'text-[#b6bcc4] hover:text-white'
+                      }`}
+                      title="Edit posisi blok, ubah tata letak, dan tambahkan elemen bebas di Kanvas Bebas"
+                    >
+                      Kanvas Bebas
+                    </button>
+                  </div>
                   <label
                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#1e222a] border border-[#2f343f] text-[10.5px] text-[#e5e7eb] cursor-pointer"
                     title="Ubah warna latar halaman aktif"
@@ -6297,172 +7296,2351 @@ export const ThemeDesignerStudio: React.FC<ThemeDesignerStudioProps> = ({
             </div>
           </div>
 
-          {/* Scroll-safe Zoomable White Phone Artboard */}
-          <div ref={stageViewportRef} className="flex-1 overflow-auto p-6">
-            <div className="min-w-full min-h-full flex">
-              <div
-                className="m-auto relative shrink-0 transition-[width,height] duration-150 ease-out"
-                style={{
-                  width: `${Math.round(BASE_PHONE_W * (zoom / 100))}px`,
-                  height: `${Math.round(BASE_PHONE_H * (zoom / 100))}px`,
-                }}
-              >
+          {/* Hidden File Inputs for On-Stage Direct Upload */}
+          <input
+            ref={stageBlockImageUploadRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              readImageFile(
+                file,
+                (url) => {
+                  if (selectedLiveNode?.kind === 'image') {
+                    handleUpdateLiveNode(selectedLiveNode.id, { imageUrl: url, label: selectedLiveNode.label });
+                    showToast('Foto pada desain asli langsung diperbarui!');
+                  } else if (selectedElement?.type === 'image') {
+                    updateSelectedElement({ content: url });
+                    showToast('Foto elemen diperbarui langsung!');
+                  } else if (selectedBlockMeta?.supportsImage) {
+                    updateBlock(selectedBlockMeta.id, { imageUrl: url });
+                    showToast(`Foto "${selectedBlockMeta.label}" diperbarui langsung!`);
+                  } else {
+                    handleAddElement('image', url, { width: 170, height: 180, borderRadius: 14 });
+                    showToast('Foto baru ditambahkan ke kanvas!');
+                  }
+                },
+                showToast
+              );
+            }}
+          />
+          <input
+            ref={stageBgImageUploadRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              readImageFile(
+                file,
+                (url) => {
+                  if (activeCustomPage) {
+                    handleUpdateCustomPage(activeCustomPage.id, { bgImageUrl: url });
+                  } else {
+                    updateActiveSection({ bgImageUrl: url, hideBgImage: false });
+                  }
+                  showToast('Foto latar halaman diperbarui!');
+                },
+                showToast
+              );
+            }}
+          />
+          <input
+            ref={stageGalleryUploadRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              readImageFile(
+                file,
+                (url) => {
+                  const basePhotos =
+                    activeBlockMap.grid?.images !== undefined
+                      ? activeBlockMap.grid.images
+                      : (effectiveInvitation?.galleryPhotos ?? []);
+                  updateBlock('grid', { images: [...basePhotos, url] });
+                  showToast('Foto ditambahkan ke Galeri!');
+                },
+                showToast
+              );
+            }}
+          />
+
+          {/* Stage Area + On-Canvas Floating Controls & Popover Customizer */}
+          <div
+            className="flex-1 relative overflow-hidden flex"
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={stopDragging}
+          >
+            {/* Scroll-safe Zoomable White Phone Artboard */}
+            <div ref={stageViewportRef} className="flex-1 overflow-auto p-6 pb-24">
+              <div className="min-w-full min-h-full flex">
                 <div
+                  className="m-auto relative shrink-0 transition-[width,height] duration-150 ease-out"
                   style={{
-                    width: `${BASE_PHONE_W}px`,
-                    height: `${BASE_PHONE_H}px`,
-                    transform: `scale(${zoom / 100})`,
-                    transformOrigin: 'top left',
-                    transition: 'transform 150ms ease-out',
+                    width: `${Math.round(BASE_PHONE_W * (zoom / 100))}px`,
+                    height: `${Math.round(BASE_PHONE_H * (zoom / 100))}px`,
                   }}
-                  className="relative rounded-[42px] bg-[#FAF9F7] p-[9px] shadow-[0_24px_60px_rgba(0,0,0,0.45)] border border-white ring-1 ring-black/15"
                 >
-                  {showSyncedLiveThemeInStage && effectiveInvitation ? (
-                    <div className="w-full h-full rounded-[33px] overflow-hidden relative bg-white">
-                      <InvitationView
-                        invitation={effectiveInvitation}
-                        theme={draft}
-                        guestName="Budi Santoso"
-                        rsvps={[]}
-                        onSubmitRsvp={() => showToast('Simulasi RSVP terkirim!')}
-                        embedded
-                        externalCoverOpen={previewCoverOpen}
-                        onCoverOpenChange={setPreviewCoverOpen}
-                        focusSectionId={
-                          activeCustomPageId ||
-                          (hasDraftCanvasOverrides || isDraftScratch ? activeSectionId : undefined)
-                        }
-                      />
-                    </div>
-                  ) : (
-                    <div
-                      ref={canvasRef}
-                      onPointerDown={() => {
-                        setSelectedElementId('');
-                        setSelectedBlockId('');
-                      }}
-                      onPointerUp={stopDragging}
-                      onPointerLeave={stopDragging}
-                      onPointerMove={handleCanvasPointerMove}
-                      className="relative w-full h-full rounded-[33px] overflow-hidden touch-none"
-                      style={{
-                        backgroundColor: activeCustomPage
-                          ? (activeCustomPage.bgColor ?? draft.palette.bg)
-                          : (activeSectionOverride.bgColor ?? draft.palette.bg),
-                      }}
-                    >
-                      {/* Live accurate preview of ANY built-in section OR dedicated Custom Feature Page */}
-                      {activeCustomPage ? (
-                        <div className="w-full h-full overflow-y-auto no-scrollbar">
-                          <CustomFeaturePageView
-                            page={activeCustomPage}
-                            invitation={effectiveInvitation}
-                            theme={draft}
-                            guestName="Budi Santoso"
-                            embedded
-                            interactiveCanvas
-                            selectedBlockId={selectedBlockId}
-                            animReplayKey={animReplayKey}
-                            onBlockPointerDown={handleBlockPointerDown}
-                          />
-                        </div>
-                      ) : (
-                        <CanvasSectionPreview
-                          sectionId={activeSectionId}
-                          theme={draft}
-                          invitation={effectiveInvitation}
-                          interactive
-                          selectedBlockId={selectedBlockId}
-                          animReplayKey={animReplayKey}
-                          onBlockPointerDown={handleBlockPointerDown}
-                        />
-                      )}
-
-                      {/* Live Ambient Particle Effect inside Kanvas Studio */}
-                      {previewCanvasAmbient && (
-                        <LuxuryAmbientLayer
-                          embedded
-                          accentColor={
-                            activeCustomPage?.accentColor ??
-                            activeSectionOverride.accentColor ??
-                            draft.palette.accent
-                          }
-                          isDark={draft.palette.isDark}
-                          animationPreset={draft.animationPreset ?? 'gold-dust'}
-                          motionLevel={
-                            draft.motionLevel ??
-                            (draft.category === 'Animasi' ? 'Kaya Animasi' : 'Dinamis')
-                          }
-                        />
-                      )}
-
-                      {/* Grid overlay */}
-                      {showGrid && (
-                        <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3 grid-rows-3 opacity-25">
-                          {Array.from({ length: 9 }).map((_, idx) => (
-                            <div key={idx} className="border border-[#00c4cc]" />
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Magnetic Snap-to-Center Guides */}
-                      {snapGuideX && (
-                        <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#00c4cc] z-50" />
-                      )}
-                      {snapGuideY && (
-                        <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-[#00c4cc] z-50" />
-                      )}
-
-                      {/* Interactive Draggable Elements for Active Section */}
-                      {sectionElements.map((el) => {
-                        const elAnimKey = getAnimationLayersKey(
-                          resolveAnimationLayers({
-                            animations: el.animations,
-                            animation: el.animation,
-                            animationDuration: el.animationDuration,
-                            animationDelay: el.animationDelay,
-                            animationLoop: el.animationLoop,
-                          })
-                        );
-                        return (
-                        <CanvasElementNode
-                          key={`${el.id}-${elAnimKey}-${animReplayKey}`}
-                          el={el}
-                          fallbackTextColor={
-                            activeCustomPage?.textColor ??
-                            activeSectionOverride.textColor ??
-                            draft.palette.text
-                          }
-                          fallbackAccentColor={
-                            activeCustomPage?.accentColor ??
-                            activeSectionOverride.accentColor ??
-                            draft.palette.accent
-                          }
-                          interactive
-                          isSelected={el.id === selectedElementId}
+                  <div
+                    style={{
+                      width: `${BASE_PHONE_W}px`,
+                      height: `${BASE_PHONE_H}px`,
+                      transform: `scale(${zoom / 100})`,
+                      transformOrigin: 'top left',
+                      transition: 'transform 150ms ease-out',
+                    }}
+                    className="relative rounded-[42px] bg-[#FAF9F7] p-[9px] shadow-[0_24px_60px_rgba(0,0,0,0.45)] border border-white ring-1 ring-black/15"
+                  >
+                    {showSyncedLiveThemeInStage && effectiveInvitation ? (
+                      <div className="w-full h-full rounded-[33px] overflow-hidden relative bg-white">
+                        <InvitationView
                           invitation={effectiveInvitation}
                           theme={draft}
                           guestName="Budi Santoso"
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
+                          rsvps={[]}
+                          onSubmitRsvp={() => showToast('Simulasi RSVP terkirim!')}
+                          embedded
+                          externalCoverOpen={previewCoverOpen}
+                          onCoverOpenChange={setPreviewCoverOpen}
+                          focusSectionId={
+                            activeCustomPageId ||
+                            activeFeatureAnchor ||
+                            activeSectionId
+                          }
+                          focusTrigger={sectionFocusSeq}
+                          studioInteractive={viewMode === 'editor'}
+                          studioSelectedSectionId={activeCustomPageId || activeSectionId}
+                          studioSelectedBlockId={selectedBlockId}
+                          studioSelectedElementId={selectedElementId}
+                          studioSelectedLiveNodeId={selectedLiveNode?.id ?? ''}
+                          studioInlineEditingLiveNodeId={liveInlineEditNodeId}
+                          studioInlineEditingElementId={
+                            inlineEditTarget?.kind === 'element' ? inlineEditTarget.elementId : ''
+                          }
+                          onStudioSelectBlock={handleStudioSelectFromLivePreview}
+                          onStudioSelectElement={(el) => {
+                            setSelectedLiveNode(null);
+                            setLiveInlineEditNodeId('');
                             setSelectedBlockId('');
                             setSelectedElementId(el.id);
-                            if (sidebarTab !== 'animation' && el.type !== 'feature') {
-                              setSidebarTab('elements');
-                            }
-                            if (!el.locked) setIsDragging(true);
+                            setStageQuickEditOpen(true);
                           }}
+                          onStudioSelectCustomPageBlock={handleStudioSelectCustomPageBlockFromLivePreview}
+                          onStudioSelectLiveNode={(node) => {
+                            setSelectedLiveNode(node);
+                            setSelectedElementId('');
+                            setSelectedBlockId('');
+                            setLiveInlineEditNodeId('');
+                            setInlineEditTarget(null);
+                            if (node) {
+                              setActiveSectionId(node.sectionId);
+                              setStageQuickEditOpen(true);
+                            }
+                          }}
+                          onStudioUpdateLiveNode={handleUpdateLiveNode}
+                          onStudioLiveNodeDoubleClick={(node) => {
+                            setSelectedLiveNode(node);
+                            setSelectedElementId('');
+                            setSelectedBlockId('');
+                            if (node.kind === 'image') {
+                              setStageQuickEditOpen(true);
+                              stageBlockImageUploadRef.current?.click();
+                            } else if (node.kind === 'text' || node.kind === 'button') {
+                              setLiveInlineEditNodeId(node.id);
+                              setStageQuickEditOpen(true);
+                            } else {
+                              setStageQuickEditOpen(true);
+                            }
+                          }}
+                          onStudioLiveInlineCommit={(nodeId, nextText) => {
+                            handleUpdateLiveNode(nodeId, {
+                              text: nextText,
+                              label: selectedLiveNode?.label,
+                            });
+                            setLiveInlineEditNodeId('');
+                            showToast('Teks diperbarui langsung pada desain!');
+                          }}
+                          onStudioLiveInlineCancel={() => setLiveInlineEditNodeId('')}
+                          onStudioUpdateElement={handleUpdateElementById}
+                          onStudioElementDoubleClick={handleElementDoubleClick}
+                          onStudioElementInlineCommit={(elId, nextText) => {
+                            handleUpdateElementById(elId, { content: nextText });
+                            setInlineEditTarget(null);
+                            showToast('Teks elemen diperbarui!');
+                          }}
+                          onStudioElementInlineCancel={() => setInlineEditTarget(null)}
+                          onStudioSelectCustomPage={(pageId) => handleSelectCustomPage(pageId)}
                         />
-                        );
-                      })}
-                    </div>
-                  )}
+                      </div>
+                    ) : (
+                      <div
+                        ref={canvasRef}
+                        onPointerDown={() => {
+                          setSelectedElementId('');
+                          setSelectedBlockId('');
+                          setInlineEditTarget(null);
+                        }}
+                        onPointerUp={stopDragging}
+                        onPointerLeave={stopDragging}
+                        onPointerMove={handleCanvasPointerMove}
+                        className="relative w-full h-full rounded-[33px] overflow-hidden touch-none"
+                        style={{
+                          backgroundColor: activeCustomPage
+                            ? (activeCustomPage.bgColor ?? draft.palette.bg)
+                            : (activeSectionOverride.bgColor ?? draft.palette.bg),
+                        }}
+                      >
+                        {/* Live accurate preview of ANY built-in section OR dedicated Custom Feature Page */}
+                        {activeCustomPage ? (
+                          <div className="w-full h-full overflow-y-auto no-scrollbar">
+                            <CustomFeaturePageView
+                              page={activeCustomPage}
+                              invitation={effectiveInvitation}
+                              theme={draft}
+                              guestName="Budi Santoso"
+                              embedded
+                              interactiveCanvas
+                              selectedBlockId={selectedBlockId}
+                              inlineEditingBlockId={inlineEditTarget?.kind === 'block' ? inlineEditTarget.blockId : ''}
+                              inlineInitialText={
+                                inlineEditTarget?.kind === 'block'
+                                  ? getBlockFieldLiveValues(activeSectionId, inlineEditTarget.blockId, activeCustomPage).text
+                                  : undefined
+                              }
+                              animReplayKey={animReplayKey}
+                              onBlockPointerDown={handleBlockPointerDown}
+                              onBlockDoubleClick={(blockId) => handleBlockDoubleClick(blockId)}
+                              onBlockInlineCommit={handleBlockInlineCommit}
+                              onBlockInlineCancel={() => setInlineEditTarget(null)}
+                              onBlockHandlePointerDown={handleBlockHandlePointerDown}
+                            />
+                          </div>
+                        ) : (
+                          <CanvasSectionPreview
+                            sectionId={activeSectionId}
+                            theme={draft}
+                            invitation={effectiveInvitation}
+                            interactive
+                            selectedBlockId={selectedBlockId}
+                            inlineEditingBlockId={inlineEditTarget?.kind === 'block' ? inlineEditTarget.blockId : ''}
+                            inlineInitialText={
+                              inlineEditTarget?.kind === 'block'
+                                ? getBlockFieldLiveValues(activeSectionId, inlineEditTarget.blockId, null).text
+                                : undefined
+                            }
+                            animReplayKey={animReplayKey}
+                            onBlockPointerDown={handleBlockPointerDown}
+                            onBlockDoubleClick={(blockId) => handleBlockDoubleClick(blockId)}
+                            onBlockInlineCommit={handleBlockInlineCommit}
+                            onBlockInlineCancel={() => setInlineEditTarget(null)}
+                            onBlockHandlePointerDown={handleBlockHandlePointerDown}
+                          />
+                        )}
+
+                        {/* Live Ambient Particle Effect inside Kanvas Studio */}
+                        {previewCanvasAmbient && (
+                          <LuxuryAmbientLayer
+                            embedded
+                            accentColor={
+                              activeCustomPage?.accentColor ??
+                              activeSectionOverride.accentColor ??
+                              draft.palette.accent
+                            }
+                            isDark={draft.palette.isDark}
+                            animationPreset={draft.animationPreset ?? 'gold-dust'}
+                            motionLevel={
+                              draft.motionLevel ??
+                              (draft.category === 'Animasi' ? 'Kaya Animasi' : 'Dinamis')
+                            }
+                          />
+                        )}
+
+                        {/* Grid overlay */}
+                        {showGrid && (
+                          <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-3 grid-rows-3 opacity-25">
+                            {Array.from({ length: 9 }).map((_, idx) => (
+                              <div key={idx} className="border border-[#00c4cc]" />
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Magnetic Snap-to-Center Guides */}
+                        {snapGuideX && (
+                          <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#00c4cc] z-50" />
+                        )}
+                        {snapGuideY && (
+                          <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-[#00c4cc] z-50" />
+                        )}
+
+                        {/* Interactive Draggable, Resizable & Inline-Editable Elements */}
+                        {sectionElements.map((el) => {
+                          const elAnimKey = getAnimationLayersKey(
+                            resolveAnimationLayers({
+                              animations: el.animations,
+                              animation: el.animation,
+                              animationDuration: el.animationDuration,
+                              animationDelay: el.animationDelay,
+                              animationLoop: el.animationLoop,
+                            })
+                          );
+                          const isElInline =
+                            inlineEditTarget?.kind === 'element' && inlineEditTarget.elementId === el.id;
+                          return (
+                            <CanvasElementNode
+                              key={`${el.id}-${elAnimKey}-${animReplayKey}`}
+                              el={el}
+                              fallbackTextColor={
+                                activeCustomPage?.textColor ??
+                                activeSectionOverride.textColor ??
+                                draft.palette.text
+                              }
+                              fallbackAccentColor={
+                                activeCustomPage?.accentColor ??
+                                activeSectionOverride.accentColor ??
+                                draft.palette.accent
+                              }
+                              interactive
+                              isSelected={el.id === selectedElementId}
+                              isInlineEditing={isElInline}
+                              invitation={effectiveInvitation}
+                              theme={draft}
+                              guestName="Budi Santoso"
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                setSelectedBlockId('');
+                                setSelectedElementId(el.id);
+                                if (!isElInline) {
+                                  setInlineEditTarget(null);
+                                }
+                                if (sidebarTab !== 'animation' && el.type !== 'feature') {
+                                  setSidebarTab('elements');
+                                }
+                                if (!el.locked && !isElInline) setIsDragging(true);
+                              }}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                handleElementDoubleClick(el);
+                              }}
+                              onInlineCommit={(nextText) => {
+                                updateCustom({
+                                  canvasElements: allElements.map((item) =>
+                                    item.id === el.id ? { ...item, content: nextText } : item
+                                  ),
+                                });
+                                setInlineEditTarget(null);
+                                showToast('Teks elemen diperbarui!');
+                              }}
+                              onInlineCancel={() => setInlineEditTarget(null)}
+                              onHandlePointerDown={(handle, e) =>
+                                handleElementHandlePointerDown(el, handle, e)
+                              }
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* Bottom-Center Floating Canva Quick Action Pill */}
+            {viewMode === 'editor' && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[96%] flex justify-center">
+                {selectedLiveNode && showSyncedLiveThemeInStage ? (
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-1 px-2.5 py-1.5 rounded-2xl bg-[#13161c]/95 backdrop-blur-md border border-[#00c4cc]/70 shadow-[0_10px_30px_rgba(0,0,0,0.6)] text-xs">
+                    <span className="px-2 py-0.5 rounded-lg bg-[#00c4cc]/15 text-[#6df0f6] font-semibold text-[10.5px] max-w-[140px] truncate">
+                      {selectedLiveNode.label}
+                    </span>
+
+                    {(selectedLiveNode.kind === 'text' || selectedLiveNode.kind === 'button') && (
+                      <button
+                        type="button"
+                        onClick={() => setLiveInlineEditNodeId(selectedLiveNode.id)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[11px] hover:brightness-110 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit Teks
+                      </button>
+                    )}
+
+                    {selectedLiveNode.kind === 'image' && (
+                      <button
+                        type="button"
+                        onClick={() => stageBlockImageUploadRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[11px] hover:brightness-110 cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" /> Ganti Foto
+                      </button>
+                    )}
+
+                    {(selectedLiveNode.kind === 'text' || selectedLiveNode.kind === 'button') && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              fontSize: Math.max(
+                                10,
+                                (activeLiveOverride.fontSize ?? selectedLiveNode.computedFontSize) - 2
+                              ),
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                          title="Perkecil huruf"
+                        >
+                          A-
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              fontSize: Math.min(
+                                96,
+                                (activeLiveOverride.fontSize ?? selectedLiveNode.computedFontSize) + 2
+                              ),
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                          title="Perbesar huruf"
+                        >
+                          A+
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              fontWeight: activeLiveOverride.fontWeight === '700' ? '400' : '700',
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            activeLiveOverride.fontWeight === '700'
+                              ? 'bg-[#00c4cc]/25 text-[#6df0f6]'
+                              : 'bg-[#232731] hover:bg-[#313644] text-white'
+                          }`}
+                          title="Tebal / Normal"
+                        >
+                          B
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              italic: !activeLiveOverride.italic,
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] italic cursor-pointer ${
+                            activeLiveOverride.italic
+                              ? 'bg-[#00c4cc]/25 text-[#6df0f6]'
+                              : 'bg-[#232731] hover:bg-[#313644] text-white'
+                          }`}
+                          title="Miring / Normal"
+                        >
+                          I
+                        </button>
+                      </>
+                    )}
+
+                    {(selectedLiveNode.kind === 'image' ||
+                      selectedLiveNode.kind === 'card' ||
+                      selectedLiveNode.kind === 'ornament') && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              scale: Math.max(0.3, Number(((activeLiveOverride.scale ?? 1) - 0.1).toFixed(2))),
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                          title="Perkecil"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              scale: Math.min(2.4, Number(((activeLiveOverride.scale ?? 1) + 0.1).toFixed(2))),
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                          title="Perbesar"
+                        >
+                          +
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setStageQuickEditOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                        stageQuickEditOpen
+                          ? 'bg-white text-[#0b131e]'
+                          : 'bg-[#232731] hover:bg-[#313644] text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3" /> Properti
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleUpdateLiveNode(selectedLiveNode.id, {
+                          hidden: !activeLiveOverride.hidden,
+                          label: selectedLiveNode.label,
+                        });
+                        showToast(
+                          activeLiveOverride.hidden
+                            ? 'Elemen ditampilkan kembali.'
+                            : 'Elemen disembunyikan (bisa dipulihkan dari panel Seluruh Tema).'
+                        );
+                      }}
+                      className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 cursor-pointer"
+                      title={activeLiveOverride.hidden ? 'Tampilkan kembali' : 'Sembunyikan elemen'}
+                    >
+                      {activeLiveOverride.hidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    </button>
+
+                    {liveOverridesMap[selectedLiveNode.id] && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetLiveNode(selectedLiveNode.id)}
+                        className="p-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[#9be7ec] cursor-pointer"
+                        title="Reset elemen ke desain asli"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedLiveNode(null);
+                        setLiveInlineEditNodeId('');
+                      }}
+                      className="p-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[#9ba1a6] hover:text-white cursor-pointer"
+                      title="Selesai memilih elemen"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : selectedElement ? (
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-1 px-2.5 py-1.5 rounded-2xl bg-[#13161c]/95 backdrop-blur-md border border-[#00c4cc]/60 shadow-[0_10px_30px_rgba(0,0,0,0.55)] text-xs">
+                    <span className="px-2 py-0.5 rounded-lg bg-[#00c4cc]/15 text-[#6df0f6] font-semibold text-[10.5px]">
+                      {selectedElement.type === 'text'
+                        ? 'Teks Bebas'
+                        : selectedElement.type === 'image'
+                        ? 'Foto Bebas'
+                        : selectedElement.type === 'shape'
+                        ? 'Bentuk'
+                        : selectedElement.type === 'sticker'
+                        ? 'Stiker'
+                        : selectedElement.type === 'divider'
+                        ? 'Pembatas'
+                        : 'Fitur Widget'}
+                    </span>
+
+                    {(selectedElement.type === 'text' ||
+                      selectedElement.type === 'sticker' ||
+                      selectedElement.type === 'divider') && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInlineEditTarget({ kind: 'element', elementId: selectedElement.id })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[11px] hover:brightness-110 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit Teks
+                      </button>
+                    )}
+
+                    {selectedElement.type === 'image' && (
+                      <button
+                        type="button"
+                        onClick={() => stageBlockImageUploadRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[11px] hover:brightness-110 cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" /> Ganti Foto
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectedElement.type === 'image' ||
+                        selectedElement.type === 'shape' ||
+                        selectedElement.type === 'feature'
+                          ? updateSelectedElement({
+                              width: Math.max(40, (selectedElement.width ?? 140) - 16),
+                              height: Math.max(40, (selectedElement.height ?? 140) - 16),
+                            })
+                          : updateSelectedElement({
+                              fontSize: Math.max(10, (selectedElement.fontSize ?? 18) - 2),
+                            })
+                      }
+                      className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      title="Perkecil ukuran"
+                    >
+                      A-
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectedElement.type === 'image' ||
+                        selectedElement.type === 'shape' ||
+                        selectedElement.type === 'feature'
+                          ? updateSelectedElement({
+                              width: Math.min(340, (selectedElement.width ?? 140) + 16),
+                              height: Math.min(480, (selectedElement.height ?? 140) + 16),
+                            })
+                          : updateSelectedElement({
+                              fontSize: Math.min(96, (selectedElement.fontSize ?? 18) + 2),
+                            })
+                      }
+                      className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      title="Perbesar ukuran"
+                    >
+                      A+
+                    </button>
+
+                    {(selectedElement.rotation ?? 0) !== 0 && (
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedElement({ rotation: 0 })}
+                        className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-[#9be7ec] text-[10.5px] cursor-pointer"
+                        title="Luruskan rotasi 0°"
+                      >
+                        0°
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setStageQuickEditOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                        stageQuickEditOpen
+                          ? 'bg-white text-[#0b131e]'
+                          : 'bg-[#232731] hover:bg-[#313644] text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3" /> Properti
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateElement(selectedElement)}
+                      className="p-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[#c7cdd6] hover:text-white cursor-pointer"
+                      title="Duplikat elemen"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteElement(selectedElement.id)}
+                      className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 cursor-pointer"
+                      title="Hapus elemen"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : selectedBlockMeta ? (
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-1 px-2.5 py-1.5 rounded-2xl bg-[#13161c]/95 backdrop-blur-md border border-[#00c4cc]/60 shadow-[0_10px_30px_rgba(0,0,0,0.55)] text-xs">
+                    <span className="px-2 py-0.5 rounded-lg bg-[#00c4cc]/15 text-[#6df0f6] font-semibold text-[10.5px] max-w-[130px] truncate">
+                      {selectedBlockMeta.label}
+                    </span>
+
+                    {selectedBlockMeta.supportsText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!showSyncedLiveThemeInStage && SIMPLE_INLINE_BLOCK_IDS.has(selectedBlockMeta.id)) {
+                            setInlineEditTarget({ kind: 'block', blockId: selectedBlockMeta.id });
+                          } else {
+                            setStageQuickEditOpen(true);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3 text-[#00c4cc]" /> Edit Teks
+                      </button>
+                    )}
+
+                    {selectedBlockMeta.supportsImage && (
+                      <button
+                        type="button"
+                        onClick={() => stageBlockImageUploadRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3 text-[#00c4cc]" /> Ganti Foto
+                      </button>
+                    )}
+
+                    {selectedBlockMeta.supportsGalleryPhotos && (
+                      <button
+                        type="button"
+                        onClick={() => stageGalleryUploadRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3 text-[#00c4cc]" /> + Foto Galeri
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateBlock(selectedBlockMeta.id, {
+                          scale: Math.max(
+                            0.5,
+                            Number(((selectedBlockTransform.scale ?? 1) - 0.1).toFixed(2))
+                          ),
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      title="Perkecil skala blok"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateBlock(selectedBlockMeta.id, {
+                          scale: Math.min(
+                            1.6,
+                            Number(((selectedBlockTransform.scale ?? 1) + 0.1).toFixed(2))
+                          ),
+                        })
+                      }
+                      className="px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white text-[11px] cursor-pointer"
+                      title="Perbesar skala blok"
+                    >
+                      +
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setStageQuickEditOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                        stageQuickEditOpen
+                          ? 'bg-white text-[#0b131e]'
+                          : 'bg-[#232731] hover:bg-[#313644] text-white'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3" /> Properti
+                    </button>
+
+                    {!activeCustomPage && (
+                      <button
+                        type="button"
+                        onClick={() => duplicateBlockAsFreeElement(selectedBlockMeta.id)}
+                        className="p-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[#c7cdd6] hover:text-white cursor-pointer"
+                        title="Jadikan elemen bebas"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateBlock(selectedBlockMeta.id, { hidden: true });
+                        setSelectedBlockId('');
+                        setStageQuickEditOpen(false);
+                        showToast(`"${selectedBlockMeta.label}" disembunyikan.`);
+                      }}
+                      className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 cursor-pointer"
+                      title="Sembunyikan blok"
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#13161c]/90 backdrop-blur-md border border-[#2f3542] shadow-xl text-[11px]">
+                    <span className="hidden sm:inline text-[#9ba1a6] pr-1">
+                      {showSyncedLiveThemeInStage
+                        ? 'Klik teks/foto/kartu/tombol mana saja untuk edit langsung · Double-klik untuk ketik'
+                        : 'Double-klik teks untuk ketik langsung · Tarik sudut/tuas untuk ubah ukuran & rotasi'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleAddElement('text', 'Teks Undangan Baru');
+                        setStageQuickEditOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white cursor-pointer"
+                    >
+                      <Type className="w-3 h-3 text-[#00c4cc]" /> + Teks
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stageBlockImageUploadRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#232731] hover:bg-[#313644] text-white cursor-pointer"
+                    >
+                      <ImageIcon className="w-3 h-3 text-[#00c4cc]" /> + Foto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStageQuickEditOpen((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium cursor-pointer ${
+                        stageQuickEditOpen
+                          ? 'bg-[#00c4cc] text-[#0b131e]'
+                          : 'bg-[#232731] hover:bg-[#313644] text-[#6df0f6]'
+                      }`}
+                    >
+                      <Palette className="w-3 h-3" /> Seluruh Tema
+                      {liveOverrideCount > 0 ? ` (${liveOverrideCount})` : ''}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Right-Docked Floating On-Canvas Quick Customizer Popover */}
+            {viewMode === 'editor' && stageQuickEditOpen && (
+              <div className="absolute top-3 right-3 bottom-16 z-40 w-[296px] sm:w-[322px] rounded-2xl bg-[#161920]/96 backdrop-blur-md border border-[#363d4a] shadow-[0_20px_55px_rgba(0,0,0,0.62)] flex flex-col overflow-hidden text-white">
+                {/* Popover Header */}
+                <div className="px-3.5 py-2.5 border-b border-[#2b303a] flex items-center justify-between gap-2 bg-[#101318]">
+                  <div className="min-w-0">
+                    <p className="text-[10px] uppercase tracking-[0.16em] text-[#00c4cc] font-semibold truncate">
+                      {selectedLiveNode && showSyncedLiveThemeInStage
+                        ? 'Edit Desain Langsung'
+                        : selectedElement
+                        ? 'Custom Elemen Bebas'
+                        : selectedBlockMeta
+                        ? `Custom Blok · ${activePageLabel}`
+                        : `Seluruh Tema · ${activePageLabel}`}
+                    </p>
+                    <h4 className="text-xs font-semibold text-white truncate">
+                      {selectedLiveNode && showSyncedLiveThemeInStage
+                        ? selectedLiveNode.label
+                        : selectedElement
+                        ? (selectedElement.type === 'text'
+                            ? 'Teks Bebas'
+                            : selectedElement.type === 'image'
+                            ? 'Foto / Gambar'
+                            : selectedElement.type === 'shape'
+                            ? 'Bentuk / Kartu'
+                            : selectedElement.type === 'sticker'
+                            ? 'Stiker Ornamen'
+                            : selectedElement.type === 'divider'
+                            ? 'Garis Pembatas'
+                            : 'Widget Fitur')
+                        : selectedBlockMeta
+                        ? selectedBlockMeta.label
+                        : draft.name}
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setStageQuickEditOpen(false)}
+                      className="p-1.5 rounded-lg text-[#9ba1a6] hover:text-white hover:bg-[#252932] cursor-pointer"
+                      aria-label="Tutup panel custom langsung"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Popover Body */}
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-3 text-xs">
+                  {selectedLiveNode && showSyncedLiveThemeInStage ? (
+                    <>
+                      {/* LIVE DESIGN NODE FULL CUSTOMIZER */}
+                      {(selectedLiveNode.kind === 'text' || selectedLiveNode.kind === 'button') && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-[#d1d5db]">Isi Teks</label>
+                            <button
+                              type="button"
+                              onClick={() => setLiveInlineEditNodeId(selectedLiveNode.id)}
+                              className="text-[10px] text-[#00c4cc] hover:underline cursor-pointer"
+                            >
+                              Ketik di Kanvas
+                            </button>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={activeLiveOverride.text ?? selectedLiveNode.origText}
+                            onChange={(e) =>
+                              handleUpdateLiveNode(
+                                selectedLiveNode.id,
+                                { text: e.target.value, label: selectedLiveNode.label },
+                                false
+                              )
+                            }
+                            className="w-full px-2.5 py-2 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                          />
+                        </div>
+                      )}
+
+                      {selectedLiveNode.kind === 'image' && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-medium text-[#d1d5db]">Foto / Gambar</span>
+                            <button
+                              type="button"
+                              onClick={() => stageBlockImageUploadRef.current?.click()}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[10.5px] cursor-pointer"
+                            >
+                              <Upload className="w-3 h-3" /> Upload Foto
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Atau tempel URL foto https://..."
+                            value={activeLiveOverride.imageUrl ?? selectedLiveNode.origSrc}
+                            onChange={(e) =>
+                              handleUpdateLiveNode(selectedLiveNode.id, {
+                                imageUrl: e.target.value,
+                                label: selectedLiveNode.label,
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white focus:outline-none focus:border-[#00c4cc]"
+                          />
+                        </div>
+                      )}
+
+                      {/* Colors: Text, Background, Border */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[#9ba1a6] block">Teks</span>
+                          <input
+                            type="color"
+                            value={
+                              /^#[0-9a-fA-F]{6}$/.test(activeLiveOverride.color ?? '')
+                                ? activeLiveOverride.color
+                                : draft.palette.text
+                            }
+                            onChange={(e) =>
+                              handleUpdateLiveNode(selectedLiveNode.id, {
+                                color: e.target.value,
+                                label: selectedLiveNode.label,
+                              })
+                            }
+                            className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[#9ba1a6] block">Latar</span>
+                          <input
+                            type="color"
+                            value={
+                              /^#[0-9a-fA-F]{6}$/.test(activeLiveOverride.bgColor ?? '')
+                                ? activeLiveOverride.bgColor
+                                : draft.palette.surface
+                            }
+                            onChange={(e) =>
+                              handleUpdateLiveNode(selectedLiveNode.id, {
+                                bgColor: e.target.value,
+                                label: selectedLiveNode.label,
+                              })
+                            }
+                            className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] text-[#9ba1a6] block">Garis</span>
+                          <input
+                            type="color"
+                            value={
+                              /^#[0-9a-fA-F]{6}$/.test(activeLiveOverride.borderColor ?? '')
+                                ? activeLiveOverride.borderColor
+                                : draft.palette.border
+                            }
+                            onChange={(e) =>
+                              handleUpdateLiveNode(selectedLiveNode.id, {
+                                borderColor: e.target.value,
+                                borderWidth: activeLiveOverride.borderWidth ?? 1,
+                                label: selectedLiveNode.label,
+                              })
+                            }
+                            className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Typography Controls */}
+                      {(selectedLiveNode.kind === 'text' || selectedLiveNode.kind === 'button') && (
+                        <div className="space-y-2 pt-2 border-t border-[#2b303a]">
+                          <span className="text-[10.5px] font-semibold text-[#6df0f6] uppercase tracking-wider block">
+                            Tipografi
+                          </span>
+                          <select
+                            value={activeLiveOverride.fontFamily ?? ''}
+                            onChange={(e) =>
+                              handleUpdateLiveNode(selectedLiveNode.id, {
+                                fontFamily: e.target.value || undefined,
+                                label: selectedLiveNode.label,
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white focus:outline-none focus:border-[#00c4cc]"
+                          >
+                            <option value="">Font Bawaan Tema</option>
+                            {ALL_FONT_OPTIONS.map((f) => (
+                              <option key={f.value} value={f.value}>
+                                {f.label}
+                              </option>
+                            ))}
+                          </select>
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="space-y-0.5">
+                              <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                                <span>Ukuran</span>
+                                <span>{activeLiveOverride.fontSize ?? selectedLiveNode.computedFontSize}px</span>
+                              </span>
+                              <input
+                                type="range"
+                                min={10}
+                                max={84}
+                                value={activeLiveOverride.fontSize ?? selectedLiveNode.computedFontSize}
+                                onChange={(e) =>
+                                  handleUpdateLiveNode(selectedLiveNode.id, {
+                                    fontSize: Number(e.target.value),
+                                    label: selectedLiveNode.label,
+                                  })
+                                }
+                                className="w-full accent-[#00c4cc]"
+                              />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                                <span>Spasi</span>
+                                <span>{(activeLiveOverride.letterSpacing ?? 0).toFixed(2)}em</span>
+                              </span>
+                              <input
+                                type="range"
+                                min={-0.05}
+                                max={0.4}
+                                step={0.01}
+                                value={activeLiveOverride.letterSpacing ?? 0}
+                                onChange={(e) =>
+                                  handleUpdateLiveNode(selectedLiveNode.id, {
+                                    letterSpacing: Number(e.target.value),
+                                    label: selectedLiveNode.label,
+                                  })
+                                }
+                                className="w-full accent-[#00c4cc]"
+                              />
+                            </label>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {(['left', 'center', 'right'] as const).map((al) => (
+                              <button
+                                key={al}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateLiveNode(selectedLiveNode.id, {
+                                    textAlign: al,
+                                    label: selectedLiveNode.label,
+                                  })
+                                }
+                                className={`flex-1 py-1 rounded-lg text-[10.5px] font-medium cursor-pointer ${
+                                  (activeLiveOverride.textAlign ?? selectedLiveNode.computedTextAlign) === al
+                                    ? 'bg-[#00c4cc] text-[#0b131e]'
+                                    : 'bg-[#232731] text-[#d1d5db] hover:bg-[#313644]'
+                                }`}
+                              >
+                                {al === 'left' ? 'Kiri' : al === 'center' ? 'Tengah' : 'Kanan'}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  fontWeight: activeLiveOverride.fontWeight === '700' ? '400' : '700',
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${
+                                activeLiveOverride.fontWeight === '700'
+                                  ? 'bg-[#00c4cc] text-[#0b131e]'
+                                  : 'bg-[#232731] text-white'
+                              }`}
+                            >
+                              B
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  italic: !activeLiveOverride.italic,
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] italic cursor-pointer ${
+                                activeLiveOverride.italic
+                                  ? 'bg-[#00c4cc] text-[#0b131e]'
+                                  : 'bg-[#232731] text-white'
+                              }`}
+                            >
+                              I
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Transform, Shape & Effects */}
+                      <div className="space-y-2 pt-2 border-t border-[#2b303a]">
+                        <span className="text-[10.5px] font-semibold text-[#6df0f6] uppercase tracking-wider block">
+                          Posisi, Ukuran &amp; Efek
+                        </span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Geser X</span>
+                              <span>{activeLiveOverride.x ?? 0}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-160}
+                              max={160}
+                              value={activeLiveOverride.x ?? 0}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  x: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Geser Y</span>
+                              <span>{activeLiveOverride.y ?? 0}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-160}
+                              max={160}
+                              value={activeLiveOverride.y ?? 0}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  y: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Skala</span>
+                              <span>{Math.round((activeLiveOverride.scale ?? 1) * 100)}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0.4}
+                              max={2.2}
+                              step={0.05}
+                              value={activeLiveOverride.scale ?? 1}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  scale: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Rotasi</span>
+                              <span>{activeLiveOverride.rotation ?? 0}°</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={-180}
+                              max={180}
+                              value={activeLiveOverride.rotation ?? 0}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  rotation: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Radius</span>
+                              <span>{activeLiveOverride.borderRadius ?? 0}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={64}
+                              value={activeLiveOverride.borderRadius ?? 0}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  borderRadius: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Opasitas</span>
+                              <span>{Math.round((activeLiveOverride.opacity ?? 1) * 100)}%</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0.1}
+                              max={1}
+                              step={0.05}
+                              value={activeLiveOverride.opacity ?? 1}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  opacity: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] block">Padding ({activeLiveOverride.padding ?? 0}px)</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={40}
+                              value={activeLiveOverride.padding ?? 0}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  padding: Number(e.target.value),
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-0.5">
+                            <span className="text-[10px] text-[#9ba1a6] block">Animasi</span>
+                            <select
+                              value={activeLiveOverride.animation ?? 'none'}
+                              onChange={(e) =>
+                                handleUpdateLiveNode(selectedLiveNode.id, {
+                                  animation: e.target.value,
+                                  label: selectedLiveNode.label,
+                                })
+                              }
+                              className="w-full px-2 py-1 rounded-lg bg-[#101216] border border-[#353b46] text-[10.5px] text-white"
+                            >
+                              {ELEMENT_ANIMATION_OPTIONS.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Node Action Buttons */}
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#2b303a]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateLiveNode(selectedLiveNode.id, {
+                              hidden: !activeLiveOverride.hidden,
+                              label: selectedLiveNode.label,
+                            })
+                          }
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[11px] font-medium cursor-pointer"
+                        >
+                          {activeLiveOverride.hidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          {activeLiveOverride.hidden ? 'Tampilkan' : 'Sembunyikan'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleResetLiveNode(selectedLiveNode.id)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[#9be7ec] text-[11px] font-medium cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Reset Elemen
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveSectionId(selectedLiveNode.sectionId);
+                            setSelectedLiveNode(null);
+                          }}
+                          className="w-full py-1.5 rounded-lg bg-[#1e222b] border border-[#303642] text-[11px] text-[#d1d5db] hover:text-white cursor-pointer"
+                        >
+                          Atur Seluruh Tema &amp; Bagian →
+                        </button>
+                      </div>
+                    </>
+                  ) : selectedElement ? (
+                    <>
+                      {/* ELEMENT QUICK CUSTOMIZER */}
+                      {(selectedElement.type === 'text' ||
+                        selectedElement.type === 'sticker' ||
+                        selectedElement.type === 'divider') && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-[#d1d5db]">Isi Teks</label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInlineEditTarget({ kind: 'element', elementId: selectedElement.id })
+                              }
+                              className="text-[10px] text-[#00c4cc] hover:underline cursor-pointer"
+                            >
+                              Ketik di Kanvas
+                            </button>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={selectedElement.content}
+                            onChange={(e) => updateSelectedElement({ content: e.target.value })}
+                            className="w-full px-2.5 py-2 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                          />
+                        </div>
+                      )}
+
+                      {selectedElement.type === 'image' && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-medium text-[#d1d5db]">Foto Elemen</span>
+                            <button
+                              type="button"
+                              onClick={() => stageBlockImageUploadRef.current?.click()}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[10.5px] cursor-pointer"
+                            >
+                              <Upload className="w-3 h-3" /> Upload Foto
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={selectedElement.content.startsWith('data:') ? '' : selectedElement.content}
+                            onChange={(e) => updateSelectedElement({ content: e.target.value })}
+                            placeholder={selectedElement.content.startsWith('data:') ? '(Foto upload lokal)' : 'URL gambar...'}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                          />
+                        </div>
+                      )}
+
+                      {selectedElement.type === 'shape' && (
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-medium text-[#d1d5db]">Bentuk</label>
+                          <div className="grid grid-cols-3 gap-1">
+                            {SHAPE_PRESETS.map((sp) => (
+                              <button
+                                key={sp.kind}
+                                type="button"
+                                onClick={() => updateSelectedElement({ shapeKind: sp.kind })}
+                                className={`py-1 px-1.5 rounded border text-[10px] cursor-pointer ${
+                                  (selectedElement.shapeKind ?? 'rounded') === sp.kind
+                                    ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-white'
+                                    : 'bg-[#20242c] border-[#343a46] text-[#b6bcc4]'
+                                }`}
+                              >
+                                {sp.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedElement.type === 'feature' && (
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-medium text-[#d1d5db]">Jenis Fitur</label>
+                          <select
+                            value={selectedElement.featureKind ?? 'countdown'}
+                            onChange={(e) =>
+                              updateSelectedElement({
+                                featureKind: e.target.value as InvitationFeatureWidgetKind,
+                              })
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                          >
+                            {FEATURE_WIDGET_CATALOG.map((fw) => (
+                              <option key={fw.kind} value={fw.kind}>
+                                {fw.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-2">
+                        <ColorField
+                          label={selectedElement.type === 'shape' ? 'Warna Isi' : 'Warna Teks'}
+                          value={selectedElement.color || draft.palette.text}
+                          onChange={(c) => updateSelectedElement({ color: c })}
+                        />
+                        <ColorField
+                          label="Warna Latar / Border"
+                          value={selectedElement.bgColor || draft.palette.surface}
+                          onChange={(c) => updateSelectedElement({ bgColor: c })}
+                          onClear={() => updateSelectedElement({ bgColor: undefined })}
+                        />
+                      </div>
+
+                      {(selectedElement.type === 'text' ||
+                        selectedElement.type === 'divider' ||
+                        selectedElement.type === 'feature') && (
+                        <>
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-[#9ba1a6]">Font</label>
+                            <select
+                              value={selectedElement.fontFamily || 'Cormorant Garamond, serif'}
+                              onChange={(e) => updateSelectedElement({ fontFamily: e.target.value })}
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                            >
+                              {ALL_FONT_OPTIONS.map((f) => (
+                                <option key={f.value} value={f.value}>
+                                  {f.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateSelectedElement({
+                                  fontWeight: selectedElement.fontWeight === '700' ? '400' : '700',
+                                })
+                              }
+                              className={`p-1.5 rounded border cursor-pointer ${
+                                selectedElement.fontWeight === '700'
+                                  ? 'bg-[#00c4cc] text-[#0b131e] border-[#00c4cc]'
+                                  : 'bg-[#20242c] border-[#343a46] text-white'
+                              }`}
+                            >
+                              <Bold className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateSelectedElement({ italic: !selectedElement.italic })}
+                              className={`p-1.5 rounded border cursor-pointer ${
+                                selectedElement.italic
+                                  ? 'bg-[#00c4cc] text-[#0b131e] border-[#00c4cc]'
+                                  : 'bg-[#20242c] border-[#343a46] text-white'
+                              }`}
+                            >
+                              <Italic className="w-3.5 h-3.5" />
+                            </button>
+                            {(['left', 'center', 'right'] as const).map((al) => (
+                              <button
+                                key={al}
+                                type="button"
+                                onClick={() => updateSelectedElement({ align: al })}
+                                className={`p-1.5 rounded border cursor-pointer ${
+                                  (selectedElement.align ?? 'center') === al
+                                    ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-[#6df0f6]'
+                                    : 'bg-[#20242c] border-[#343a46] text-[#9ba1a6]'
+                                }`}
+                              >
+                                {al === 'left' ? (
+                                  <AlignLeft className="w-3.5 h-3.5" />
+                                ) : al === 'center' ? (
+                                  <AlignCenter className="w-3.5 h-3.5" />
+                                ) : (
+                                  <AlignRight className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      {(selectedElement.type === 'image' ||
+                        selectedElement.type === 'shape' ||
+                        selectedElement.type === 'feature') && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="space-y-1 text-[10.5px] text-[#9ba1a6]">
+                            <span>Lebar ({selectedElement.width ?? 160}px)</span>
+                            <input
+                              type="range"
+                              min={40}
+                              max={330}
+                              value={selectedElement.width ?? 160}
+                              onChange={(e) =>
+                                updateSelectedElement({ width: Number(e.target.value) })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                          <label className="space-y-1 text-[10.5px] text-[#9ba1a6]">
+                            <span>Tinggi ({selectedElement.height ?? 140}px)</span>
+                            <input
+                              type="range"
+                              min={40}
+                              max={460}
+                              value={selectedElement.height ?? 140}
+                              onChange={(e) =>
+                                updateSelectedElement({ height: Number(e.target.value) })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      <div className="space-y-2 p-2.5 rounded-xl bg-[#20242c] border border-[#303642]">
+                        <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                          <span>Ukuran Font ({selectedElement.fontSize ?? 18}px)</span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={84}
+                            value={selectedElement.fontSize ?? 18}
+                            onChange={(e) =>
+                              updateSelectedElement({ fontSize: Number(e.target.value) })
+                            }
+                            className="w-28 accent-[#00c4cc]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                          <span>Sudut ({selectedElement.borderRadius ?? 8}px)</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={80}
+                            value={selectedElement.borderRadius ?? 8}
+                            onChange={(e) =>
+                              updateSelectedElement({ borderRadius: Number(e.target.value) })
+                            }
+                            className="w-28 accent-[#00c4cc]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                          <span>Opasitas ({Math.round((selectedElement.opacity ?? 1) * 100)}%)</span>
+                          <input
+                            type="range"
+                            min={10}
+                            max={100}
+                            value={Math.round((selectedElement.opacity ?? 1) * 100)}
+                            onChange={(e) =>
+                              updateSelectedElement({ opacity: Number(e.target.value) / 100 })
+                            }
+                            className="w-28 accent-[#00c4cc]"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                          <span>Rotasi ({selectedElement.rotation ?? 0}°)</span>
+                          <input
+                            type="range"
+                            min={-180}
+                            max={180}
+                            value={selectedElement.rotation ?? 0}
+                            onChange={(e) =>
+                              updateSelectedElement({ rotation: Number(e.target.value) })
+                            }
+                            className="w-28 accent-[#00c4cc]"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedElement({ locked: !selectedElement.locked })}
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[11px] cursor-pointer"
+                        >
+                          {selectedElement.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                          {selectedElement.locked ? 'Buka Kunci' : 'Kunci'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveElementLayer(selectedElement.id, 'up')}
+                          className="p-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] cursor-pointer"
+                          title="Maju ke depan"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveElementLayer(selectedElement.id, 'down')}
+                          className="p-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] cursor-pointer"
+                          title="Mundur ke belakang"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteElement(selectedElement.id)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[11px] cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Hapus
+                        </button>
+                      </div>
+                    </>
+                  ) : selectedBlockMeta ? (
+                    (() => {
+                      const liveVals = getBlockFieldLiveValues(
+                        activeSectionId,
+                        selectedBlockMeta.id,
+                        activeCustomPage,
+                        selectedBlockTransform
+                      );
+                      return (
+                        <>
+                          {/* BLOCK QUICK CUSTOMIZER (BOTH TEMA ASLI & KANVAS BEBAS) */}
+                          {selectedBlockMeta.supportsText && (
+                            <div className="space-y-2">
+                              {selectedBlockMeta.textLabel && (
+                                <div className="space-y-1">
+                                  <label className="text-[10.5px] font-medium text-[#d1d5db]">
+                                    {selectedBlockMeta.textLabel}
+                                  </label>
+                                  <textarea
+                                    rows={selectedBlockMeta.id === 'text' || selectedBlockMeta.id === 'note' ? 3 : 2}
+                                    value={liveVals.text}
+                                    onChange={(e) =>
+                                      updateBlock(selectedBlockMeta.id, { text: e.target.value })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                                  />
+                                </div>
+                              )}
+                              {selectedBlockMeta.subtextLabel && (
+                                <div className="space-y-1">
+                                  <label className="text-[10.5px] font-medium text-[#d1d5db]">
+                                    {selectedBlockMeta.subtextLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={liveVals.subtext}
+                                    onChange={(e) =>
+                                      updateBlock(selectedBlockMeta.id, { subtext: e.target.value })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                                  />
+                                </div>
+                              )}
+                              {selectedBlockMeta.extraTextLabel && (
+                                <div className="space-y-1">
+                                  <label className="text-[10.5px] font-medium text-[#d1d5db]">
+                                    {selectedBlockMeta.extraTextLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={liveVals.extraText}
+                                    onChange={(e) =>
+                                      updateBlock(selectedBlockMeta.id, { extraText: e.target.value })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                                  />
+                                </div>
+                              )}
+                              {selectedBlockMeta.extraText2Label && (
+                                <div className="space-y-1">
+                                  <label className="text-[10.5px] font-medium text-[#d1d5db]">
+                                    {selectedBlockMeta.extraText2Label}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={liveVals.extraText2}
+                                    onChange={(e) =>
+                                      updateBlock(selectedBlockMeta.id, { extraText2: e.target.value })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                                  />
+                                </div>
+                              )}
+                              {selectedBlockMeta.buttonTextLabel && (
+                                <div className="space-y-1">
+                                  <label className="text-[10.5px] font-medium text-[#d1d5db]">
+                                    {selectedBlockMeta.buttonTextLabel}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={liveVals.buttonText}
+                                    onChange={(e) =>
+                                      updateBlock(selectedBlockMeta.id, { buttonText: e.target.value })
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-xs text-white focus:outline-none focus:border-[#00c4cc]"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Block Image Upload & URL */}
+                          {selectedBlockMeta.supportsImage && (
+                            <div className="p-2.5 rounded-xl bg-[#20242c] border border-[#303642] space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-medium text-[#d1d5db]">Foto Blok</span>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => stageBlockImageUploadRef.current?.click()}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[10.5px] cursor-pointer"
+                                  >
+                                    <Upload className="w-3 h-3" /> Upload
+                                  </button>
+                                  {selectedBlockTransform.imageUrl && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateBlock(selectedBlockMeta.id, { imageUrl: undefined })
+                                      }
+                                      className="p-1 rounded bg-[#2d3340] text-[#9ba1a6] hover:text-white cursor-pointer"
+                                      title="Kembalikan foto asli"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {liveVals.imageUrl && (
+                                <div className="h-24 w-full rounded-lg overflow-hidden bg-[#101216] border border-[#343a46]">
+                                  <img
+                                    src={liveVals.imageUrl}
+                                    alt={selectedBlockMeta.label}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              )}
+                              <input
+                                type="text"
+                                value={
+                                  (selectedBlockTransform.imageUrl ?? '').startsWith('data:')
+                                    ? ''
+                                    : (selectedBlockTransform.imageUrl ?? '')
+                                }
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, {
+                                    imageUrl: e.target.value || undefined,
+                                  })
+                                }
+                                placeholder="Tempel URL foto pengganti..."
+                                className="w-full px-2 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                              />
+                            </div>
+                          )}
+
+                          {/* Gallery Photos Manager */}
+                          {selectedBlockMeta.supportsGalleryPhotos && (
+                            <div className="p-2.5 rounded-xl bg-[#20242c] border border-[#303642] space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-medium text-[#d1d5db]">
+                                  Foto Galeri ({(liveVals.images ?? []).length})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => stageGalleryUploadRef.current?.click()}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[10.5px] cursor-pointer"
+                                >
+                                  <Upload className="w-3 h-3" /> + Upload
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-4 gap-1.5">
+                                {(liveVals.images ?? []).map((photoUrl, pIdx) => (
+                                  <div
+                                    key={`${photoUrl}-${pIdx}`}
+                                    className="relative aspect-square rounded-lg overflow-hidden border border-[#39414f] bg-[#101216] group"
+                                  >
+                                    <img
+                                      src={photoUrl}
+                                      alt=""
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextList = (liveVals.images ?? []).filter(
+                                          (_, idx) => idx !== pIdx
+                                        );
+                                        updateBlock('grid', { images: nextList });
+                                      }}
+                                      className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/75 text-white hover:bg-rose-600 cursor-pointer"
+                                      title="Hapus foto ini"
+                                    >
+                                      <X className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex gap-1">
+                                <input
+                                  type="text"
+                                  value={stageGalleryUrlInput}
+                                  onChange={(e) => setStageGalleryUrlInput(e.target.value)}
+                                  placeholder="Tempel URL foto lalu +..."
+                                  className="flex-1 px-2 py-1 rounded-lg bg-[#101216] border border-[#353b46] text-[10.5px] text-white"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const url = stageGalleryUrlInput.trim();
+                                    if (!url) return;
+                                    updateBlock('grid', {
+                                      images: [...(liveVals.images ?? []), url],
+                                    });
+                                    setStageGalleryUrlInput('');
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-[#00c4cc]/20 text-[#6df0f6] hover:bg-[#00c4cc]/35 cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Colors & Surface */}
+                          <div className="space-y-1.5">
+                            <ColorField
+                              label="Warna Teks"
+                              value={selectedBlockTransform.color || draft.palette.text}
+                              onChange={(c) => updateBlock(selectedBlockMeta.id, { color: c })}
+                              onClear={() => updateBlock(selectedBlockMeta.id, { color: undefined })}
+                            />
+                            {(selectedBlockMeta.supportsSurface || selectedBlockTransform.bgColor) && (
+                              <ColorField
+                                label="Latar Kartu"
+                                value={selectedBlockTransform.bgColor || draft.palette.surface}
+                                onChange={(c) => updateBlock(selectedBlockMeta.id, { bgColor: c })}
+                                onClear={() =>
+                                  updateBlock(selectedBlockMeta.id, { bgColor: undefined })
+                                }
+                              />
+                            )}
+                            <ColorField
+                              label="Warna Bingkai / Border"
+                              value={selectedBlockTransform.borderColor || draft.palette.border}
+                              onChange={(c) => updateBlock(selectedBlockMeta.id, { borderColor: c })}
+                              onClear={() =>
+                                updateBlock(selectedBlockMeta.id, { borderColor: undefined })
+                              }
+                            />
+                          </div>
+
+                          {/* Typography */}
+                          {selectedBlockMeta.supportsText && (
+                            <div className="space-y-2 p-2.5 rounded-xl bg-[#20242c] border border-[#303642]">
+                              <select
+                                value={selectedBlockTransform.fontFamily || 'Cormorant Garamond, serif'}
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, { fontFamily: e.target.value })
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                              >
+                                {ALL_FONT_OPTIONS.map((f) => (
+                                  <option key={f.value} value={f.value}>
+                                    {f.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(selectedBlockMeta.id, {
+                                      fontWeight:
+                                        selectedBlockTransform.fontWeight === '700' ? '400' : '700',
+                                    })
+                                  }
+                                  className={`p-1.5 rounded border cursor-pointer ${
+                                    selectedBlockTransform.fontWeight === '700'
+                                      ? 'bg-[#00c4cc] text-[#0b131e] border-[#00c4cc]'
+                                      : 'bg-[#161920] border-[#343a46]'
+                                  }`}
+                                >
+                                  <Bold className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateBlock(selectedBlockMeta.id, {
+                                      italic: !selectedBlockTransform.italic,
+                                    })
+                                  }
+                                  className={`p-1.5 rounded border cursor-pointer ${
+                                    selectedBlockTransform.italic
+                                      ? 'bg-[#00c4cc] text-[#0b131e] border-[#00c4cc]'
+                                      : 'bg-[#161920] border-[#343a46]'
+                                  }`}
+                                >
+                                  <Italic className="w-3 h-3" />
+                                </button>
+                                {(['left', 'center', 'right'] as const).map((al) => (
+                                  <button
+                                    key={al}
+                                    type="button"
+                                    onClick={() =>
+                                      updateBlock(selectedBlockMeta.id, { align: al })
+                                    }
+                                    className={`p-1.5 rounded border cursor-pointer ${
+                                      (selectedBlockTransform.align ?? 'center') === al
+                                        ? 'bg-[#00c4cc]/20 border-[#00c4cc] text-[#6df0f6]'
+                                        : 'bg-[#161920] border-[#343a46] text-[#9ba1a6]'
+                                    }`}
+                                  >
+                                    {al === 'left' ? (
+                                      <AlignLeft className="w-3 h-3" />
+                                    ) : al === 'center' ? (
+                                      <AlignCenter className="w-3 h-3" />
+                                    ) : (
+                                      <AlignRight className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Transform & Animation */}
+                          <div className="space-y-2 p-2.5 rounded-xl bg-[#20242c] border border-[#303642]">
+                            {selectedBlockMeta.supportsText && (
+                              <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                                <span>Font ({selectedBlockTransform.fontSize ?? 16}px)</span>
+                                <input
+                                  type="range"
+                                  min={10}
+                                  max={64}
+                                  value={selectedBlockTransform.fontSize ?? 16}
+                                  onChange={(e) =>
+                                    updateBlock(selectedBlockMeta.id, {
+                                      fontSize: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-28 accent-[#00c4cc]"
+                                />
+                              </label>
+                            )}
+                            <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                              <span>Skala ({Math.round((selectedBlockTransform.scale ?? 1) * 100)}%)</span>
+                              <input
+                                type="range"
+                                min={50}
+                                max={160}
+                                value={Math.round((selectedBlockTransform.scale ?? 1) * 100)}
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, {
+                                    scale: Number(e.target.value) / 100,
+                                  })
+                                }
+                                className="w-28 accent-[#00c4cc]"
+                              />
+                            </label>
+                            <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                              <span>Rotasi ({selectedBlockTransform.rotation ?? 0}°)</span>
+                              <input
+                                type="range"
+                                min={-180}
+                                max={180}
+                                value={selectedBlockTransform.rotation ?? 0}
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, {
+                                    rotation: Number(e.target.value),
+                                  })
+                                }
+                                className="w-28 accent-[#00c4cc]"
+                              />
+                            </label>
+                            <label className="flex items-center justify-between text-[10.5px] text-[#d1d5db]">
+                              <span>Sudut ({selectedBlockTransform.borderRadius ?? 12}px)</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={64}
+                                value={selectedBlockTransform.borderRadius ?? 12}
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, {
+                                    borderRadius: Number(e.target.value),
+                                  })
+                                }
+                                className="w-28 accent-[#00c4cc]"
+                              />
+                            </label>
+                            <div className="space-y-1 pt-0.5">
+                              <span className="text-[10.5px] text-[#9ba1a6]">Animasi Blok</span>
+                              <select
+                                value={selectedBlockTransform.animation ?? 'none'}
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, {
+                                    animation: e.target.value as BlockTransform['animation'],
+                                  })
+                                }
+                                className="w-full px-2 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                              >
+                                {ELEMENT_ANIMATION_OPTIONS.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          {selectedBlockMeta.supportsToggleIcon && (
+                            <label className="flex items-center justify-between p-2 rounded-xl bg-[#20242c] border border-[#303642] cursor-pointer">
+                              <span className="text-[11px] text-[#d1d5db]">Sembunyikan Ikon / Ornamen</span>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(selectedBlockTransform.hideIcon)}
+                                onChange={(e) =>
+                                  updateBlock(selectedBlockMeta.id, { hideIcon: e.target.checked })
+                                }
+                                className="accent-[#00c4cc]"
+                              />
+                            </label>
+                          )}
+
+                          <div className="flex gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => resetBlock(selectedBlockMeta.id)}
+                              className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-[#232731] hover:bg-[#313644] text-[11px] cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" /> Reset Blok
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateBlock(selectedBlockMeta.id, { hidden: true });
+                                setSelectedBlockId('');
+                                setStageQuickEditOpen(false);
+                              }}
+                              className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[11px] cursor-pointer"
+                            >
+                              <EyeOff className="w-3 h-3" /> Sembunyikan
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()
+                  ) : (
+                    <>
+                      {/* SECTION / PAGE QUICK CUSTOMIZER */}
+                      <div className="space-y-2">
+                        <ColorField
+                          label="Latar Halaman Ini"
+                          value={
+                            activeCustomPage
+                              ? (activeCustomPage.bgColor || draft.palette.bg)
+                              : (activeSectionOverride.bgColor || draft.palette.bg)
+                          }
+                          onChange={(c) =>
+                            activeCustomPage
+                              ? handleUpdateCustomPage(activeCustomPage.id, { bgColor: c })
+                              : updateActiveSection({ bgColor: c })
+                          }
+                          onClear={() =>
+                            activeCustomPage
+                              ? handleUpdateCustomPage(activeCustomPage.id, { bgColor: undefined })
+                              : updateActiveSection({ bgColor: undefined })
+                          }
+                        />
+                        <ColorField
+                          label="Warna Teks Halaman"
+                          value={
+                            activeCustomPage
+                              ? (activeCustomPage.textColor || draft.palette.text)
+                              : (activeSectionOverride.textColor || draft.palette.text)
+                          }
+                          onChange={(c) =>
+                            activeCustomPage
+                              ? handleUpdateCustomPage(activeCustomPage.id, { textColor: c })
+                              : updateActiveSection({ textColor: c })
+                          }
+                          onClear={() =>
+                            activeCustomPage
+                              ? handleUpdateCustomPage(activeCustomPage.id, { textColor: undefined })
+                              : updateActiveSection({ textColor: undefined })
+                          }
+                        />
+                        <ColorField
+                          label="Warna Aksen"
+                          value={
+                            activeCustomPage
+                              ? (activeCustomPage.accentColor || draft.palette.accent)
+                              : (activeSectionOverride.accentColor || draft.palette.accent)
+                          }
+                          onChange={(c) =>
+                            activeCustomPage
+                              ? handleUpdateCustomPage(activeCustomPage.id, { accentColor: c })
+                              : updateActiveSection({ accentColor: c })
+                          }
+                          onClear={() =>
+                            activeCustomPage
+                              ? handleUpdateCustomPage(activeCustomPage.id, { accentColor: undefined })
+                              : updateActiveSection({ accentColor: undefined })
+                          }
+                        />
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-[#20242c] border border-[#303642] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-[#d1d5db]">Foto Latar Halaman</span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => stageBgImageUploadRef.current?.click()}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00c4cc] text-[#0b131e] font-semibold text-[10.5px] cursor-pointer"
+                            >
+                              <Upload className="w-3 h-3" /> Upload
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                activeCustomPage
+                                  ? handleUpdateCustomPage(activeCustomPage.id, { bgImageUrl: undefined })
+                                  : updateActiveSection({ bgImageUrl: undefined, hideBgImage: true })
+                              }
+                              className="p-1 rounded bg-[#2d3340] text-[#9ba1a6] hover:text-white cursor-pointer"
+                              title="Hapus foto latar"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <label className="flex items-center justify-between text-[10.5px] text-[#9ba1a6]">
+                          <span>
+                            Opasitas Latar (
+                            {Math.round(
+                              ((activeCustomPage
+                                ? activeCustomPage.bgOpacity
+                                : activeSectionOverride.bgOpacity) ?? 0.35) * 100
+                            )}
+                            %)
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={Math.round(
+                              ((activeCustomPage
+                                ? activeCustomPage.bgOpacity
+                                : activeSectionOverride.bgOpacity) ?? 0.35) * 100
+                            )}
+                            onChange={(e) => {
+                              const nextOp = Number(e.target.value) / 100;
+                              if (activeCustomPage) {
+                                handleUpdateCustomPage(activeCustomPage.id, { bgOpacity: nextOp });
+                              } else {
+                                updateActiveSection({ bgOpacity: nextOp });
+                              }
+                            }}
+                            className="w-28 accent-[#00c4cc]"
+                          />
+                        </label>
+                      </div>
+
+                      {/* Global Whole-Theme Design Controls */}
+                      {showSyncedLiveThemeInStage && (
+                        <div className="space-y-2.5 pt-2 border-t border-[#2b303a]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10.5px] font-semibold text-[#6df0f6] uppercase tracking-wider">
+                              Gaya Seluruh Tema
+                            </span>
+                            {(liveOverrideCount > 0 || custom.globalFontFamily || custom.globalBgColor || custom.globalCardBg || custom.hideAllOrnaments) && (
+                              <button
+                                type="button"
+                                onClick={handleResetAllLiveOverrides}
+                                className="text-[10px] text-rose-300 hover:underline cursor-pointer"
+                              >
+                                Reset Semua
+                              </button>
+                            )}
+                          </div>
+
+                          <label className="space-y-1 block">
+                            <span className="text-[10px] text-[#9ba1a6] block">Font Utama Seluruh Undangan</span>
+                            <select
+                              value={custom.globalFontFamily ?? ''}
+                              onChange={(e) =>
+                                updateCustom({ globalFontFamily: e.target.value || undefined })
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#101216] border border-[#353b46] text-[11px] text-white"
+                            >
+                              <option value="">Font Bawaan Tema</option>
+                              {ALL_FONT_OPTIONS.map((f) => (
+                                <option key={f.value} value={f.value}>
+                                  {f.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <label className="space-y-0.5">
+                              <span className="text-[10px] text-[#9ba1a6] block">Latar Utama</span>
+                              <input
+                                type="color"
+                                value={custom.globalBgColor ?? draft.palette.bg}
+                                onChange={(e) => {
+                                  updateCustom({ globalBgColor: e.target.value });
+                                  updatePalette({ bg: e.target.value });
+                                }}
+                                className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                              />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span className="text-[10px] text-[#9ba1a6] block">Warna Aksen</span>
+                              <input
+                                type="color"
+                                value={draft.palette.accent}
+                                onChange={(e) => updatePalette({ accent: e.target.value })}
+                                className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                              />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span className="text-[10px] text-[#9ba1a6] block">Warna Judul</span>
+                              <input
+                                type="color"
+                                value={custom.globalTextColor ?? draft.palette.text}
+                                onChange={(e) => {
+                                  updateCustom({ globalTextColor: e.target.value });
+                                  updatePalette({ text: e.target.value });
+                                }}
+                                className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                              />
+                            </label>
+                            <label className="space-y-0.5">
+                              <span className="text-[10px] text-[#9ba1a6] block">Warna Kartu</span>
+                              <input
+                                type="color"
+                                value={custom.globalCardBg ?? draft.palette.surface}
+                                onChange={(e) => updateCustom({ globalCardBg: e.target.value })}
+                                className="w-full h-8 rounded-lg bg-[#101216] border border-[#353b46] cursor-pointer p-0.5"
+                              />
+                            </label>
+                          </div>
+
+                          <label className="space-y-0.5 block">
+                            <span className="text-[10px] text-[#9ba1a6] flex justify-between">
+                              <span>Lengkungan Sudut Kartu</span>
+                              <span>{custom.globalBorderRadius ?? 24}px</span>
+                            </span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={44}
+                              value={custom.globalBorderRadius ?? 24}
+                              onChange={(e) =>
+                                updateCustom({ globalBorderRadius: Number(e.target.value) })
+                              }
+                              className="w-full accent-[#00c4cc]"
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() => updateCustom({ hideAllOrnaments: !custom.hideAllOrnaments })}
+                            className={`w-full py-1.5 rounded-lg text-[11px] font-medium cursor-pointer border ${
+                              custom.hideAllOrnaments
+                                ? 'bg-rose-500/20 border-rose-500/40 text-rose-200'
+                                : 'bg-[#20242c] border-[#303642] text-[#d1d5db] hover:text-white'
+                            }`}
+                          >
+                            {custom.hideAllOrnaments ? 'Tampilkan Semua Ornamen' : 'Sembunyikan Semua Ornamen'}
+                          </button>
+
+                          {hiddenLiveNodeEntries.length > 0 && (
+                            <div className="space-y-1 pt-1">
+                              <span className="text-[10.5px] font-medium text-amber-300 block">
+                                Elemen Tersembunyi ({hiddenLiveNodeEntries.length})
+                              </span>
+                              {hiddenLiveNodeEntries.map(([nodeId, ov]) => (
+                                <div
+                                  key={nodeId}
+                                  className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-[#20242c] border border-[#303642]"
+                                >
+                                  <span className="text-[10.5px] text-[#d1d5db] truncate">
+                                    {ov.label || nodeId}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateLiveNode(nodeId, { hidden: false })}
+                                    className="text-[10px] text-[#00c4cc] hover:underline shrink-0 cursor-pointer"
+                                  >
+                                    Pulihkan
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Quick Block Picker */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-medium text-[#d1d5db]">
+                            Pilih Blok di Halaman Ini
+                          </span>
+                          {!activeCustomPage && (
+                            <button
+                              type="button"
+                              onClick={resetAllSectionBlocks}
+                              className="text-[10px] text-[#00c4cc] hover:underline cursor-pointer"
+                            >
+                              Pulihkan Semua
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 gap-1">
+                          {activeSectionBlocks.map((b) => {
+                            const isHidden = Boolean(activeBlockMap[b.id]?.hidden);
+                            return (
+                              <div
+                                key={b.id}
+                                className="flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-lg bg-[#20242c] border border-[#303642]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isHidden) updateBlock(b.id, { hidden: false });
+                                    setSelectedBlockId(b.id);
+                                  }}
+                                  className={`text-left text-[11px] flex-1 truncate cursor-pointer ${
+                                    isHidden ? 'text-[#727882] line-through' : 'text-white hover:text-[#00c4cc]'
+                                  }`}
+                                >
+                                  {b.label}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => updateBlock(b.id, { hidden: !isHidden })}
+                                  className="p-1 text-[#9ba1a6] hover:text-white cursor-pointer"
+                                  title={isHidden ? 'Tampilkan kembali' : 'Sembunyikan'}
+                                >
+                                  {isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
+      )}
 
       {showCreateModal && (
         <CreateFromScratchModal

@@ -33,9 +33,11 @@ import {
 import { ASSET_IMAGES, IMAGE_PRESET_OPTIONS, STUDIO_NAME } from '../data/seed';
 import { MUSIC_PRESETS } from '../lib/audio';
 import {
+  createBlankOrderInvitationDraft,
   deriveOrderStatusFromPaymentStatus,
   getOrderCatatanDisplayText,
   hydrateOrderRecord,
+  parseOrderDraftFromCatatan,
   type OrderInvitationDraftData,
 } from '../lib/orderPayload';
 import { extractOrderDisplayCode, extractSlugFromOrderCatatan } from '../lib/orderCodes';
@@ -71,6 +73,7 @@ import { ThemeDesignerStudio } from './ThemeDesignerStudio';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminOrdersTab } from './admin/AdminOrdersTab';
 import { OrderDetailModal } from './admin/OrderDetailModal';
+import { buildReceiptFromOrderItem, downloadPaymentReceiptPdf } from '../lib/receiptPdf';
 import { OrderDeleteModal } from './admin/OrderDeleteModal';
 import { ClientAccountModal, type ClientAccountModalTarget } from './admin/ClientAccountModal';
 
@@ -134,7 +137,16 @@ export function formatWhatsAppNumber(phone?: string | null): string {
 export function buildOrderWhatsAppUrl(order: OrderItem, studioName = STUDIO_NAME): string {
   const phone = formatWhatsAppNumber(order.no_wa);
   const cleanNote = getOrderCatatanDisplayText(order.catatan);
-  const text = `Halo Kak ${order.nama_klien || ''},\n\nTerima kasih telah memesan undangan digital di ${studioName}.\n\nDetail Pesanan Anda:\n• Paket: ${order.paket_pilihan || '-'}\n• Tema: ${order.tema_pilihan || '-'}\n• Tanggal Acara: ${order.tanggal_acara || '-'}\n• Catatan: ${cleanNote || '-'}\n• Status Saat Ini: ${order.status || 'Pesanan Baru'}\n\nKami siap membantu pembuatan dan penyesuaian undangan digital terbaik untuk hari bahagia Anda. Silakan kabari kami jika ada detail tambahan yang ingin disampaikan. Terima kasih!`;
+  const isPaid = String(order.payment_status ?? '').trim().toLowerCase() === 'lunas';
+  const paidInfo =
+    isPaid && typeof order.paid_amount === 'number' && order.paid_amount > 0
+      ? `\n• Nominal Lunas: Rp ${Math.round(order.paid_amount).toLocaleString('id-ID')}`
+      : isPaid && typeof order.total_amount === 'number' && order.total_amount > 0
+        ? `\n• Nominal Lunas: Rp ${Math.round(order.total_amount).toLocaleString('id-ID')}`
+        : '';
+  const text = isPaid
+    ? `Halo Kak ${order.nama_klien || ''},\n\nPembayaran pesanan undangan digital Kakak di ${studioName} telah kami terima dan berstatus *LUNAS*. Terima kasih!\n\nDetail Transaksi:\n• Paket: ${order.paket_pilihan || '-'}\n• Tema: ${order.tema_pilihan || '-'}\n• Tanggal Acara: ${order.tanggal_acara || '-'}${paidInfo}\n• Metode Bayar: ${order.payment_method || '-'}\n• Status Pesanan: ${order.status || 'Selesai'}\n\nBerikut kami lampirkan Kwitansi Pembayaran resmi (PDF) sebagai bukti transaksi yang sah. Silakan kabari kami jika ada detail tambahan yang ingin disesuaikan. Terima kasih!`
+    : `Halo Kak ${order.nama_klien || ''},\n\nTerima kasih telah memesan undangan digital di ${studioName}.\n\nDetail Pesanan Anda:\n• Paket: ${order.paket_pilihan || '-'}\n• Tema: ${order.tema_pilihan || '-'}\n• Tanggal Acara: ${order.tanggal_acara || '-'}\n• Catatan: ${cleanNote || '-'}\n• Status Saat Ini: ${order.status || 'Pesanan Baru'}\n\nKami siap membantu pembuatan dan penyesuaian undangan digital terbaik untuk hari bahagia Anda. Silakan kabari kami jika ada detail tambahan yang ingin disampaikan. Terima kasih!`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }
 
@@ -344,6 +356,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const ordersRef = useRef<OrderItem[]>([]);
   ordersRef.current = orders;
   const orderPatchQueueRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  const [studioSyncedOrder, setStudioSyncedOrder] = useState<OrderItem | null>(() => {
+    try {
+      const raw = localStorage.getItem('yc_active_studio_order');
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return null;
+  });
+
+  useEffect(() => {
+    if (orders.length > 0) {
+      try {
+        localStorage.setItem('yc_cached_orders', JSON.stringify(orders));
+      } catch {}
+    }
+  }, [orders]);
 
   const buildFreshAdminHeaders = async (withJson = true): Promise<Record<string, string>> => {
     const headers: Record<string, string> = {};
@@ -645,6 +673,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const getWhatsAppUrl = (order: OrderItem) =>
     buildOrderWhatsAppUrl(order, siteContent.studioName || STUDIO_NAME);
 
+  const handleDownloadOrderReceipt = async (order: OrderItem) => {
+    try {
+      const payload = buildReceiptFromOrderItem(order, {
+        studioName: siteContent.studioName || STUDIO_NAME,
+        studioWhatsapp: siteContent.whatsappNumber,
+        studioWebsite: typeof window !== 'undefined' ? window.location.origin : undefined,
+      });
+      const filename = await downloadPaymentReceiptPdf(payload);
+      showToast(`Kwitansi PDF berhasil diunduh (${filename}).`, 'success');
+    } catch (err) {
+      console.error('Failed to generate receipt PDF:', err);
+      showToast('Gagal membuat file PDF kwitansi. Silakan coba lagi.', 'error');
+    }
+  };
+
   const orderStats = useMemo(() => {
     return {
       total: orders.length,
@@ -677,6 +720,47 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setFormError('');
     setOriginalSlug(null);
     setEditing(createBlankInvitation(db.themes[0]?.id ?? 'sora-minimal'));
+  };
+
+  const handleCustomInvitationFromOrder = (order: OrderItem) => {
+    setStudioSyncedOrder(order);
+    try {
+      localStorage.setItem('yc_active_studio_order', JSON.stringify(order));
+      localStorage.setItem('yc_active_studio_order_id', order.id);
+    } catch {}
+    const parsed = parseOrderDraftFromCatatan(order.catatan);
+    const draft = parsed.draft || createBlankOrderInvitationDraft({
+      orderCode: extractOrderDisplayCode(order),
+      temaPilihan: order.tema_pilihan || 'Sora Minimal',
+      packageTier: resolvePackageSlot(order.paket_pilihan, siteContent.pricing),
+      paketPilihan: order.paket_pilihan || 'Sora',
+    });
+    if (!draft.groom.nickname && order.nama_klien) {
+      const parts = order.nama_klien.split('&').map((s) => s.trim());
+      draft.groom.nickname = parts[0] || order.nama_klien;
+      if (parts[1]) draft.bride.nickname = parts[1];
+      draft.slug = slugify(order.nama_klien);
+    }
+    if (!draft.akad.date && order.tanggal_acara) {
+      draft.akad.date = order.tanggal_acara;
+      draft.resepsi.date = order.tanggal_acara;
+    }
+    handleCreateInvitationFromOrder(order, draft);
+  };
+
+  const handleOpenStudioWithOrder = (order: OrderItem) => {
+    setStudioSyncedOrder(order);
+    try {
+      localStorage.setItem('yc_active_studio_order', JSON.stringify(order));
+      localStorage.setItem('yc_active_studio_order_id', order.id);
+    } catch {}
+    setSelectedOrderDetail(null);
+    if (onNavigateDesignStudio) {
+      onNavigateDesignStudio();
+    } else {
+      navigateToSection('designer');
+    }
+    showToast(`✨ Studio Desain dibuka & disinkronkan dengan pesanan ${order.nama_klien || order.id}!`);
   };
 
   const handleCreateInvitationFromOrder = (
@@ -1371,6 +1455,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               onSelectOrderDetail={(ord) => setSelectedOrderDetail(ord)}
               onSelectOrderToDelete={(ord) => setOrderToDelete(ord)}
               getWhatsAppUrl={getWhatsAppUrl}
+              onDownloadReceipt={(ord) => void handleDownloadOrderReceipt(ord)}
+              onCustomInvitation={handleCustomInvitationFromOrder}
+              onOpenStudioWithOrder={handleOpenStudioWithOrder}
             />
           )}
 
@@ -1434,6 +1521,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <ThemeDesignerStudio
                 existingThemes={db.themes}
                 existingInvitations={db.invitations}
+                incomingOrders={orders}
+                syncedOrder={studioSyncedOrder}
+                onSelectSyncedOrder={(ord) => setStudioSyncedOrder(ord)}
                 onSaveTheme={onSaveTheme}
                 onSaveInvitation={onSaveInvitation}
                 onSelectCreatedTheme={(name) => showToast(`Tema "${name}" berhasil dibuat.`)}
@@ -2638,6 +2728,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             onUpdatePaymentMethod={handleUpdateOrderPaymentMethod}
             onUpdatePaymentAmounts={handleUpdateOrderPaymentAmounts}
             getWhatsAppUrl={getWhatsAppUrl}
+            onDownloadReceipt={(ord) => void handleDownloadOrderReceipt(ord)}
+            onCustomInvitation={handleCustomInvitationFromOrder}
+            onOpenStudioWithOrder={handleOpenStudioWithOrder}
             onUseForNewInvitation={handleCreateInvitationFromOrder}
             hasMatchedInvitation={
               matchedDetailInv

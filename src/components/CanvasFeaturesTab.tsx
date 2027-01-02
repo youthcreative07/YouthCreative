@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  Eye,
   FilePlus2,
   Gift,
   Heart,
@@ -75,6 +76,7 @@ interface CanvasFeaturesTabProps {
   onApplyFeaturesToAllInvitations?: (features: InvitationFeaturesConfig) => void;
   onAddCustomFeatureToCanvas?: (feature: CustomFeatureItem) => void;
   onOpenPaletteTab?: () => void;
+  onFocusFeature?: (kind: string, sectionId: CanvasSectionId, anchorId?: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -95,6 +97,28 @@ type FeatureKey =
   | 'qr'
   | 'livestream'
   | 'fontColor';
+
+const FEATURE_TARGET_SECTION_MAP: Record<
+  FeatureKey,
+  { sectionId: CanvasSectionId; anchorId?: string }
+> = {
+  maps: { sectionId: 'events', anchorId: 'maps' },
+  countdown: { sectionId: 'countdown', anchorId: 'countdown' },
+  music: { sectionId: 'hero', anchorId: 'hero' },
+  share: { sectionId: 'hero', anchorId: 'hero' },
+  rsvp: { sectionId: 'rsvp', anchorId: 'rsvp' },
+  reply: { sectionId: 'rsvp', anchorId: 'rsvp' },
+  story: { sectionId: 'gallery', anchorId: 'story' },
+  envelope: { sectionId: 'gift', anchorId: 'gift' },
+  gift: { sectionId: 'gift', anchorId: 'gift' },
+  autoscroll: { sectionId: 'hero', anchorId: 'hero' },
+  revisions: { sectionId: 'hero', anchorId: 'hero' },
+  gallery: { sectionId: 'gallery', anchorId: 'gallery' },
+  clientAdmin: { sectionId: 'hero', anchorId: 'hero' },
+  qr: { sectionId: 'events', anchorId: 'qr' },
+  livestream: { sectionId: 'events', anchorId: 'livestream' },
+  fontColor: { sectionId: 'hero', anchorId: 'hero' },
+};
 
 function readLocalImageFile(
   file: File,
@@ -214,6 +238,7 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
   onApplyFeaturesToAllInvitations,
   onAddCustomFeatureToCanvas,
   onOpenPaletteTab,
+  onFocusFeature,
   onNotify,
 }) => {
   const [openKey, setOpenKey] = useState<string>('maps');
@@ -504,6 +529,11 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
     onNotify(`Fitur kustom "${title}" dihapus.`);
   };
 
+  const jumpToFeatureView = (key: FeatureKey) => {
+    const target = FEATURE_TARGET_SECTION_MAP[key];
+    onFocusFeature?.(key, target.sectionId, target.anchorId);
+  };
+
   const renderCard = (
     key: FeatureKey,
     number: number,
@@ -529,7 +559,13 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
         <div className="w-full px-2.5 py-2 flex items-center justify-between gap-1.5">
           <button
             type="button"
-            onClick={() => setOpenKey(isOpen ? '' : key)}
+            onClick={() => {
+              const nextOpen = !isOpen;
+              setOpenKey(nextOpen ? key : '');
+              if (nextOpen) {
+                jumpToFeatureView(key);
+              }
+            }}
             className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
           >
             <span
@@ -553,6 +589,19 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                setOpenKey(key);
+                jumpToFeatureView(key);
+              }}
+              className="p-1 rounded hover:bg-[#00c4cc]/20 text-[#9ba1a6] hover:text-[#6df0f6] cursor-pointer"
+              title={`Lihat tampilan "${title}" di undangan`}
+              aria-label={`Lihat tampilan ${title}`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 handleHideBuiltInFeature(key, title);
               }}
               className="p-1 rounded hover:bg-rose-500/20 text-[#7d8592] hover:text-rose-300 cursor-pointer"
@@ -563,7 +612,13 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setOpenKey(isOpen ? '' : key)}
+              onClick={() => {
+                const nextOpen = !isOpen;
+                setOpenKey(nextOpen ? key : '');
+                if (nextOpen) {
+                  jumpToFeatureView(key);
+                }
+              }}
               className="p-0.5 cursor-pointer"
               aria-label={isOpen ? `Tutup ${title}` : `Buka ${title}`}
             >
@@ -1995,6 +2050,13 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
         {/* Custom User-Added Features */}
         {customFeatures.map((cf, i) => {
           const isOpen = openKey === cf.id;
+          const jumpToCustomFeatureView = () => {
+            const matchedEl = (theme.customDesign?.canvasElements ?? []).find(
+              (el) => el.content?.includes(cf.title)
+            );
+            const targetSec = (matchedEl?.sectionId as CanvasSectionId | undefined) ?? 'hero';
+            onFocusFeature?.(cf.id, targetSec, targetSec);
+          };
           return (
             <div
               key={cf.id}
@@ -2007,7 +2069,13 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
               <div className="w-full px-2.5 py-2 flex items-center justify-between gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setOpenKey(isOpen ? '' : cf.id)}
+                  onClick={() => {
+                    const nextOpen = !isOpen;
+                    setOpenKey(nextOpen ? cf.id : '');
+                    if (nextOpen) {
+                      jumpToCustomFeatureView();
+                    }
+                  }}
                   className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
                 >
                   <span
@@ -2029,6 +2097,19 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenKey(cf.id);
+                      jumpToCustomFeatureView();
+                    }}
+                    className="p-1 rounded hover:bg-[#00c4cc]/20 text-[#9ba1a6] hover:text-[#6df0f6] cursor-pointer"
+                    title={`Lihat tampilan "${cf.title}" di undangan`}
+                    aria-label={`Lihat tampilan ${cf.title}`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleDeleteCustomFeature(cf.id, cf.title)}
                     className="p-1 rounded hover:bg-rose-500/20 text-[#9ba1a6] hover:text-rose-300 cursor-pointer"
                     title={`Hapus fitur "${cf.title}"`}
@@ -2038,7 +2119,13 @@ export const CanvasFeaturesTab: React.FC<CanvasFeaturesTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setOpenKey(isOpen ? '' : cf.id)}
+                    onClick={() => {
+                      const nextOpen = !isOpen;
+                      setOpenKey(nextOpen ? cf.id : '');
+                      if (nextOpen) {
+                        jumpToCustomFeatureView();
+                      }
+                    }}
                     className="p-0.5 cursor-pointer"
                   >
                     {isOpen ? (

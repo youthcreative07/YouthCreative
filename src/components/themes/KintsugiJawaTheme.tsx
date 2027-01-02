@@ -20,6 +20,7 @@ import {
 } from './JavaneseMotifs';
 import {
   KINTSUGI_ACCENT_PRESETS_OBSIDIAN,
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeLiveStreamCard,
@@ -50,7 +51,7 @@ import type { ThemeComponentProps } from './types';
  * RSVP + Balasan + Stiker, Full Personalization via Client Admin, Auto-Scroll & Music).
  */
 export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
-  const { invitation, embedded = false } = props;
+  const { invitation, theme, embedded = false } = props;
   const engine = useInvitationEngine(props, 'kintsugi');
   const {
     isCoverOpen,
@@ -72,14 +73,27 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#120D09';
-  const surface = '#1C140E';
-  const alt = '#261C14';
-  const text = '#F6EFE2';
-  const muted = '#C7B69B';
-  const accent = customAccent || '#D4AF37';
-  const accentInk = '#120D09';
-  const border = '#3E2F1E';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#120D09',
+    surface: '#1C140E',
+    alt: '#261C14',
+    text: '#F6EFE2',
+    muted: '#C7B69B',
+    accent: customAccent || '#D4AF37',
+    accentInk: '#120D09',
+    border: '#3E2F1E',
+    fontFamily: activeFont.bodyFont,
+  });
   const initials = `${(invitation.groom.nickname[0] || 'K').toUpperCase()}&${(invitation.bride.nickname[0] || 'R').toUpperCase()}`;
 
   const eventsList = [
@@ -98,7 +112,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: activeFont.bodyFont,
+        fontFamily,
       }}
     >
       {/* True 3D Double-Leaf Royal Keraton Cover Gate — Emas Prada */}
@@ -228,6 +242,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             active={isCoverOpen}
           >
             <LayeredStationeryCard
+              id="inv-sec-hero"
               variant="obsidian-velvet"
               backingSheet
               backingTilt={-1.1}
@@ -301,6 +316,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             active={isCoverOpen}
           >
             <LayeredStationeryCard
+              id="inv-sec-countdown"
               variant="obsidian-velvet"
               innerFrame
               accentColorOverride={accent}
@@ -377,7 +393,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             rootRef={observerRootRef}
             active={isCoverOpen}
           >
-            <section className="space-y-4">
+            <section id="inv-sec-couple" className="space-y-4">
               <div className="text-center space-y-1">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.28em]" style={{ color: accent }}>
                   Putra &amp; Putri Dalem
@@ -455,7 +471,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
             rootRef={observerRootRef}
             active={isCoverOpen}
           >
-            <section className="space-y-4">
+            <section id="inv-sec-events" className="space-y-4">
               <div className="text-center space-y-1">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.28em]" style={{ color: accent }}>
                   Reroncening Adicara
@@ -518,6 +534,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
 
               <Theme3DTiltCard accent={accent} isDark gentle glare={false} className="rounded-3xl">
                 <LayeredStationeryCard
+                  id="inv-sec-maps"
                   variant="obsidian-velvet"
                   innerFrame={false}
                   accentColorOverride={accent}
@@ -544,7 +561,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               active={isCoverOpen}
             >
               <Theme3DTiltCard accent={accent} isDark gentle glare={false} className="rounded-3xl">
-                <div className="rounded-3xl shadow-[0_24px_54px_-18px_rgba(0,0,0,0.85)]">
+                <div id="inv-sec-livestream" className="rounded-3xl shadow-[0_24px_54px_-18px_rgba(0,0,0,0.85)]">
                   <ThemeLiveStreamCard
                     invitation={invitation}
                     bg={surface}
@@ -568,7 +585,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               active={isCoverOpen}
             >
               <Theme3DTiltCard accent={accent} isDark maxTilt={11} className="rounded-3xl">
-                <div className="rounded-3xl shadow-[0_28px_62px_-18px_rgba(0,0,0,0.9),0_0_32px_-14px_rgba(212,175,55,0.3)]">
+                <div id="inv-sec-qr" className="rounded-3xl shadow-[0_28px_62px_-18px_rgba(0,0,0,0.9),0_0_32px_-14px_rgba(212,175,55,0.3)]">
                   <ThemeQrTicketCard
                     invitation={invitation}
                     guestName={displayGuest}
@@ -595,7 +612,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-5">
+              <section id="inv-sec-story" className="space-y-5">
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.28em]" style={{ color: accent }}>
                     Carita Tresna
@@ -654,7 +671,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-4">
+              <section id="inv-sec-gallery" className="space-y-4">
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.28em]" style={{ color: accent }}>
                     Potret Agung
@@ -712,7 +729,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
               rootRef={observerRootRef}
               active={isCoverOpen}
             >
-              <section className="space-y-5">
+              <section id="inv-sec-gift" className="space-y-5">
                 <div className="text-center space-y-1">
                   <p className="text-[10.5px] font-semibold uppercase tracking-[0.28em]" style={{ color: accent }}>
                     Kado Pangestu
@@ -826,6 +843,7 @@ export const KintsugiJawaTheme: React.FC<ThemeComponentProps> = (props) => {
 
           {/* Closing Card */}
           <LayeredStationeryCard
+            id="inv-sec-footer"
             variant="obsidian-velvet"
             innerFrame
             cornerBrackets

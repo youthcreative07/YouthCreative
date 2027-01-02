@@ -39,7 +39,7 @@ import {
 } from '../lib/storage';
 import { buildGuestQrPayload, downloadQrTicketPng } from '../lib/qrCheckin';
 import { QrCodeImage } from './QrCodeImage';
-import type { AttendanceStatus, CanvasSectionId, Invitation, RsvpEntry, RsvpReply, SectionDesignOverride, ThemeTemplate } from '../types';
+import type { AttendanceStatus, CanvasSectionId, CustomCanvasElement, Invitation, RsvpEntry, RsvpReply, SectionDesignOverride, ThemeTemplate } from '../types';
 import { BlockAnimInner, CanvasElementsOverlay, getBlockTransformStyle, getBlockTypographyStyle, resolveBodySectionOrder } from './CanvasElementRenderer';
 import { CustomFeaturePageView } from './CustomFeaturePageView';
 import {
@@ -67,9 +67,10 @@ import { LuxuryAmbientLayer } from './LuxuryAmbientLayer';
 import { ResilientImage } from './ResilientImage';
 import { renderOrnamentSvg, ThemeArtwork } from './ThemeArtwork';
 import { ScrollReveal, ScrollTransitionProvider } from './ScrollReveal';
-import { getThemeComponentById, isCoreThemeId } from './themes';
+import { getThemeComponentById } from './themes';
 import { parseTargetDateTime } from './themes/shared';
-import { hasRealCanvasOverrides } from './themes/themeRegistry';
+import { LiveCoreThemeEditor, type LiveNodeDescriptor } from './LiveCoreThemeEditor';
+import type { LiveNodeOverride } from '../types';
 
 interface InvitationViewProps {
   invitation: Invitation;
@@ -86,6 +87,27 @@ interface InvitationViewProps {
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   onNavigateHome?: () => void;
   focusSectionId?: CanvasSectionId | string | null;
+  focusTrigger?: number;
+  studioInteractive?: boolean;
+  studioSelectedSectionId?: CanvasSectionId | string;
+  studioSelectedBlockId?: string;
+  studioSelectedElementId?: string;
+  studioSelectedLiveNodeId?: string;
+  studioInlineEditingLiveNodeId?: string;
+  studioInlineEditingElementId?: string;
+  onStudioSelectBlock?: (sectionId: CanvasSectionId, blockId: string, openCanvasOrQuick?: boolean) => void;
+  onStudioSelectElement?: (el: CustomCanvasElement) => void;
+  onStudioSelectCustomPageBlock?: (pageId: string, blockId: string, openCanvasOrQuick?: boolean) => void;
+  onStudioSelectLiveNode?: (node: LiveNodeDescriptor | null) => void;
+  onStudioUpdateLiveNode?: (nodeId: string, patch: Partial<LiveNodeOverride>, recordHistory?: boolean) => void;
+  onStudioLiveNodeDoubleClick?: (node: LiveNodeDescriptor) => void;
+  onStudioLiveInlineCommit?: (nodeId: string, nextText: string) => void;
+  onStudioLiveInlineCancel?: () => void;
+  onStudioUpdateElement?: (elId: string, patch: Partial<CustomCanvasElement>, recordHistory?: boolean) => void;
+  onStudioElementDoubleClick?: (el: CustomCanvasElement) => void;
+  onStudioElementInlineCommit?: (elId: string, nextText: string) => void;
+  onStudioElementInlineCancel?: () => void;
+  onStudioSelectCustomPage?: (pageId: string) => void;
 }
 
 interface CountdownParts {
@@ -154,36 +176,64 @@ const OrnamentalDivider: React.FC<OrnamentalDividerProps> = ({
 );
 
 export const InvitationView: React.FC<InvitationViewProps> = (props) => {
-  const hasCanvasOverrides = hasRealCanvasOverrides(props.theme);
-  const isCore = isCoreThemeId(props.theme.id);
   const isScratch = props.theme.id.startsWith('theme-scratch-');
+  const hasActiveCustomPages = (props.theme.customDesign?.customPages ?? []).some((cp) => !cp.hidden);
+  const isViewingCustomPage = Boolean(
+    props.focusSectionId?.startsWith('page-') && hasActiveCustomPages && props.embedded && !props.studioInteractive
+  );
 
-  const shouldUseCoreComponent =
-    !hasCanvasOverrides &&
-    !isScratch &&
-    (!props.focusSectionId || isCore);
+  // Keep ALL real Core themes (and custom themes derived from them) intact
+  // even after live text/photo/color/layout/element/page edits via LiveCoreThemeEditor!
+  const shouldUseCoreComponent = !isScratch && !isViewingCustomPage;
 
   if (shouldUseCoreComponent) {
     const CoreThemeComponent = getThemeComponentById(
       props.theme.id || props.theme.name,
       props.invitation.packageTier
     );
+
     return (
-      <CoreThemeComponent
-        invitation={props.invitation}
+      <LiveCoreThemeEditor
         theme={props.theme}
+        invitation={props.invitation}
         guestName={props.guestName}
-        rsvps={props.rsvps}
-        onSubmitRsvp={props.onSubmitRsvp}
-        onReplyRsvp={props.onReplyRsvp}
         embedded={props.embedded}
+        studioInteractive={props.studioInteractive}
         externalCoverOpen={props.externalCoverOpen}
-        onCoverOpenChange={props.onCoverOpenChange}
-        externalPlaying={props.externalPlaying}
-        onPlayingChange={props.onPlayingChange}
-        scrollContainerRef={props.scrollContainerRef}
-        onNavigateHome={props.onNavigateHome}
-      />
+        selectedNodeId={props.studioSelectedLiveNodeId}
+        selectedElementId={props.studioSelectedElementId}
+        inlineEditingNodeId={props.studioInlineEditingLiveNodeId}
+        inlineEditingElementId={props.studioInlineEditingElementId}
+        onSelectLiveNode={props.onStudioSelectLiveNode}
+        onUpdateLiveNode={props.onStudioUpdateLiveNode}
+        onNodeDoubleClick={props.onStudioLiveNodeDoubleClick}
+        onInlineCommit={props.onStudioLiveInlineCommit}
+        onInlineCancel={props.onStudioLiveInlineCancel}
+        onSelectElement={props.onStudioSelectElement}
+        onUpdateElement={props.onStudioUpdateElement}
+        onElementDoubleClick={props.onStudioElementDoubleClick}
+        onElementInlineCommit={props.onStudioElementInlineCommit}
+        onElementInlineCancel={props.onStudioElementInlineCancel}
+        onSelectCustomPage={props.onStudioSelectCustomPage}
+      >
+        <CoreThemeComponent
+          invitation={props.invitation}
+          theme={props.theme}
+          guestName={props.guestName}
+          rsvps={props.rsvps}
+          onSubmitRsvp={props.onSubmitRsvp}
+          onReplyRsvp={props.onReplyRsvp}
+          embedded={props.embedded}
+          externalCoverOpen={props.externalCoverOpen}
+          onCoverOpenChange={props.onCoverOpenChange}
+          externalPlaying={props.externalPlaying}
+          onPlayingChange={props.onPlayingChange}
+          scrollContainerRef={props.scrollContainerRef}
+          onNavigateHome={props.onNavigateHome}
+          focusSectionId={props.focusSectionId}
+          focusTrigger={props.focusTrigger}
+        />
+      </LiveCoreThemeEditor>
     );
   }
 
@@ -205,6 +255,14 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
   scrollContainerRef,
   onNavigateHome,
   focusSectionId,
+  focusTrigger,
+  studioInteractive = false,
+  studioSelectedSectionId,
+  studioSelectedBlockId,
+  studioSelectedElementId,
+  onStudioSelectBlock,
+  onStudioSelectElement,
+  onStudioSelectCustomPageBlock,
 }) => {
   const [internalCoverOpen, setInternalCoverOpen] = useState(false);
   const [internalPlaying, setInternalPlaying] = useState(false);
@@ -411,17 +469,68 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
 
   useEffect(() => {
     if (!focusSectionId || focusSectionId === 'cover' || !isCoverOpen) return;
-    const domId = `inv-sec-${focusSectionId}`;
-    const scroller = embedded ? containerRef.current : null;
-    if (embedded && scroller) {
-      const targetEl = scroller.querySelector(`#${domId}`);
-      if (targetEl instanceof HTMLElement) {
-        scroller.scrollTo({ top: Math.max(0, targetEl.offsetTop - 12), behavior: 'smooth' });
+
+    const candidateSuffixes: string[] = (() => {
+      switch (focusSectionId) {
+        case 'maps':
+          return ['maps', 'events'];
+        case 'livestream':
+          return ['livestream', 'qr', 'events'];
+        case 'qr':
+          return ['qr', 'events'];
+        case 'story':
+          return ['story', 'gallery'];
+        case 'envelope':
+          return ['gift', 'envelope'];
+        case 'reply':
+          return ['rsvp'];
+        default:
+          return [focusSectionId];
       }
-    } else {
-      document.getElementById(domId)?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [focusSectionId, isCoverOpen, embedded, containerRef]);
+    })();
+
+    const scrollToTarget = () => {
+      const scroller = embedded ? containerRef.current : null;
+      const findTarget = (): HTMLElement | null => {
+        if (focusSectionId.startsWith('page-')) {
+          const direct =
+            (scroller?.querySelector(`#${CSS.escape(focusSectionId)}`) as HTMLElement | null) ??
+            (scroller?.querySelector(`#${CSS.escape(`inv-sec-${focusSectionId}`)}`) as HTMLElement | null) ??
+            document.getElementById(focusSectionId) ??
+            document.getElementById(`inv-sec-${focusSectionId}`);
+          if (direct) return direct;
+        }
+        for (const suffix of candidateSuffixes) {
+          const domId = `inv-sec-${suffix}`;
+          const el =
+            (scroller?.querySelector(`#${CSS.escape(domId)}`) as HTMLElement | null) ??
+            document.getElementById(domId);
+          if (el) return el;
+        }
+        return null;
+      };
+
+      const targetEl = findTarget();
+      if (!targetEl) return;
+
+      if (embedded && scroller) {
+        const scrollerRect = scroller.getBoundingClientRect();
+        const targetRect = targetEl.getBoundingClientRect();
+        const top = Math.max(0, scroller.scrollTop + (targetRect.top - scrollerRect.top) - 16);
+        scroller.scrollTo({ top, behavior: 'smooth' });
+      } else {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(scrollToTarget);
+    const timerId = window.setTimeout(scrollToTarget, 180);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [focusSectionId, focusTrigger, isCoverOpen, embedded, containerRef]);
 
   const p = theme.palette;
   const stationery = resolveThemeStationery(theme);
@@ -485,6 +594,37 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
   };
   const blkHidden = (s: SectionDesignOverride, id: string): boolean =>
     Boolean(s.blocks?.[id]?.hidden);
+  const studioBlkProps = (sectionId: CanvasSectionId, blockId: string, baseClass = '', allowButtonPassthrough = false) => {
+    if (!studioInteractive) {
+      return baseClass ? { className: baseClass } : {};
+    }
+    const isSel = studioSelectedSectionId === sectionId && studioSelectedBlockId === blockId;
+    const interactiveCls = isSel
+      ? 'ring-2 ring-[#00c4cc] ring-offset-2 rounded-lg cursor-pointer transition-shadow'
+      : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-[#00c4cc]/70 rounded-lg cursor-pointer transition-shadow';
+    return {
+      className: `${baseClass} ${interactiveCls}`.trim(),
+      onClick: (e: React.MouseEvent) => {
+        const target = e.target as HTMLElement;
+        if (target.closest('a')) e.preventDefault();
+        if (allowButtonPassthrough && target.closest('button')) return;
+        e.stopPropagation();
+        onStudioSelectBlock?.(sectionId, blockId, false);
+      },
+      onDoubleClick: (e: React.MouseEvent) => {
+        e.stopPropagation();
+        e.preventDefault();
+        onStudioSelectBlock?.(sectionId, blockId, true);
+      },
+    };
+  };
+  const studioOverlayProps = studioInteractive
+    ? {
+        interactive: true,
+        selectedElementId: studioSelectedElementId,
+        onSelectElement: onStudioSelectElement,
+      }
+    : {};
   const bodyOrder = resolveBodySectionOrder(customDesign.sectionOrder);
 
   const adatRegion = resolveAdatRegion(theme);
@@ -802,7 +942,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               >
                 {/* Top eyebrow */}
                 {!blkHidden(secCover, 'eyebrow') && (
-                <div className="space-y-1 pt-2" style={{ ...blkStyle(secCover, 'eyebrow'), ...blkSurf(secCover, 'eyebrow') }}>
+                <div style={{ ...blkStyle(secCover, 'eyebrow'), ...blkSurf(secCover, 'eyebrow') }} {...studioBlkProps('cover', 'eyebrow', 'space-y-1 pt-2')}>
                   <BlockAnimInner block={blk(secCover, 'eyebrow')}>
                   <p
                     className="text-[10px] font-mono-data uppercase tracking-[0.26em] font-medium"
@@ -829,7 +969,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                     const coverPortraitSrc = pBlk?.imageUrl?.trim() || invitation.heroPhoto;
                     const coverRadius = typeof pBlk?.borderRadius === 'number' ? { borderRadius: `${pBlk.borderRadius}px` } : undefined;
                     return (
-                  <div style={blkStyle(secCover, 'portrait')}>
+                  <div style={blkStyle(secCover, 'portrait')} {...studioBlkProps('cover', 'portrait')}>
                   <BlockAnimInner block={blk(secCover, 'portrait')} fallbackAnimation={customDesign.photoMotion}>
                   {stationery.portraitFrameStyle === 'pavilion' && stationery.pavilionImg && !pBlk?.imageUrl?.trim() ? (
                     <div className={`${embedded ? 'w-52' : 'w-64 sm:w-72'} mx-auto overflow-hidden`} style={{ ...(pBlk?.bgColor ? { backgroundColor: pBlk.bgColor } : {}), ...coverRadius }}>
@@ -920,7 +1060,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   })()}
 
                   {!blkHidden(secCover, 'coupleName') && (
-                  <div className="space-y-1.5" style={{ ...blkStyle(secCover, 'coupleName'), ...blkSurf(secCover, 'coupleName') }}>
+                  <div style={{ ...blkStyle(secCover, 'coupleName'), ...blkSurf(secCover, 'coupleName') }} {...studioBlkProps('cover', 'coupleName', 'space-y-1.5')}>
                     <BlockAnimInner block={blk(secCover, 'coupleName')}>
                     <h1
                       className={`font-display leading-[1.08] tracking-wide font-semibold ${
@@ -955,13 +1095,13 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                 <div className="w-full space-y-3 pb-1">
                   {!blkHidden(secCover, 'guest') && (
                   <div
-                    className="w-full border-t pt-3 space-y-0.5"
                     style={{
                       borderColor: blk(secCover, 'guest')?.borderColor ?? `${secCover.accentColor ?? p.accent}55`,
                       ...(blk(secCover, 'guest')?.bgColor ? { backgroundColor: blk(secCover, 'guest')!.bgColor } : {}),
                       ...(typeof blk(secCover, 'guest')?.borderRadius === 'number' ? { borderRadius: `${blk(secCover, 'guest')!.borderRadius}px` } : {}),
                       ...blkStyle(secCover, 'guest'),
                     }}
+                    {...studioBlkProps('cover', 'guest', 'w-full border-t pt-3 space-y-0.5')}
                   >
                     <BlockAnimInner block={blk(secCover, 'guest')}>
                     <p className="text-[11px]" style={{ color: blk(secCover, 'guest')?.color ?? secCover.mutedColor ?? p.muted, fontFamily: blk(secCover, 'guest')?.fontFamily }}>
@@ -974,7 +1114,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   </div>
                   )}
                   {!blkHidden(secCover, 'button') && (
-                  <div className="pt-0.5" style={blkStyle(secCover, 'button')}>
+                  <div style={blkStyle(secCover, 'button')} {...studioBlkProps('cover', 'button', 'pt-0.5', true)}>
                     <BlockAnimInner block={blk(secCover, 'button')}>
                       {openButton(stationery.coverButtonRounded)}
                     </BlockAnimInner>
@@ -990,6 +1130,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                 textColor={secCover.textColor ?? p.text}
                 accentColor={secCover.accentColor ?? p.accent}
                 {...widgetOverlayProps}
+                {...studioOverlayProps}
               />
             </div>
           );
@@ -1077,7 +1218,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               const hpBlk = blk(secHero, 'portrait');
               const heroRadius = typeof hpBlk?.borderRadius === 'number' ? { borderRadius: `${hpBlk.borderRadius}px` } : undefined;
               return (
-            <div style={blkStyle(secHero, 'portrait')}>
+            <div style={blkStyle(secHero, 'portrait')} {...studioBlkProps('hero', 'portrait')}>
             <BlockAnimInner block={blk(secHero, 'portrait')} fallbackAnimation={customDesign.photoMotion} active={isCoverOpen}>
             {!hpBlk?.imageUrl?.trim() && stationery.pavilionImg ? (
               <div className={`${embedded ? 'w-48' : 'w-64 sm:w-72'} mx-auto mb-1 overflow-hidden`} style={{ ...(hpBlk?.bgColor ? { backgroundColor: hpBlk.bgColor } : {}), ...heroRadius }}>
@@ -1114,7 +1255,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             })()}
 
             {!blkHidden(secHero, 'eyebrow') && (
-            <div style={blkStyle(secHero, 'eyebrow')}>
+            <div style={blkStyle(secHero, 'eyebrow')} {...studioBlkProps('hero', 'eyebrow')}>
             <BlockAnimInner block={blk(secHero, 'eyebrow')} active={isCoverOpen}>
             <ScrollReveal
               variant="blur-focus"
@@ -1135,7 +1276,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             )}
 
             {!blkHidden(secHero, 'coupleName') && (
-            <div style={{ ...blkStyle(secHero, 'coupleName'), ...blkSurf(secHero, 'coupleName') }} className="space-y-3">
+            <div style={{ ...blkStyle(secHero, 'coupleName'), ...blkSurf(secHero, 'coupleName') }} {...studioBlkProps('hero', 'coupleName', 'space-y-3')}>
             <BlockAnimInner block={blk(secHero, 'coupleName')} active={isCoverOpen}>
             <ScrollReveal
               variant="blur-focus"
@@ -1174,7 +1315,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             )}
 
             {!blkHidden(secHero, 'date') && (
-            <div style={{ ...blkStyle(secHero, 'date'), ...blkSurf(secHero, 'date') }}>
+            <div style={{ ...blkStyle(secHero, 'date'), ...blkSurf(secHero, 'date') }} {...studioBlkProps('hero', 'date')}>
             <BlockAnimInner block={blk(secHero, 'date')} active={isCoverOpen}>
             <ScrollReveal
               variant="fade-up"
@@ -1205,7 +1346,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             )}
 
             {!blkHidden(secHero, 'scrollHint') && (
-            <div style={blkStyle(secHero, 'scrollHint')}>
+            <div style={blkStyle(secHero, 'scrollHint')} {...studioBlkProps('hero', 'scrollHint')}>
             <BlockAnimInner block={blk(secHero, 'scrollHint')} active={isCoverOpen}>
             <ScrollReveal
               variant="fade"
@@ -1239,6 +1380,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             textColor={secHero.textColor ?? p.text}
             accentColor={secHero.accentColor ?? p.accent}
             {...widgetOverlayProps}
+            {...studioOverlayProps}
           />
         </section>
           );
@@ -1299,7 +1441,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   )}
                   <div className="relative z-10 space-y-5">
                   {!blkHidden(secQuote, 'eyebrow') && (
-                  <div style={{ ...blkStyle(secQuote, 'eyebrow'), ...blkSurf(secQuote, 'eyebrow') }}>
+                  <div style={{ ...blkStyle(secQuote, 'eyebrow'), ...blkSurf(secQuote, 'eyebrow') }} {...studioBlkProps('quote', 'eyebrow')}>
                   <BlockAnimInner block={blk(secQuote, 'eyebrow')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   {adatRegion && showQuoteOrn && !blk(secQuote, 'eyebrow')?.hideIcon ? (
                     <div className="flex items-center justify-center">
@@ -1334,7 +1476,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   )}
 
                   {!blkHidden(secQuote, 'text') && (
-                  <div style={{ ...blkStyle(secQuote, 'text'), ...blkSurf(secQuote, 'text') }}>
+                  <div style={{ ...blkStyle(secQuote, 'text'), ...blkSurf(secQuote, 'text') }} {...studioBlkProps('quote', 'text')}>
                   <BlockAnimInner block={blk(secQuote, 'text')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <ScrollReveal
                     variant="blur-focus"
@@ -1357,7 +1499,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   )}
 
                   {!blkHidden(secQuote, 'source') && (
-                  <div style={{ ...blkStyle(secQuote, 'source'), ...blkSurf(secQuote, 'source') }}>
+                  <div style={{ ...blkStyle(secQuote, 'source'), ...blkSurf(secQuote, 'source') }} {...studioBlkProps('quote', 'source')}>
                   <BlockAnimInner block={blk(secQuote, 'source')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <ScrollReveal
                     variant="fade-up"
@@ -1406,6 +1548,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secQuote.textColor ?? p.text}
               accentColor={secQuote.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -1433,7 +1576,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('couple')}
             <div className="relative z-10">
             {!blkHidden(secCouple, 'header') && (
-            <div style={{ ...blkStyle(secCouple, 'header'), ...blkSurf(secCouple, 'header') }}>
+            <div style={{ ...blkStyle(secCouple, 'header'), ...blkSurf(secCouple, 'header') }} {...studioBlkProps('couple', 'header')}>
             <BlockAnimInner block={blk(secCouple, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
@@ -1473,12 +1616,12 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             <div className={`grid gap-12 items-center ${embedded ? 'grid-cols-1' : 'sm:grid-cols-2'}`}>
               {/* Groom */}
               <div
-                className="text-center space-y-4"
                 style={{
                   ...blkStyle(secCouple, 'groom'),
                   ...blkSurf(secCouple, 'groom'),
                   ...(blkHidden(secCouple, 'groom') ? { display: 'none' } : {}),
                 }}
+                {...studioBlkProps('couple', 'groom', 'text-center space-y-4')}
               >
               <BlockAnimInner block={blk(secCouple, 'groom')} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-4">
                 {adatRegion && secShowOrnaments(secCouple) && !blk(secCouple, 'groom')?.hideIcon && (
@@ -1594,12 +1737,12 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
 
               {/* Bride */}
               <div
-                className="text-center space-y-4"
                 style={{
                   ...blkStyle(secCouple, 'bride'),
                   ...blkSurf(secCouple, 'bride'),
                   ...(blkHidden(secCouple, 'bride') ? { display: 'none' } : {}),
                 }}
+                {...studioBlkProps('couple', 'bride', 'text-center space-y-4')}
               >
               <BlockAnimInner block={blk(secCouple, 'bride')} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-4">
                 {adatRegion && secShowOrnaments(secCouple) && !blk(secCouple, 'bride')?.hideIcon && (
@@ -1721,6 +1864,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secCouple.textColor ?? p.text}
               accentColor={secCouple.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -1749,7 +1893,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('countdown')}
             <div className="relative z-10">
             {!blkHidden(secCountdown, 'header') && (
-            <div style={{ ...blkStyle(secCountdown, 'header'), ...blkSurf(secCountdown, 'header') }}>
+            <div style={{ ...blkStyle(secCountdown, 'header'), ...blkSurf(secCountdown, 'header') }} {...studioBlkProps('countdown', 'header')}>
             <BlockAnimInner block={blk(secCountdown, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
@@ -1782,7 +1926,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             )}
 
             {(blk(secCountdown, 'pavilion')?.imageUrl?.trim() || stationery.pavilionImg) && !blkHidden(secCountdown, 'pavilion') && (
-              <div className={`${embedded ? 'w-44' : 'w-56'} mx-auto mb-7`} style={{ ...blkStyle(secCountdown, 'pavilion'), ...blkSurf(secCountdown, 'pavilion') }}>
+              <div style={{ ...blkStyle(secCountdown, 'pavilion'), ...blkSurf(secCountdown, 'pavilion') }} {...studioBlkProps('countdown', 'pavilion', `${embedded ? 'w-44' : 'w-56'} mx-auto mb-7`)}>
                 <BlockAnimInner block={blk(secCountdown, 'pavilion')} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <img
                   src={blk(secCountdown, 'pavilion')?.imageUrl?.trim() || stationery.pavilionImg}
@@ -1806,7 +1950,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                 customLabels[3] || 'Detik',
               ];
               return (
-            <div style={blkStyle(secCountdown, 'timer')}>
+            <div style={blkStyle(secCountdown, 'timer')} {...studioBlkProps('countdown', 'timer')}>
             <BlockAnimInner block={blk(secCountdown, 'timer')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             {countdown.isPast ? (
               <ScrollReveal variant="blur-focus" rootRef={observerRootRef} active={isCoverOpen}>
@@ -1891,7 +2035,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             })()}
 
             {feat.showSaveCalendar && !blkHidden(secCountdown, 'actions') && (
-            <div style={blkStyle(secCountdown, 'actions')}>
+            <div style={blkStyle(secCountdown, 'actions')} {...studioBlkProps('countdown', 'actions')}>
             <BlockAnimInner block={blk(secCountdown, 'actions')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="fade-up"
@@ -1944,6 +2088,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secCountdown.textColor ?? p.text}
               accentColor={secCountdown.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -1971,7 +2116,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('events')}
             <div className="relative z-10">
             {!blkHidden(secEvents, 'header') && (
-            <div style={{ ...blkStyle(secEvents, 'header'), ...blkSurf(secEvents, 'header') }}>
+            <div style={{ ...blkStyle(secEvents, 'header'), ...blkSurf(secEvents, 'header') }} {...studioBlkProps('events', 'header')}>
             <BlockAnimInner block={blk(secEvents, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
@@ -2018,7 +2163,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                 const cardInner = (
                   <div
                     style={blkStyle(secEvents, evKey)}
-                    className="h-full"
+                    {...studioBlkProps('events', evKey, 'h-full')}
                   >
                   <BlockAnimInner block={evBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="h-full">
                   <div
@@ -2146,7 +2291,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               const qrBlk = blk(secEvents, 'qr');
               const showQrOrnaments = secShowOrnaments(secEvents) && !qrBlk?.hideIcon;
               const qrCard = (
-                <div style={blkStyle(secEvents, 'qr')}>
+                <div id="inv-sec-qr" style={blkStyle(secEvents, 'qr')} {...studioBlkProps('events', 'qr')}>
                 <BlockAnimInner block={qrBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <div
                   className={`mt-6 p-6 pt-8 sm:p-7 sm:pt-9 flex flex-col gap-6 items-center justify-between relative overflow-hidden shadow-md ${
@@ -2341,6 +2486,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secEvents.textColor ?? p.text}
               accentColor={secEvents.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -2369,7 +2515,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('gallery')}
             <div className="relative z-10">
             {!blkHidden(secGallery, 'header') && (
-            <div style={{ ...blkStyle(secGallery, 'header'), ...blkSurf(secGallery, 'header') }}>
+            <div style={{ ...blkStyle(secGallery, 'header'), ...blkSurf(secGallery, 'header') }} {...studioBlkProps('gallery', 'header')}>
             <BlockAnimInner block={blk(secGallery, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
@@ -2410,12 +2556,13 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               const storyBlk = blk(secGallery, 'story');
               return (
               <div
-                className="max-w-lg mx-auto mb-12 space-y-8 relative"
+                id="inv-sec-story"
                 style={{
                   ...blkStyle(secGallery, 'story'),
                   ...blkSurf(secGallery, 'story'),
                   ...(storyBlk?.bgColor ? { padding: '16px' } : {}),
                 }}
+                {...studioBlkProps('gallery', 'story', 'max-w-lg mx-auto mb-12 space-y-8 relative')}
               >
               <BlockAnimInner block={storyBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-8">
                 {invitation.loveStory.map((story, idx) => {
@@ -2475,14 +2622,16 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               const photos = rawPhotos.slice(0, feat.galleryLimit);
               if (photos.length === 0) return null;
               return (
-              <div style={blkStyle(secGallery, 'grid')}>
+              <div style={blkStyle(secGallery, 'grid')} {...studioBlkProps('gallery', 'grid')}>
               <BlockAnimInner block={gridBlk} fallbackAnimation={customDesign.photoMotion} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
               <div className={`grid gap-3.5 ${embedded ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
                 {photos.map((photo, index) => {
                   const tile = (
                     <button
                       type="button"
-                      onClick={() => setLightboxUrl(photo)}
+                      onClick={() => {
+                        if (!studioInteractive) setLightboxUrl(photo);
+                      }}
                       className={`group luxury-card relative block w-full aspect-[3/4] overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 shadow-md ${
                         adatStage ? adatStage.galleryFrameClass : 'rounded-xl border'
                       }`}
@@ -2549,6 +2698,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secGallery.textColor ?? p.text}
               accentColor={secGallery.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -2576,7 +2726,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('gift')}
             <div className="relative z-10">
             {!blkHidden(secGift, 'header') && (
-            <div style={{ ...blkStyle(secGift, 'header'), ...blkSurf(secGift, 'header') }}>
+            <div style={{ ...blkStyle(secGift, 'header'), ...blkSurf(secGift, 'header') }} {...studioBlkProps('gift', 'header')}>
             <BlockAnimInner block={blk(secGift, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
@@ -2614,7 +2764,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
 
             <div className="grid gap-4 max-w-xl mx-auto">
               {feat.showDigitalEnvelope && !blkHidden(secGift, 'banks') && (
-              <div style={blkStyle(secGift, 'banks')}>
+              <div style={blkStyle(secGift, 'banks')} {...studioBlkProps('gift', 'banks')}>
               <BlockAnimInner block={blk(secGift, 'banks')} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="grid gap-4">
               {invitation.bankAccounts.map((bank, idx) => {
                 const isCopied = copiedId === bank.id;
@@ -2713,7 +2863,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                 const recipientDisplay = addrBlk?.extraText?.trim() || `${invitation.giftAddress.recipient} · ${invitation.giftAddress.phone}`;
                 const addressDisplay = addrBlk?.subtext?.trim() || invitation.giftAddress.address;
                 const giftCard = (
-                  <div style={blkStyle(secGift, 'address')}>
+                  <div style={blkStyle(secGift, 'address')} {...studioBlkProps('gift', 'address')}>
                   <BlockAnimInner block={addrBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <div
                     className={`luxury-card p-5 pt-7 sm:p-6 sm:pt-8 space-y-3 relative overflow-hidden shadow-md ${
@@ -2819,6 +2969,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secGift.textColor ?? p.text}
               accentColor={secGift.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -2847,7 +2998,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('rsvp')}
             <div className="relative z-10">
             {!blkHidden(secRsvp, 'header') && (
-            <div style={{ ...blkStyle(secRsvp, 'header'), ...blkSurf(secRsvp, 'header') }}>
+            <div style={{ ...blkStyle(secRsvp, 'header'), ...blkSurf(secRsvp, 'header') }} {...studioBlkProps('rsvp', 'header')}>
             <BlockAnimInner block={blk(secRsvp, 'header')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
             <ScrollReveal
               variant="blur-focus"
@@ -2897,7 +3048,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               const msgLabel = rsvpBlk?.extraText2?.trim() || 'Ucapan & Doa';
 
               const rsvpForm = (
-                <div style={blkStyle(secRsvp, 'form')}>
+                <div style={blkStyle(secRsvp, 'form')} {...studioBlkProps('rsvp', 'form')}>
                 <BlockAnimInner block={rsvpBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <form
                   onSubmit={handleRsvpSubmit}
@@ -3080,13 +3231,13 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               const wishesBlk = blk(secRsvp, 'wishes');
               return (
             <div
-              className="max-w-lg mx-auto divide-y"
               style={{
                 borderColor: wishesBlk?.borderColor ?? p.border,
                 ...blkSurf(secRsvp, 'wishes'),
                 ...(wishesBlk?.bgColor ? { padding: '12px 16px' } : {}),
                 ...blkStyle(secRsvp, 'wishes'),
               }}
+              {...studioBlkProps('rsvp', 'wishes', 'max-w-lg mx-auto divide-y')}
             >
             <BlockAnimInner block={wishesBlk} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
               {invitationRsvps.length === 0 ? (
@@ -3248,6 +3399,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secRsvp.textColor ?? p.text}
               accentColor={secRsvp.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </section>
           )}
@@ -3266,7 +3418,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
             {renderSecBgImg('footer')}
             <div className="relative z-10 space-y-5">
             {!blkHidden(secFooter, 'monogram') && (
-            <div style={{ ...blkStyle(secFooter, 'monogram'), ...blkSurf(secFooter, 'monogram') }} className="space-y-4">
+            <div style={{ ...blkStyle(secFooter, 'monogram'), ...blkSurf(secFooter, 'monogram') }} {...studioBlkProps('footer', 'monogram', 'space-y-4')}>
             <BlockAnimInner block={blk(secFooter, 'monogram')} triggerOnView active={isCoverOpen} rootRef={observerRootRef} className="space-y-4">
             {secShowOrnaments(secFooter) && !blk(secFooter, 'monogram')?.hideIcon ? (
               adatRegion ? (
@@ -3334,7 +3486,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               >
                 <div className="space-y-3">
                   {!blkHidden(secFooter, 'note') && (
-                  <div style={blkStyle(secFooter, 'note')}>
+                  <div style={blkStyle(secFooter, 'note')} {...studioBlkProps('footer', 'note')}>
                   <BlockAnimInner block={blk(secFooter, 'note')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: blk(secFooter, 'note')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'note') }}>
                     {blk(secFooter, 'note')?.text?.trim() || customDesign.footerClosingNote?.trim() || secFooter.description?.trim() || 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.'}
@@ -3351,7 +3503,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                     </p>
                   )}
                   {!blkHidden(secFooter, 'brand') && (
-                  <div style={blkStyle(secFooter, 'brand')}>
+                  <div style={blkStyle(secFooter, 'brand')} {...studioBlkProps('footer', 'brand')}>
                   <BlockAnimInner block={blk(secFooter, 'brand')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                   <p className="text-[11px] pt-4 opacity-60" style={{ color: blk(secFooter, 'brand')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'brand') }}>
                     {blk(secFooter, 'brand')?.text?.trim() || customDesign.footerBrandText?.trim() || 'Undangan digital oleh YouthCreative'}
@@ -3371,7 +3523,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                 className="space-y-3"
               >
                 {!blkHidden(secFooter, 'note') && (
-                <div style={blkStyle(secFooter, 'note')}>
+                <div style={blkStyle(secFooter, 'note')} {...studioBlkProps('footer', 'note')}>
                 <BlockAnimInner block={blk(secFooter, 'note')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <p className="text-xs max-w-sm mx-auto leading-relaxed" style={{ color: blk(secFooter, 'note')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'note') }}>
                   {blk(secFooter, 'note')?.text?.trim() || customDesign.footerClosingNote?.trim() || secFooter.description?.trim() || 'Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila Bapak/Ibu/Saudara/i berkenan hadir dan memberikan doa restu.'}
@@ -3388,7 +3540,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   </p>
                 )}
                 {!blkHidden(secFooter, 'brand') && (
-                <div style={blkStyle(secFooter, 'brand')}>
+                <div style={blkStyle(secFooter, 'brand')} {...studioBlkProps('footer', 'brand')}>
                 <BlockAnimInner block={blk(secFooter, 'brand')} triggerOnView active={isCoverOpen} rootRef={observerRootRef}>
                 <p className="text-[11px] pt-4 opacity-60" style={{ color: blk(secFooter, 'brand')?.color ?? secFooter.mutedColor ?? p.muted, ...blkSurf(secFooter, 'brand') }}>
                   {blk(secFooter, 'brand')?.text?.trim() || customDesign.footerBrandText?.trim() || 'Undangan digital oleh YouthCreative'}
@@ -3405,6 +3557,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
               textColor={secFooter.textColor ?? p.text}
               accentColor={secFooter.accentColor ?? p.accent}
               {...widgetOverlayProps}
+              {...studioOverlayProps}
             />
           </footer>
           )}
@@ -3428,6 +3581,24 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   onQuickShare={() => void handleQuickShare()}
                   onScrollToSection={handleScrollToSection}
                   onOpenLightbox={(url) => setLightboxUrl(url)}
+                  interactiveCanvas={studioInteractive}
+                  selectedBlockId={studioSelectedSectionId === cp.id ? studioSelectedBlockId : ''}
+                  onBlockPointerDown={
+                    studioInteractive
+                      ? (blockId, e) => {
+                          e.stopPropagation();
+                          onStudioSelectCustomPageBlock?.(cp.id, blockId, false);
+                        }
+                      : undefined
+                  }
+                  onBlockDoubleClick={
+                    studioInteractive
+                      ? (blockId, e) => {
+                          e.stopPropagation();
+                          onStudioSelectCustomPageBlock?.(cp.id, blockId, true);
+                        }
+                      : undefined
+                  }
                 />
                 <CanvasElementsOverlay
                   elements={customElements}
@@ -3435,6 +3606,7 @@ const LegacyStudioInvitationView: React.FC<InvitationViewProps> = ({
                   textColor={cp.textColor ?? p.text}
                   accentColor={cp.accentColor ?? p.accent}
                   {...widgetOverlayProps}
+                  {...studioOverlayProps}
                 />
               </div>
             ));

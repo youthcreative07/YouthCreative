@@ -13,6 +13,7 @@ import texSoraMinimal from '../../assets/images/tex_sora_minimal_1798542348404.j
 import { formatIndonesianDate } from '../../lib/storage';
 import { ResilientImage } from '../ResilientImage';
 import {
+  resolveThemeVisuals,
   ThemeFloatingDock,
   ThemeRsvpSection,
   useInvitationEngine,
@@ -55,14 +56,26 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#FAF9F6';
-  const surface = '#FFFDF9';
-  const alt = '#F2ECE0';
-  const text = '#24211D';
-  const muted = '#5F564A';
-  const accent = theme.customDesign?.accentColor || '#B58E5A';
-  const accentInk = '#FFFFFF';
-  const border = '#DFD5BF';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#FAF9F6',
+    surface: '#FFFDF9',
+    alt: '#F2ECE0',
+    text: '#24211D',
+    muted: '#5F564A',
+    accent: '#B58E5A',
+    accentInk: '#FFFFFF',
+    border: '#DFD5BF',
+  });
   const initials = `${(invitation.groom.nickname[0] || 'S').toUpperCase()}&${(invitation.bride.nickname[0] || 'M').toUpperCase()}`;
 
   const eventsList = [
@@ -81,7 +94,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontFamily,
       }}
     >
       {/* Bespoke Travertine & Handmade Cotton Paper Backdrop */}
@@ -302,7 +315,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 1. Layered Tactile Editorial Hero */}
         <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="text-center space-y-7 pt-2">
+          <section id="inv-sec-hero" className="text-center space-y-7 pt-2">
             <div className="space-y-2">
               <p className="text-[11px] font-semibold uppercase tracking-[0.3em]" style={{ color: '#8A693B' }}>
                 Undangan Pernikahan
@@ -342,6 +355,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
 
             {invitation.quote.text && (
               <LayeredStationeryCard
+                id="inv-sec-quote"
                 variant="alabaster"
                 radiusClass="rounded-2xl"
                 innerClassName="px-5 @lg:px-6 py-4 @lg:py-5 space-y-2"
@@ -373,7 +387,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 2. Couple Section — Stacked Stationery Portrait Cards */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6 @lg:space-y-8 text-center">
+          <section id="inv-sec-couple" className="space-y-6 @lg:space-y-8 text-center">
             <div className="space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: '#8A693B' }}>
                 Mempelai Berbahagia
@@ -464,6 +478,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showCountdown && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <ContrastStatementBand
+              id="inv-sec-countdown"
               bgGradient="linear-gradient(155deg, #2D2821 0%, #1F1B16 58%, #16130F 100%)"
               borderColor="rgba(218,192,146,0.45)"
               glowColor="rgba(214,180,122,0.28)"
@@ -549,7 +564,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 4. Schedule & Location Maps */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-events" className="space-y-6">
             <div className="text-center space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: '#8A693B' }}>
                 Rangkaian Acara
@@ -631,7 +646,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 5. Framed Gallery Prints */}
         {feat.showGallery && basicPhotos.length > 0 && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-6">
+            <section id="inv-sec-gallery" className="space-y-6">
               <div className="text-center space-y-1.5">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: '#8A693B' }}>
                   Potret Momen
@@ -681,7 +696,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 6. Digital Envelope — Metallic Privilege Cards */}
         {feat.showDigitalEnvelope && invitation.bankAccounts.length > 0 && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-6">
+            <section id="inv-sec-gift" className="space-y-6">
               <div className="text-center space-y-1.5">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.26em]" style={{ color: '#8A693B' }}>
                   Tanda Kasih
@@ -742,6 +757,7 @@ export const SoraMinimalTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* Closing Footer Card */}
         <LayeredStationeryCard
+          id="inv-sec-footer"
           variant="alabaster"
           innerFrame
           radiusClass="rounded-3xl"

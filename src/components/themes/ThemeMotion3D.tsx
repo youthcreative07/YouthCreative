@@ -727,6 +727,7 @@ export const Theme3DCoverStage: React.FC<Theme3DCoverStageProps> = ({
 
       {/* Inner Cover Foreground Content (lifts & recedes gracefully in 3D as doors open) */}
       <div
+        id="inv-sec-cover"
         className="relative z-10 w-full h-full will-change-transform"
         style={{
           opacity: isOpen ? 0 : 1,

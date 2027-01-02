@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CalendarPlus, Check, ChevronDown, Copy, Gift, Heart, Instagram, MailOpen, MapPin, QrCode, Send } from 'lucide-react';
 import { resolveInvitationFeatures } from '../lib/invitationFeatures';
 import { formatIndonesianDate, formatShortDate } from '../lib/storage';
@@ -6,12 +6,76 @@ import { getDefaultThemeStationery } from '../lib/themeStationery';
 import type { CanvasSectionId, Invitation, ThemeTemplate } from '../types';
 import {
   AnimatedLayerStack,
+  CornerAndRotateHandles,
   getAnimationLayersKey,
   getBlockTransformStyle,
   getBlockTypographyStyle,
   resolveAnimationLayers,
   SECTION_BLOCKS_META,
+  type CanvasHandleType,
 } from './CanvasElementRenderer';
+
+const InlineBlockTextEditor: React.FC<{
+  initialValue: string;
+  onCommit: (next: string) => void;
+  onCancel: () => void;
+}> = ({ initialValue, onCommit, onCancel }) => {
+  const [val, setVal] = useState(initialValue);
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    setVal(initialValue);
+  }, [initialValue]);
+
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.focus();
+      ref.current.select();
+    }
+  }, []);
+
+  return (
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      className="relative z-50 min-w-[180px] rounded-xl bg-[#0e1318]/92 border-2 border-[#00c4cc] p-2 shadow-2xl text-left"
+    >
+      <textarea
+        ref={ref}
+        rows={Math.min(5, Math.max(2, val.split('\n').length))}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={() => onCommit(val)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            onCancel();
+          } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !val.includes('\n'))) {
+            if (!e.shiftKey) {
+              e.preventDefault();
+              onCommit(val);
+            }
+          }
+        }}
+        className="w-full px-2 py-1.5 rounded-lg bg-[#1a1f27] border border-[#343b48] text-xs text-white focus:outline-none focus:border-[#00c4cc] resize-none"
+      />
+      <div className="flex items-center justify-between gap-2 pt-1.5 text-[9.5px] text-[#9ff3f7]">
+        <span>Enter simpan · Shift+Enter baris · Esc batal</span>
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            onCommit(val);
+          }}
+          className="px-2 py-0.5 rounded bg-[#00c4cc] text-[#0e1318] font-bold cursor-pointer"
+        >
+          Simpan
+        </button>
+      </div>
+    </div>
+  );
+};
 
 interface CanvasSectionPreviewProps {
   sectionId: CanvasSectionId;
@@ -19,8 +83,18 @@ interface CanvasSectionPreviewProps {
   invitation: Invitation | null;
   interactive?: boolean;
   selectedBlockId?: string;
+  inlineEditingBlockId?: string;
+  inlineInitialText?: string;
   animReplayKey?: number;
   onBlockPointerDown?: (blockId: string, e: React.PointerEvent<HTMLDivElement>) => void;
+  onBlockDoubleClick?: (blockId: string, e: React.MouseEvent<HTMLDivElement>) => void;
+  onBlockInlineCommit?: (blockId: string, nextText: string) => void;
+  onBlockInlineCancel?: () => void;
+  onBlockHandlePointerDown?: (
+    blockId: string,
+    handle: CanvasHandleType,
+    e: React.PointerEvent<HTMLDivElement>
+  ) => void;
 }
 
 export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
@@ -29,8 +103,14 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
   invitation,
   interactive = false,
   selectedBlockId = '',
+  inlineEditingBlockId = '',
+  inlineInitialText = '',
   animReplayKey = 0,
   onBlockPointerDown,
+  onBlockDoubleClick,
+  onBlockInlineCommit,
+  onBlockInlineCancel,
+  onBlockHandlePointerDown,
 }) => {
   const p = theme.palette;
   const custom = theme.customDesign ?? {};
@@ -94,6 +174,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
   const wrapBlock = (blockId: string, children: React.ReactNode, className = '') => {
     const t = blocks[blockId];
     const isSelected = interactive && selectedBlockId === blockId;
+    const isInlineEditing = interactive && inlineEditingBlockId === blockId;
     if (t?.hidden && !isSelected) return null;
 
     const transformStyle = getBlockTransformStyle(t);
@@ -111,22 +192,33 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
 
     return (
       <div
+        data-canvas-block={blockId}
         onPointerDown={
-          interactive && onBlockPointerDown
+          interactive && !isInlineEditing && onBlockPointerDown
             ? (e) => {
                 e.stopPropagation();
                 onBlockPointerDown(blockId, e);
+              }
+            : isInlineEditing
+              ? (e) => e.stopPropagation()
+              : undefined
+        }
+        onDoubleClick={
+          interactive && onBlockDoubleClick
+            ? (e) => {
+                e.stopPropagation();
+                onBlockDoubleClick(blockId, e);
               }
             : undefined
         }
         style={{
           ...transformStyle,
           position: 'relative',
-          zIndex: isSelected ? 35 : undefined,
+          zIndex: isInlineEditing ? 50 : isSelected ? 35 : undefined,
         }}
         className={`${className} ${
           interactive
-            ? `pointer-events-auto cursor-move touch-none rounded-md transition-shadow ${
+            ? `pointer-events-auto ${isInlineEditing ? 'cursor-text' : 'cursor-move'} touch-none rounded-md transition-shadow ${
                 isSelected
                   ? 'ring-2 ring-[#00c4cc] shadow-[0_0_0_4px_rgba(0,196,204,0.18)]'
                   : 'hover:ring-1 hover:ring-dashed hover:ring-[#00c4cc]/80'
@@ -134,7 +226,7 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
             : ''
         } ${t?.hidden ? 'opacity-30 grayscale' : ''}`}
       >
-        {isSelected && (
+        {isSelected && !isInlineEditing && (
           <span
             className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#00c4cc] text-[#0e1318] text-[9px] font-bold whitespace-nowrap shadow-sm z-40"
           >
@@ -142,7 +234,18 @@ export const CanvasSectionPreview: React.FC<CanvasSectionPreviewProps> = ({
             {t?.hidden ? ' (terhapus)' : ''}
           </span>
         )}
-        {animLayers.length > 0 ? (
+        {isSelected && !isInlineEditing && onBlockHandlePointerDown && (
+          <CornerAndRotateHandles
+            onHandlePointerDown={(handle, e) => onBlockHandlePointerDown(blockId, handle, e)}
+          />
+        )}
+        {isInlineEditing ? (
+          <InlineBlockTextEditor
+            initialValue={inlineInitialText}
+            onCommit={(nextVal) => onBlockInlineCommit?.(blockId, nextVal)}
+            onCancel={() => onBlockInlineCancel?.()}
+          />
+        ) : animLayers.length > 0 ? (
           <div key={`${blockId}-${animKey}-${animReplayKey}`}>
             <AnimatedLayerStack layers={animLayers} active>
               {children}

@@ -501,6 +501,12 @@ function isStaleBuildAssetUrl(url?: string | null): boolean {
   return /^\/assets\/.+\.(?:jpe?g|png|webp|avif|gif)(?:\?.*)?$/i.test(trimmed);
 }
 
+const RETIRED_LEGACY_THEME_IDS = new Set(
+  Object.keys(LEGACY_THEME_FALLBACK_MAP).filter(
+    (k) => !CORE_THEME_IDS.includes(k as CoreThemeId) && k.startsWith('theme-')
+  )
+);
+
 export function syncThemesWithCore(themes: ThemeTemplate[]): ThemeTemplate[] {
   const valid = Array.isArray(themes)
     ? themes.filter((t): t is ThemeTemplate => Boolean(t && t.id && t.name))
@@ -509,10 +515,13 @@ export function syncThemesWithCore(themes: ThemeTemplate[]): ThemeTemplate[] {
   const seenIds = new Set<string>();
   const deduped: ThemeTemplate[] = [];
   for (const t of valid) {
-    if (!coreById.has(t.id)) continue;
+    const cleanId = t.id.trim().toLowerCase();
+    if (RETIRED_LEGACY_THEME_IDS.has(cleanId)) continue;
     if (seenIds.has(t.id)) continue;
     seenIds.add(t.id);
-    const core = coreById.get(t.id);
+    const core =
+      coreById.get(t.id) ??
+      coreById.get(resolveCoreThemeId(t.id || t.name, t.category));
     if (core && isStaleBuildAssetUrl(t.thumbnail)) {
       deduped.push({ ...t, thumbnail: core.thumbnail });
     } else {

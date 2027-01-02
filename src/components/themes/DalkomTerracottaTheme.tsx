@@ -16,6 +16,7 @@ import texDalkomTerracotta from '../../assets/images/tex_dalkom_terracotta_17985
 import { formatIndonesianDate } from '../../lib/storage';
 import { ResilientImage } from '../ResilientImage';
 import {
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeRsvpSection,
@@ -58,15 +59,27 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#F6ECE4';
-  const surface = '#FFFBF7';
-  const alt = '#EEDFD3';
-  const text = '#361F17';
-  const muted = '#6D4E42';
-  const accent = theme.customDesign?.accentColor || '#B25236';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#F6ECE4',
+    surface: '#FFFBF7',
+    alt: '#EEDFD3',
+    text: '#361F17',
+    muted: '#6D4E42',
+    accent: '#B25236',
+    accentInk: '#FFFFFF',
+    border: '#DFC6B5',
+  });
   const clay = '#D49A76';
-  const accentInk = '#FFFFFF';
-  const border = '#DFC6B5';
   const initials = `${(invitation.groom.nickname[0] || 'D').toUpperCase()}&${(invitation.bride.nickname[0] || 'T').toUpperCase()}`;
 
   const eventsList = [
@@ -84,7 +97,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontFamily,
       }}
     >
       {/* Bespoke Tuscan Limewash Plaster & Terracotta Sunlight Backdrop */}
@@ -284,7 +297,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 1. Magazine Editorial Split Hero */}
         <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-hero" className="space-y-6">
             <Theme3DTiltCard accent={clay} maxTilt={7} className="rounded-3xl">
               <div className="relative">
                 <div
@@ -352,6 +365,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
 
             {invitation.quote.text && (
               <LayeredStationeryCard
+                id="inv-sec-quote"
                 variant="terracotta-plaster"
                 backingSheet
                 backingTilt={-1.1}
@@ -377,7 +391,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 2. Couple Profiles */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-couple" className="space-y-6">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                 Pasangan Mempelai
@@ -468,6 +482,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showCountdown && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <ContrastStatementBand
+              id="inv-sec-countdown"
               bgGradient="linear-gradient(155deg, #7A3824 0%, #572517 58%, #3B180F 100%)"
               borderColor="rgba(234,186,150,0.48)"
               glowColor="rgba(216,163,130,0.34)"
@@ -554,7 +569,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 4. Events & Embedded Map */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-events" className="space-y-6">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                 Acara Pernikahan
@@ -635,6 +650,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
 
             <Theme3DTiltCard accent={clay} gentle glare={false} className="rounded-3xl">
               <LayeredStationeryCard
+                id="inv-sec-maps"
                 variant="terracotta-plaster"
                 innerFrame={false}
                 innerClassName="p-3 space-y-2"
@@ -656,7 +672,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 5. Love Story Timeline */}
         {feat.showLoveStory && invitation.loveStory.length > 0 && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-6">
+            <section id="inv-sec-story" className="space-y-6">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                   Kisah Kami
@@ -736,7 +752,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 6. HD Gallery with Warm Mounted Frames */}
         {feat.showGallery && hdPhotos.length > 0 && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gallery" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                   Kumpulan Kenangan
@@ -790,7 +806,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 7. Digital Envelope — Tuscan Copper Metal Cards + Physical Gift */}
         {(feat.showDigitalEnvelope || feat.showGiftRegistry) && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gift" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: accent }}>
                   Tanda Kasih
@@ -896,6 +912,7 @@ export const DalkomTerracottaTheme: React.FC<ThemeComponentProps> = (props) => {
         </Theme3DReveal>
 
         <LayeredStationeryCard
+          id="inv-sec-footer"
           variant="terracotta-plaster"
           innerFrame
           radiusClass="rounded-3xl"

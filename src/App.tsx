@@ -581,11 +581,19 @@ export default function App() {
             updated_at: nowIso,
           };
           const lookupSlug = previousSlug?.trim() || inv.slug;
-          const { data: existing } = await sb
+          let { data: existing } = await sb
             .from('events')
             .select('id')
             .eq('slug', lookupSlug)
             .maybeSingle();
+          if (!existing?.id && lookupSlug !== inv.slug) {
+            const retryLookup = await sb
+              .from('events')
+              .select('id')
+              .eq('slug', inv.slug)
+              .maybeSingle();
+            existing = retryLookup.data;
+          }
 
           if (existing?.id) {
             const updateRes = await runAdaptiveEventMutation({
@@ -1187,6 +1195,7 @@ export default function App() {
         fullViewport
         existingThemes={syncThemesWithCore(db.themes)}
         existingInvitations={db.invitations.length > 0 ? db.invitations : SEED_DATABASE.invitations}
+        adminAuthToken={adminSession.token}
         onSaveTheme={handleSaveTheme}
         onSaveInvitation={handleSaveInvitation}
         onSetAsHeroMockup={async (theme) => {
@@ -1396,12 +1405,28 @@ export default function App() {
   const normalizedActiveSlug = activeSlug.trim().toLowerCase();
   const remoteInv =
     remotePublicEvent.slug === activeSlug ? remotePublicEvent.invitation : null;
+  const matchedDemoTheme = syncThemesWithCore(db.themes).find(
+    (t) =>
+      (t.sampleSlug?.trim().toLowerCase() === normalizedActiveSlug) ||
+      (`${t.id.toLowerCase()}-demo` === normalizedActiveSlug)
+  );
+  const demoFallbackInvitation =
+    matchedDemoTheme && SEED_DATABASE.invitations[0]
+      ? {
+          ...SEED_DATABASE.invitations[0],
+          id: `demo-${matchedDemoTheme.id}`,
+          slug: matchedDemoTheme.sampleSlug || `${matchedDemoTheme.id}-demo`,
+          themeId: matchedDemoTheme.id,
+          packageTier: matchedDemoTheme.category,
+        }
+      : undefined;
   const invitation =
     remoteInv ??
     db.invitations.find((inv) => inv.slug === activeSlug) ??
     db.invitations.find((inv) => inv.slug.trim().toLowerCase() === normalizedActiveSlug) ??
     SEED_DATABASE.invitations.find((inv) => inv.slug === activeSlug) ??
-    SEED_DATABASE.invitations.find((inv) => inv.slug.trim().toLowerCase() === normalizedActiveSlug);
+    SEED_DATABASE.invitations.find((inv) => inv.slug.trim().toLowerCase() === normalizedActiveSlug) ??
+    demoFallbackInvitation;
 
   if (!invitation) {
     return (

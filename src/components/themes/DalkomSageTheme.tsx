@@ -15,6 +15,7 @@ import texDalkomSage from '../../assets/images/tex_dalkom_sage_1798542350526.jpg
 import { formatIndonesianDate } from '../../lib/storage';
 import { ResilientImage } from '../ResilientImage';
 import {
+  resolveThemeVisuals,
   ThemeEmbeddedMap,
   ThemeFloatingDock,
   ThemeRsvpSection,
@@ -77,16 +78,28 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
     formattedDate,
   } = engine;
 
-  const bg = '#EDEFE8';
-  const surface = '#FCFBF7';
-  const alt = '#E4E7DC';
-  const text = '#233025';
-  const muted = '#4C5B4E';
-  const accent = theme.customDesign?.accentColor || '#566A58';
+  const {
+    bg,
+    surface,
+    alt,
+    text,
+    muted,
+    accent,
+    accentInk,
+    border,
+    fontFamily,
+  } = resolveThemeVisuals(theme, {
+    bg: '#EDEFE8',
+    surface: '#FCFBF7',
+    alt: '#E4E7DC',
+    text: '#233025',
+    muted: '#4C5B4E',
+    accent: '#566A58',
+    accentInk: '#FFFFFF',
+    border: '#CFCBB8',
+  });
   const brass = '#B5945B';
   const brassInk = '#7E602D';
-  const accentInk = '#FFFFFF';
-  const border = '#CFCBB8';
   const initials = `${(invitation.groom.nickname[0] || 'D').toUpperCase()}&${(invitation.bride.nickname[0] || 'S').toUpperCase()}`;
 
   const eventsList = [
@@ -104,7 +117,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
       style={{
         backgroundColor: bg,
         color: text,
-        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontFamily,
       }}
     >
       {/* Bespoke Sage Linen & Botanical Corner Frame Backdrop */}
@@ -305,7 +318,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 1. Botanical Conservatory Arched Hero */}
         <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="text-center space-y-7">
+          <section id="inv-sec-hero" className="text-center space-y-7">
             <div className="space-y-2">
               <p className="text-[11px] uppercase tracking-[0.28em] font-semibold" style={{ color: brassInk }}>
                 The Wedding of
@@ -344,6 +357,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
 
             {invitation.quote.text && (
               <LayeredStationeryCard
+                id="inv-sec-quote"
                 variant="sage-linen"
                 innerFrame
                 radiusClass="rounded-2xl"
@@ -369,7 +383,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 2. Couple Profiles */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6 @lg:space-y-7 text-center">
+          <section id="inv-sec-couple" className="space-y-6 @lg:space-y-7 text-center">
             <div className="space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: brassInk }}>
                 Dengan Memohon Rahmat Tuhan
@@ -460,6 +474,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
         {feat.showCountdown && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
             <ContrastStatementBand
+              id="inv-sec-countdown"
               bgGradient="linear-gradient(155deg, #2C3E2F 0%, #1F2E22 58%, #152017 100%)"
               borderColor="rgba(198,167,108,0.48)"
               glowColor="rgba(181,148,91,0.3)"
@@ -546,7 +561,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
 
         {/* 4. Schedule & Embedded Google Maps */}
         <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-          <section className="space-y-6">
+          <section id="inv-sec-events" className="space-y-6">
             <div className="text-center space-y-1">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: brassInk }}>
                 Rangkaian Acara
@@ -624,6 +639,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
 
             <Theme3DTiltCard accent={brass} gentle glare={false} className="rounded-3xl">
               <LayeredStationeryCard
+                id="inv-sec-maps"
                 variant="sage-linen"
                 innerFrame={false}
                 innerClassName="p-3 space-y-2"
@@ -645,7 +661,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 5. Love Story Timeline */}
         {feat.showLoveStory && invitation.loveStory.length > 0 && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-6">
+            <section id="inv-sec-story" className="space-y-6">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: brassInk }}>
                   Perjalanan Cinta
@@ -723,7 +739,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 6. Mounted HD Gallery */}
         {feat.showGallery && hdPhotos.length > 0 && (
           <Theme3DReveal mode="depth-zoom" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gallery" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] uppercase tracking-[0.24em] font-semibold" style={{ color: brassInk }}>
                   Momen Abadi
@@ -777,7 +793,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
         {/* 7. Digital Envelope — Botanical Brass Metal Cards + Physical Gift */}
         {(feat.showDigitalEnvelope || feat.showGiftRegistry) && (
           <Theme3DReveal mode="flip-up" reducedMotion={prefersReducedMotion} rootRef={observerRootRef} active={isCoverOpen}>
-            <section className="space-y-5">
+            <section id="inv-sec-gift" className="space-y-5">
               <div className="text-center space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.24em]" style={{ color: brassInk }}>
                   Wedding Gift
@@ -883,6 +899,7 @@ export const DalkomSageTheme: React.FC<ThemeComponentProps> = (props) => {
         </Theme3DReveal>
 
         <LayeredStationeryCard
+          id="inv-sec-footer"
           variant="sage-linen"
           innerFrame
           radiusClass="rounded-3xl"

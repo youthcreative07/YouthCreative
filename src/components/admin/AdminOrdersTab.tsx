@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   Eye,
+  FileDown,
   Loader2,
   MessageCircle,
+  Palette,
   RefreshCw,
   Search,
   ShoppingBag,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,6 +32,9 @@ interface AdminOrdersTabProps {
   onSelectOrderDetail: (order: OrderItem) => void;
   onSelectOrderToDelete: (order: OrderItem) => void;
   getWhatsAppUrl: (order: OrderItem) => string;
+  onDownloadReceipt?: (order: OrderItem) => void;
+  onCustomInvitation?: (order: OrderItem) => void;
+  onOpenStudioWithOrder?: (order: OrderItem) => void;
 }
 
 function formatDateShortIndo(dateStr?: string | null): string {
@@ -107,6 +113,9 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   onSelectOrderDetail,
   onSelectOrderToDelete,
   getWhatsAppUrl,
+  onDownloadReceipt,
+  onCustomInvitation,
+  onOpenStudioWithOrder,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -442,6 +451,43 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                             <span>Detail</span>
                           </button>
 
+                          {onCustomInvitation && (
+                            <button
+                              type="button"
+                              onClick={() => onCustomInvitation(ord)}
+                              className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] hover:bg-[#DCE5F4] text-[#192D73] font-medium transition-colors cursor-pointer"
+                              title="Buat dan custom undangan sesuai tema"
+                            >
+                              <Sparkles className="w-3.5 h-3.5 text-[#2352C4]" />
+                              <span>Custom Undangan</span>
+                            </button>
+                          )}
+
+                          {onOpenStudioWithOrder && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenStudioWithOrder(ord)}
+                              className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#00c4cc]/45 bg-[#00c4cc]/10 hover:bg-[#00c4cc]/20 text-[#006e74] hover:text-[#005256] font-medium transition-colors cursor-pointer"
+                              title="Buka langsung di Studio Desain (otomatis sinkron tema & data klien)"
+                            >
+                              <Palette className="w-3.5 h-3.5 text-[#008f97]" />
+                              <span>Studio Desain</span>
+                            </button>
+                          )}
+
+                          {(ord.payment_status || '').toLowerCase() === 'lunas' &&
+                            onDownloadReceipt && (
+                              <button
+                                type="button"
+                                onClick={() => onDownloadReceipt(ord)}
+                                className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-[#192D73] hover:bg-[#DCE5F4] font-medium transition-colors cursor-pointer"
+                                title="Unduh kwitansi PDF transaksi lunas"
+                              >
+                                <FileDown className="w-3.5 h-3.5 text-[#2352C4]" />
+                                <span>PDF</span>
+                              </button>
+                            )}
+
                           <a
                             href={getWhatsAppUrl(ord)}
                             target="_blank"
@@ -576,6 +622,40 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
                         <Eye className="w-3.5 h-3.5 text-[#2352C4]" />
                         <span>Detail</span>
                       </button>
+                      {onCustomInvitation && (
+                        <button
+                          type="button"
+                          onClick={() => onCustomInvitation(ord)}
+                          className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-xs font-medium text-[#192D73] cursor-pointer"
+                          title="Custom undangan"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-[#2352C4]" />
+                          <span>Custom</span>
+                        </button>
+                      )}
+                      {onOpenStudioWithOrder && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenStudioWithOrder(ord)}
+                          className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#00c4cc]/45 bg-[#00c4cc]/10 text-xs font-medium text-[#006e74] cursor-pointer"
+                          title="Studio Desain"
+                        >
+                          <Palette className="w-3.5 h-3.5 text-[#008f97]" />
+                          <span>Studio</span>
+                        </button>
+                      )}
+                      {(ord.payment_status || '').toLowerCase() === 'lunas' &&
+                        onDownloadReceipt && (
+                          <button
+                            type="button"
+                            onClick={() => onDownloadReceipt(ord)}
+                            className="h-8 px-2.5 inline-flex items-center gap-1 rounded-lg border border-[#2352C4]/35 bg-[#EEF3FB] text-xs font-medium text-[#192D73] cursor-pointer"
+                            title="Unduh kwitansi PDF"
+                          >
+                            <FileDown className="w-3.5 h-3.5 text-[#2352C4]" />
+                            <span>PDF</span>
+                          </button>
+                        )}
                       <a
                         href={getWhatsAppUrl(ord)}
                         target="_blank"
